@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+branch=$(git symbolic-ref --quiet --short HEAD || true)
+# Detached HEAD (rebase, bisect): the branch is unknown, so skip.
+[[ -n $branch ]] || exit 0
+
+exec "$(git rev-parse --show-toplevel)/scripts/check-conventions.sh" message "$branch" "$1"
