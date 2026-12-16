@@ -55,3 +55,6 @@ symlinks outside a checkout, invalid input and environment-file isolation with a
 harmless marker in a temporary Git checkout. Run exit codes are 0 for help/version,
 2 for usage errors and currently 1 for the unavailable runner. The supported run
 options are parsed now; their lifecycle behavior arrives with the runner.
+
+The [disposable acceptance fixture](acceptance/README.md) provides a deterministic
+ledger, seeded GitHub scenarios, and setup/reset instructions for milestone trials.
