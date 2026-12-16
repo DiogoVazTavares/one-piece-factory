@@ -1,0 +1,154 @@
+# One Piece Factory — how we got here
+
+16 December 2026 · Edited record of the founding conversation
+
+Read [the current design](CODE_FACTORY.md) to understand what to build next. Read this document when a decision seems arbitrary, when an old idea becomes relevant, or when picking up the conversation with a new agent. It preserves the questions, illustrative examples and changes of direction. It omits private account details and conversational repetition. No prototype or paid model trial took place during this discussion.
+
+## 1. The original problem was managing projects
+
+The maintainer had several personal projects on GitHub and more tickets than time to supervise. Some tickets block others. Choosing the next piece of work was only part of the overhead. Even after choosing, someone had to explain the issue, watch an agent, notice missing tests, ask for a review, feed findings back and determine whether the result was actually usable.
+
+The desired interaction was simple. Pick one issue. Leave. Come back to a PR worth reviewing. The human still owns product decisions, review and merge. The factory should also know when to stop without a PR.
+
+| Outcome | What the maintainer should learn |
+|---|---|
+| Ready for review | What changed, why it satisfies the ticket, what was exercised and what still deserves attention |
+| Needs input | The smallest concrete decision that would let work continue, along with relevant evidence |
+| Unable to finish | What was attempted, what failed, where the work is and whether it can be resumed |
+
+A blocked ticket is a useful result in its own right. The maintainer submitted that particular ticket. Starting its prerequisites would change the scope of the request.
+
+## 2. The first design put the process in code
+
+The first sketch had a scheduler, a persistent orchestrator, a database and isolated workers. A scheduler would choose eligible tickets based on dependency order, priority and available capacity. An orchestrator would own retries and transitions. Each worker would have a branch, a checkout and access to specialists.
+
+The proposed lifecycle was queue → check dependencies → triage → plan → implement → validate → review → QA → CI → human review. Failures sent the work back for corrections. A question suspended the run. The assistant initially suggested opening a draft early to overlap CI with review.
+
+Each stage expressed a legitimate concern. We kept those concerns even as the fixed sequence fell away.
+
+| Concern | What good work looks like |
+|---|---|
+| Triage | Read relevant code. Check whether the feature already exists, the request fits one change and the expected behavior can be demonstrated. |
+| Planning | Identify existing conventions, likely changes, exclusions, assumptions, risks and a way to test the result. A tiny change may need only a sentence. |
+| Implementation | Work away from the original checkout, write the relevant tests and keep unrelated edits out of the diff. |
+| Validation | Run actual commands and preserve exit status. Distinguish failures already present on the base branch from new regressions. |
+| Review | Give a fresh reader the original issue and diff. Ask for concrete findings with severity, location and an explanation of the failure. |
+| QA | Exercise the feature as a user or API consumer would. Derive scenarios from the issue so QA can catch a mistaken interpretation shared by the code and tests. |
+| Delivery | Connect acceptance criteria to evidence, explain remaining risks, and leave the merge decision to a human. |
+
+An account-deletion example exposed the differences. Whether deletion should be reversible is a product question. A reviewer might discover that active sessions survive deletion. QA could use a second signed-in client to demonstrate the bug. A green build alone would answer none of those questions.
+
+The ideal PR would include the decision on recovery, the test results, a short description of the session fix and any migration risks. The proposed 30-day recovery period in the example was fictional. The factory has no authority to invent such a policy.
+
+## 3. Dependencies change what “finished” means
+
+Consider the example backlog from the conversation.
+
+```text
+#10 Database schema ─┬─ #11 User API ─┐
+                     └─ #12 Auth API ─┴─ #13 Login screen ── #14 Onboarding
+
+#15 Improve landing page    (independent)
+```
+
+With a future approved backlog, #10 and #15 could run first. Once the schema is merged, #11 and #12 could run concurrently. #13 needs both changes available on its base. Merely opening the prerequisite PRs leaves that base unchanged.
+
+Three operating modes came out of this example.
+
+1. **Explicit submission.** If the maintainer submits #13 now, report #11 and #12 and stop. Even #15 must wait for its own request.
+2. **Approved dependency chain.** A future explicit request could authorize prerequisites too, with pauses for merges.
+3. **Approved backlog.** A future label or queue could authorize independent work without a message per ticket.
+
+Only the first mode belongs in the initial release. GitHub’s [native issue dependencies](https://docs.github.com/en/rest/issues/issue-dependencies) are the preferred source. A later scheduler must account for inaccessible blockers, cycles and issues closed without the required code landing. Stacked PRs introduce additional branch coordination and were deferred.
+
+## 4. Choosing where to interact
+
+The assistant initially proposed GitHub as a remote control. Someone on a phone could comment `/factory run` on a CSV export issue. A local worker could poll GitHub, keep one progress comment updated, ask a question and eventually link the PR. Other proposed commands included plan, pause, resume, retry, cancel and fix.
+
+The maintainer explicitly declined that interface after the walkthrough. Preserve the useful interactions in the CLI. Keep GitHub as the ticket source, CI host and PR destination. A future opt-in label would authorize work and would not require a bot conversation.
+
+The CSV example also illustrates when to avoid asking a question. If the issue already says “all matching transactions,” pagination alone is no reason to ask whether only the visible page should be exported. Look for an answer in the ticket and repository first. Ask when plausible choices would materially change the product.
+
+The preferred workflow is one global installation. Inside a checkout, the Git remote determines the repository and a number identifies the issue. An issue URL could later work outside the checkout. The name One Piece Factory was chosen. The initial acronym was rejected and the executable name remains open.
+
+T3 Code, Codex or Claude Code could invoke the same CLI from a conversation. A short skill could explain the commands. Compact JSON status and targeted log requests would let an agent fetch details on demand. A dashboard becomes useful when several projects compete for attention. MCP remains optional for clients without shell access. No token-efficiency advantage was established for either interface.
+
+## 5. The turning point — how much should the model decide?
+
+The maintainer challenged two proposals together. Why maintain a registry of mobile, backend and web projects if an agent can inspect a repository? And why encode a development recipe if a stronger model could devise a better approach from the issue?
+
+The original configuration would have listed installation commands, test scripts, project paths, browser URLs and QA tools. A monorepo might have needed entries for a React Native app, a web frontend and an API. That duplicated information already available in package scripts, CI, existing tests and repository instructions. It also created onboarding work for every personal project.
+
+We considered four levels of control.
+
+| Design | Benefit | What made us hesitate |
+|---|---|---|
+| Fixed sequence | Predictable and easy to explain | A typo pays the cost of a feature pipeline. |
+| Named recipes for bugs, features and refactors | Each category gets a better default | Someone must maintain the recipes and classify mixed changes. |
+| Generated task graph | The model chooses stages and parallelism | The factory still has to execute and recover an arbitrary graph. |
+| A goal, available tools and delivery requirements | Better agents can change how they work without a factory release | Success needs credible evidence and bounded execution. |
+
+The fourth approach became the preferred direction. A typo might need a diff inspection. An intermittent bug might need reproduction, a diagnosis and a regression test. A mobile and backend feature might benefit from first agreeing on an API contract, then dividing work and testing the integrated result. These are possible paths an agent might choose.
+
+The factory retains authority over scope, credentials, duplicate work, deadlines, cancellation, publication and the human merge boundary. A result can say “verified” while the test process exited unsuccessfully. Whenever the factory can check a claim directly, it should.
+
+## 6. What remains configurable
+
+The maintainer wants the freedom to select a different agent for planning, implementation, review and QA. Start with Codex in every role that exists. A role is a responsibility. It need not become a separate process or a required step.
+
+The proposed order is global preferences, repository preferences, then an explicit run override. For example, a global Codex reviewer could be replaced in one repository by a Claude Code reviewer. A one-off override could help compare outcomes. This was an illustration, not a commitment to a configuration format.
+
+Useful knobs include the harness, model, effort, instructions, skills and tool permissions. Skills for debugging, TDD, code review, domain modeling, design and Playwright can carry engineering knowledge. Repository configuration should be optional. Local security and spending limits remain authoritative.
+
+The initial discussion floated three fix rounds, a one-hour deadline, one concurrent ticket per repository and three overall. Those numbers were suggestions. Set limits from observed runs. A repeated finding, a quota failure and an unanswered product question each call for different handling.
+
+## 7. Who manages specialists?
+
+Native delegation lets the lead harness choose helpers and manage context. Factory-managed delegation lets a fresh process use another provider, a different permission profile or independent evidence. The hybrid proposal was to use native helpers for ordinary investigation and ask the factory for a specialist when independence matters.
+
+A fresh reviewer should see the requirements and exact changes without inheriting the implementer’s reasoning. A separate conversation gives context independence. It does not by itself restrict filesystem access. Enforce permissions separately. If a fix changes the reviewed commit, repeat affected checks before declaring it ready.
+
+The first milestone deliberately tests the simpler case of a single lead session. Independent review is the next major improvement. A future comparison could run comparable issues with and without specialists, recording human interventions, missed requirements, duration and usage.
+
+Early ideas for durable artifacts included an issue snapshot, plan, implementation summary, validation reports, review rounds, QA evidence and final summary. Start with only what helps a human evaluate or recover a run. Keep raw logs, credentials and private screenshots out of public commits.
+
+## 8. Why the provider research mattered
+
+Local execution means files, commands, simulators and browsers are on the Mac. Model inference still uses a provider. The factory is a CLI. A harness such as Codex manages the model conversation, context, tools and skills. An SDK or protocol lets the factory operate that harness.
+
+| Investigated option | Useful finding | Revisit when |
+|---|---|---|
+| [Codex CLI](https://developers.openai.com/codex/noninteractive) and [SDK](https://developers.openai.com/codex/sdk) | Headless runs, structured results and continuing sessions cover the initial experiment. | Choose the smallest way to collect a usable result. |
+| [Codex App Server](https://developers.openai.com/codex/app-server) | Local protocol inspection found operations for steering, interruption, approvals and user input. | A live session needs interaction beyond a foreground command. |
+| [Claude Agent SDK](https://platform.claude.com/docs/en/agent-sdk/subagents) | Programmable specialist definitions and tool selection make it a candidate for review. | A second harness would improve independent review. |
+| [Antigravity CLI](https://antigravity.google/docs/cli/headless/) and [ACP](https://antigravity.google/docs/cli/acp/) | The local ACP handshake advertised session recovery and forking. Unattended browser QA remains unproven. | A real QA case justifies another integration. |
+
+ACP lets a client drive a coding agent. MCP lets an agent access tools. A single ACP client for all providers sounded appealing, but we had not established equivalent support for billing checks, approvals, subagent visibility and structured results. T3’s different choices per provider offered a practical counterexample.
+
+The billing question came before any proof of concept. An SDK can operate a signed-in local harness. Its name alone tells us little about the bill. Plan entitlements, enterprise charges, environment overrides and optional paid overages all matter. The proposed policy is to check the effective account, prevent silent API fallback and pause on quota exhaustion. See the [billing references](CODE_FACTORY.md#authentication-and-cost) before testing.
+
+## 9. What the T3 investigation changed
+
+We traced [T3 Code at the researched revision](https://github.com/pingdotgg/t3code/tree/0e60a16384eb216140e1bcf094803f632fe53ed7) to see how a real application uses local subscriptions. Its Codex integration uses App Server, Claude uses the Agent SDK and Antigravity uses ACP. Its internal protocol packages are technically extractable, but depend on Effect. The maintainer chose plain TypeScript and deliberately deferred that complexity.
+
+Keep these lessons for the failure that makes each worthwhile.
+
+| When this happens | Idea to borrow |
+|---|---|
+| A process dies after submitting a turn or opening a PR | Record intent first. Check the provider session or existing PR before repeating the action. |
+| One issue needs multiple sessions | Give the run its own identity and store provider session IDs underneath it. |
+| Resuming changes permissions or behavior | Recheck permissions before loading a session. Capture the effective configuration for each run. |
+| A provider update breaks event decoding | Generate types against the installed version. Test unknown events and process exits. |
+| Testing recovery consumes too much quota | Replay sanitized protocol interactions, including failure, cancellation and clarification. |
+
+The [short design document](CODE_FACTORY.md#t3-code-as-a-reference) links the implementation examples. No T3 source was incorporated into the project.
+
+## 10. Why the first release shrank
+
+By the end, we had designed enough infrastructure to obscure the question that started the project. Can the maintainer hand over one real ticket and come back to a useful change?
+
+The proposed first proof of concept is milestone one itself. One command, one trusted checkout, one issue, one isolated worktree, one Codex session and one draft PR if the checks pass. Use the [five acceptance trials](CODE_FACTORY.md#how-to-know-the-first-milestone-works) before adding scope. A draft preserves the distinction between an experimental result and a fully reviewed delivery.
+
+The larger vision remains. First improve review and QA. Then add recovery and CLI controls, configurable specialists, multiple concurrent projects and approved backlog processing. A dashboard could later surface questions, failures, review queues, repeated findings and usage trends. Consider cloud execution, stacked PRs or automated epic breakdown only when someone needs them.
+
+**Where to resume the conversation** — Choose the executable name. When the maintainer wants to begin implementation, pick one trusted pilot repository, one reproducible issue and the command that demonstrates the fix. Keep the current design concise. Append a dated note here whenever a decision changes, including what prompted the change and which alternative remains worth reconsidering.
