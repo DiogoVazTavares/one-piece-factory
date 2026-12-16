@@ -19,10 +19,10 @@ Read the [design history](DESIGN_HISTORY.md) for the reasoning and examples behi
 
 ## Recommended first milestone — one ticket to one draft PR
 
-Install the CLI once per machine. From a trusted local checkout with a working test command, use a single command (name undecided) to run a single foreground process.
+Install the CLI once per machine. From a trusted local checkout with a working test command, run the following command in the foreground.
 
 ```sh
-<command> run 42
+one-piece run 42
 ```
 
 Choose a small bug with reproducible behavior and a clear expected result. The first experiment asks whether one Codex session can produce a change the maintainer would review without ongoing supervision. A draft gives him a real diff and CI results while independent review and automated CI enforcement are still pending.

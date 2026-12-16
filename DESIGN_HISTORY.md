@@ -69,7 +69,7 @@ The maintainer explicitly declined that interface after the walkthrough. Preserv
 
 The CSV example also illustrates when to avoid asking a question. If the issue already says “all matching transactions,” pagination alone is no reason to ask whether only the visible page should be exported. Look for an answer in the ticket and repository first. Ask when plausible choices would materially change the product.
 
-The preferred workflow is one global installation. Inside a checkout, the Git remote determines the repository and a number identifies the issue. An issue URL could later work outside the checkout. The name One Piece Factory was chosen. The initial acronym was rejected and the executable name remains open.
+The preferred workflow is one global installation. Inside a checkout, the Git remote determines the repository and a number identifies the issue. An issue URL could later work outside the checkout. The name One Piece Factory was chosen. The maintainer rejected the initial acronym and chose `one-piece`, so the proposed invocation is `one-piece run 42`.
 
 T3 Code, Codex or Claude Code could invoke the same CLI from a conversation. A short skill could explain the commands. Compact JSON status and targeted log requests would let an agent fetch details on demand. A dashboard becomes useful when several projects compete for attention. MCP remains optional for clients without shell access. No token-efficiency advantage was established for either interface.
 
@@ -151,4 +151,4 @@ The proposed first proof of concept is milestone one itself. One command, one tr
 
 The larger vision remains. First improve review and QA. Then add recovery and CLI controls, configurable specialists, multiple concurrent projects and approved backlog processing. A dashboard could later surface questions, failures, review queues, repeated findings and usage trends. Consider cloud execution, stacked PRs or automated epic breakdown only when someone needs them.
 
-**Where to resume the conversation** — Choose the executable name. When the maintainer wants to begin implementation, pick one trusted pilot repository, one reproducible issue and the command that demonstrates the fix. Keep the current design concise. Append a dated note here whenever a decision changes, including what prompted the change and which alternative remains worth reconsidering.
+**Where to resume the conversation** — When the maintainer wants to begin implementation, pick one trusted pilot repository, one reproducible issue and the command that demonstrates the fix. Keep the current design concise. Append a dated note here whenever a decision changes, including what prompted the change and which alternative remains worth reconsidering.
