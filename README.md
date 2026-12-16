@@ -2,7 +2,7 @@
 
 Turn one GitHub issue into a pull request for human review.
 
-**Design stage.** The CLI is planned. Nothing is available to install yet.
+**Design stage.** The first milestone is specified. The CLI is not available to install yet.
 
 ## Proposed usage
 
@@ -12,8 +12,10 @@ Install once on your machine, then run from a local Git checkout to work on issu
 one-piece run 42
 ```
 
-The first milestone checks blockers, creates an isolated worktree, gives Codex the issue, verifies the change and opens a draft PR. If work stalls, the factory reports why and stops. You decide whether to merge.
+The factory checks blockers, creates an isolated Git worktree and gives Codex the issue. It independently runs the checks before opening a draft PR. If work stalls, it reports why and preserves the work. You decide whether to merge.
 
-See the [design decisions, architecture and roadmap](CODE_FACTORY.md) for the full plan.
+The factory will use strict TypeScript and Bun for execution, package management and tests. Each target repository keeps its own tools and conventions. No factory configuration is required in the target repository.
 
-Read the [design history](DESIGN_HISTORY.md) for the original vision, trade-offs and ideas deferred from the first milestone.
+- [Milestone one](MILESTONE_1.md) covers the CLI, implementation plan, acceptance trials and `budget` pilot.
+- [Design and roadmap](CODE_FACTORY.md) explains the architecture and later milestones.
+- [Design history](DESIGN_HISTORY.md) records decisions, alternatives and trade-offs.

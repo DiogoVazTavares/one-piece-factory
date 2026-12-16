@@ -147,8 +147,18 @@ The [short design document](CODE_FACTORY.md#t3-code-as-a-reference) links the im
 
 By the end, we had designed enough infrastructure to obscure the question that started the project. Can the maintainer hand over one real ticket and come back to a useful change?
 
-The proposed first proof of concept is milestone one itself. One command, one trusted checkout, one issue, one isolated worktree, one Codex session and one draft PR if the checks pass. Use the [five acceptance trials](CODE_FACTORY.md#how-to-know-the-first-milestone-works) before adding scope. A draft preserves the distinction between an experimental result and a fully reviewed delivery.
+The proposed first proof of concept is milestone one itself. One command, one trusted checkout, one issue, one isolated worktree, one Codex session and one draft PR if the checks pass. The initial five trials grew into the [milestone-one acceptance trials](MILESTONE_1.md#acceptance-trials). A draft preserves the distinction between an experimental result and a fully reviewed delivery.
 
 The larger vision remains. First improve review and QA. Then add recovery and CLI controls, configurable specialists, multiple concurrent projects and approved backlog processing. A dashboard could later surface questions, failures, review queues, repeated findings and usage trends. Consider cloud execution, stacked PRs or automated epic breakdown only when someone needs them.
 
-**Where to resume the conversation** — When the maintainer wants to begin implementation, pick one trusted pilot repository, one reproducible issue and the command that demonstrates the fix. Keep the current design concise. Append a dated note here whenever a decision changes, including what prompted the change and which alternative remains worth reconsidering.
+## 11. 16 December 2026 — the first milestone and Bun
+
+The maintainer accepted a draft PR with local verification and Codex self-review as the first handoff. Independent review and waiting for CI belong in milestone two. Walking through a hypothetical CSV export bug exposed a gap in checking only the final code. A weak regression test could pass on both versions. The factory will replay the test against the original code, check the reason for failure and confirm the fix independently. Other issue types use evidence suited to the requested behavior.
+
+The maintainer chose a disposable GitHub repository for controlled trials, followed by a [Revolut CSV import issue in `budget`](MILESTONE_1.md#budget-pilot). Its branch checks reject the proposed `factory/42` name. Codex will discover repository conventions and skills for branches, commit messages and PRs. The factory will track work by repository and issue number. The PR attribution footer can be disabled.
+
+The first version allows one correction in the same Codex session within a 60-minute deadline. An explicit restart preserves previous work. The T3 Code walkthrough raised the cost of sending verbose logs into a conversation. Keep concise live progress and optional verbose output now. Public JSON output, a CLI skill, detached execution and resume remain in milestone three.
+
+The maintainer chose **strict TypeScript on Bun** before implementation began. Bun combines the runtime, package manager and test runner, and its subprocess API fits the CLI. A local check with Bun 1.3.10 launched Git, `gh` and Codex for version queries, streamed sample output, captured a nonzero exit and terminated a single child process. Full process-tree cancellation and credential isolation still need integration tests. Reconsider Node.js if compatibility or process management becomes a demonstrated obstacle. Target repositories continue to use their existing tools.
+
+Follow the [implementation plan](MILESTONE_1.md#implementation-plan) when work begins. Keep the current design concise and append a dated note here whenever a decision changes, including what prompted the change and which alternative remains worth reconsidering.
