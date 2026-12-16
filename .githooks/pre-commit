@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Blocks commits on main and on branches that break the naming convention.
+set -euo pipefail
+
+branch=$(git symbolic-ref --quiet --short HEAD || true)
+# Detached HEAD (rebase, bisect): nothing to check.
+[[ -n $branch ]] || exit 0
+
+if [[ $branch == main ]]; then
+  printf '✖ Do not commit to main. Create a branch, e.g. git switch -c feat/<slug>\n' >&2
+  exit 1
+fi
+
+exec "$(git rev-parse --show-toplevel)/scripts/check-conventions.sh" branch "$branch"

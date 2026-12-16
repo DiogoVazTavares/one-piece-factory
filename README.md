@@ -19,3 +19,4 @@ The factory will use strict TypeScript and Bun for execution, package management
 - [Milestone one](MILESTONE_1.md) covers the CLI, implementation plan, acceptance trials and `budget` pilot.
 - [Design and roadmap](CODE_FACTORY.md) explains the architecture and later milestones.
 - [Design history](DESIGN_HISTORY.md) records decisions, alternatives and trade-offs.
+- [Git workflow](docs/git-workflow.md) covers branch names, commits and pull requests.

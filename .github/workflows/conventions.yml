@@ -1,0 +1,50 @@
+name: Conventions
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  conventions:
+    name: conventions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Branch name
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: scripts/check-conventions.sh branch "$BRANCH"
+
+      # The PR title becomes the squash commit header on main.
+      - name: Pull request title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: scripts/check-conventions.sh title "$TITLE"
+
+      # The PR body becomes the squash commit body, so its ticket reference lands on main.
+      - name: Ticket
+        env:
+          BRANCH: ${{ github.head_ref }}
+          BODY: ${{ github.event.pull_request.body }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          printf '%s\n' "$BODY" > "$RUNNER_TEMP/body"
+          scripts/check-conventions.sh ticket "$BRANCH" "$RUNNER_TEMP/body" "$LABELS"
+
+      - name: Commit messages
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          status=0
+          while IFS= read -r sha; do
+            git log -1 --format=%B "$sha" > "$RUNNER_TEMP/msg"
+            scripts/check-conventions.sh message "$RUNNER_TEMP/msg" || status=1
+          done < <(git rev-list --no-merges "$BASE..$HEAD")
+          exit $status

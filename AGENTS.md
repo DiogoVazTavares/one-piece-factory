@@ -12,3 +12,10 @@ Use the five canonical triage labels. See `docs/agents/triage-labels.md`.
 
 Single-context layout using `GLOSSARY.md` and `docs/adr/`.
 See `docs/agents/domain.md`.
+
+### Git workflow
+
+Never commit to `main`. Write Conventional Commits and give the PR a Conventional Commit title.
+With a ticket, branch as `<type>/<issue-number>-<slug>` and put `Closes #<issue-number>` in the
+PR body. Without one, branch as `<type>/<slug>` and add the `no-ticket` label. Fixes always need
+a ticket. See `docs/git-workflow.md`.
