@@ -15,6 +15,7 @@ See `docs/agents/domain.md`.
 
 ### Git workflow
 
-Never commit to `main`. With a ticket, branch as `<type>/<issue-number>-<slug>` and title every
-commit and the PR `<type>(#<issue-number>): ...`. Without one, use `<type>/<slug>` and
-`<type>(no-ticket): ...`. Fixes always need a ticket. See `docs/git-workflow.md`.
+Never commit to `main`. Write Conventional Commits and give the PR a Conventional Commit title.
+With a ticket, branch as `<type>/<issue-number>-<slug>` and put `Closes #<issue-number>` in the
+PR body. Without one, branch as `<type>/<slug>` and add the `no-ticket` label. Fixes always need
+a ticket. See `docs/git-workflow.md`.

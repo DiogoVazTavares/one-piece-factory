@@ -10,18 +10,18 @@ Enable the local hooks once per clone:
 git config core.hooksPath .githooks
 ```
 
-The hooks reject commits on `main`, badly named branches and non-conventional commit messages. CI runs the same checks in `scripts/check-conventions.sh`, so skipping the hooks only delays the failure.
+The hooks reject commits on `main`, badly named branches and non-conventional commit messages. CI runs the same checks, plus the PR title and ticket checks, in `scripts/check-conventions.sh`, so skipping the hooks only delays the failure.
 
 ## Tickets
 
-Every change states whether it has a ticket (a GitHub issue):
+A ticket is a GitHub issue. If there is one, its number goes in the branch name and the PR description references it. If there is none, the PR says so with the `no-ticket` label.
 
-| | Branch | Commit and PR title |
+| | Branch | PR |
 |---|---|---|
-| With a ticket | `<type>/<issue-number>-<slug>` | `<type>(#<issue-number>): <description>` |
-| Without a ticket | `<type>/<slug>` | `<type>(no-ticket): <description>` |
+| With a ticket | `<type>/<issue-number>-<slug>` | Body contains `Closes #<issue-number>` |
+| Without a ticket | `<type>/<slug>` | Labelled `no-ticket` |
 
-The branch decides the scope: on `feat/42-run-command` every commit and the PR title must use `(#42)`; on `docs/readme-typo` they must use `(no-ticket)`. Fixes always need a ticket.
+`Fixes` and `Resolves` work like `Closes`. Use `Refs #<issue-number>` to link an issue without closing it. The number must match the branch. Fixes always need a ticket.
 
 ## Branches
 
@@ -31,27 +31,37 @@ The branch decides the scope: on `feat/42-run-command` every commit and the PR t
 
 ## Commits
 
-Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/), with the ticket as the scope:
+Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/):
 
 ```text
-<type>(<#issue-number | no-ticket>)<optional !>: <description>
+<type>(<optional scope>)<optional !>: <description>
 
 <optional body>
 
-<optional footers, e.g. Closes #42 or BREAKING CHANGE: ...>
+<optional footers, e.g. Refs #42 or BREAKING CHANGE: ...>
 ```
 
+- Use the same types as branches. The scope names the area of code, e.g. `cli` or `worktree`.
 - Keep the header within 72 characters.
-- Mark breaking changes with `!` after the scope, or with a `BREAKING CHANGE:` footer.
-- Examples: `feat(#12): add run command`, `fix(#42): handle missing worktree path`, `docs(no-ticket): fix readme typo`.
+- Mark breaking changes with `!` after the type or scope, or with a `BREAKING CHANGE:` footer.
+- Examples: `feat(cli): add run command`, `fix(worktree): handle missing path`, `docs: fix readme typo`.
 
-`fixup!` and `squash!` commits are allowed on branches; squash merging removes them. Dependabot and Renovate branches need Conventional Commits but no ticket scope.
+`fixup!` and `squash!` commits are allowed on branches; squash merging removes them.
 
 ## Pull requests
 
-- The PR title follows the same commit format and ticket rule.
-- Reference the issue in the body, e.g. `Closes #42`.
-- PRs merge by squash only: the branch's commits become one commit on `main`, titled with the PR title and the PR number, e.g. `feat(#12): add run command (#15)`. The branch is deleted after merging.
+- The PR title must be a Conventional Commit header.
+- PRs merge by squash only. The PR title and description become the single commit on `main`, so the ticket reference ends up in its footer:
+
+  ```text
+  feat(cli): add run command (#15)
+
+  Adds the run command.
+
+  Closes #12
+  ```
+
+- The branch is deleted after merging.
 
 ## Rules on `main`
 

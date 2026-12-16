@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# Validates branch names and commit messages against the repository conventions.
-# See docs/git-workflow.md.
+# Validates branch names, commit messages and pull requests against the
+# repository conventions. See docs/git-workflow.md.
 #
 # Usage:
 #   scripts/check-conventions.sh branch <branch-name>
-#   scripts/check-conventions.sh message <branch-name> <message-file>
-#   scripts/check-conventions.sh title <branch-name> "<pr title or commit header>"
-#
-# The branch decides the ticket a commit must reference: a branch named
-# <type>/42-<slug> needs <type>(#42): ..., any other branch needs <type>(no-ticket): ...
+#   scripts/check-conventions.sh message <message-file>
+#   scripts/check-conventions.sh title "<pr title or commit header>"
+#   scripts/check-conventions.sh ticket <branch-name> <pr-body-file> "<comma-separated labels>"
 set -euo pipefail
 
 TYPES='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
 SLUG='[a-z0-9]+(-[a-z0-9]+)*'
 MAX_HEADER=72
+NO_TICKET_LABEL='no-ticket'
+# GitHub's closing keywords, plus Refs for linking without closing.
+TICKET_KEYWORDS='close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved|refs'
 
 fail() {
   printf '✖ %s\n' "$1" >&2
@@ -49,56 +50,57 @@ check_branch() {
     "Slug: lowercase letters, digits and single hyphens"
 }
 
-# Prints the scope a branch's commits must use: #<issue> or no-ticket.
-expected_scope() {
-  if [[ $1 =~ ^[a-z]+/([0-9]+)- ]]; then
-    printf '#%s' "${BASH_REMATCH[1]}"
-  else
-    printf 'no-ticket'
-  fi
-}
-
 check_header() {
-  local branch=$1 header=$2
+  local header=$1
 
   # Messages git generates itself.
   [[ $header =~ ^(Merge|Revert\ \") ]] && return 0
   # Local autosquash markers; squash merges remove them before main.
   [[ $header =~ ^(fixup|squash|amend)!\  ]] && return 0
 
+  [[ $header =~ ^(${TYPES})(\([a-z0-9._/-]+\))?!?:\ [^[:space:]].*$ ]] ||
+    fail "'$header' is not a Conventional Commit." \
+      "Expected: <type>(<optional scope>)<optional !>: <description>" \
+      "Types: ${TYPES//|/, }" \
+      "Example: feat(cli): add run command"
+
   ((${#header} <= MAX_HEADER)) ||
     fail "Header is ${#header} characters; keep it within ${MAX_HEADER}." "$header"
-
-  if is_exempt_branch "$branch"; then
-    [[ $header =~ ^(${TYPES})(\([^\)]+\))?!?:\ [^[:space:]] ]] && return 0
-    fail "'$header' is not a Conventional Commit."
-  fi
-
-  local scope
-  scope=$(expected_scope "$branch")
-
-  [[ $header =~ ^(${TYPES})\(([^\)]*)\)!?:\ [^[:space:]].*$ ]] ||
-    fail "'$header' is not a Conventional Commit with a ticket scope." \
-      "Expected: <type>(${scope})<optional !>: <description>" \
-      "Types: ${TYPES//|/, }" \
-      "Example: feat(${scope}): add run command"
-
-  [[ ${BASH_REMATCH[2]} == "$scope" ]] ||
-    fail "'$header' has scope '${BASH_REMATCH[2]}', but branch '$branch' needs '${scope}'." \
-      "Example: ${BASH_REMATCH[1]}(${scope}): ${header#*: }"
 }
 
 check_message_file() {
-  local branch=$1 header
+  local header
   # First line that is not a comment or blank is the header.
-  header=$(grep -v '^#' "$2" | sed '/^[[:space:]]*$/d' | head -n 1 || true)
+  header=$(grep -v '^#' "$1" | sed '/^[[:space:]]*$/d' | head -n 1 || true)
   [[ -n $header ]] || fail "Commit message is empty."
-  check_header "$branch" "$header"
+  check_header "$header"
+}
+
+# A branch named <type>/<n>-<slug> needs "Closes #<n>" (or Fixes, Resolves,
+# Refs) in the PR body. Any other branch needs the no-ticket label.
+check_ticket() {
+  local branch=$1 body_file=$2 labels=",${3},"
+  is_exempt_branch "$branch" && return 0
+
+  if [[ $branch =~ ^[a-z]+/([0-9]+)- ]]; then
+    local issue=${BASH_REMATCH[1]}
+    grep -Eiq "(^|[^[:alnum:]])(${TICKET_KEYWORDS}):?[[:space:]]+#${issue}([^0-9]|$)" "$body_file" &&
+      return 0
+    fail "Branch '$branch' is for issue #${issue}, but the PR body does not reference it." \
+      "Add a line to the PR description: Closes #${issue}" \
+      "Use Refs #${issue} if the PR should not close the issue."
+  fi
+
+  [[ $labels == *",${NO_TICKET_LABEL},"* ]] && return 0
+  fail "Branch '$branch' has no issue number." \
+    "If there is a ticket, rename the branch to <type>/<issue-number>-<slug>." \
+    "If there is none, add the '${NO_TICKET_LABEL}' label to the PR."
 }
 
 case ${1:-} in
   branch) check_branch "${2:?branch name required}" ;;
-  message) check_message_file "${2:?branch name required}" "${3:?message file required}" ;;
-  title) check_header "${2:?branch name required}" "${3:?title required}" ;;
-  *) fail "Unknown command '${1:-}'." "Usage: $0 branch|message|title ..." ;;
+  message) check_message_file "${2:?message file required}" ;;
+  title) check_header "${2:?title required}" ;;
+  ticket) check_ticket "${2:?branch name required}" "${3:?body file required}" "${4-}" ;;
+  *) fail "Unknown command '${1:-}'." "Usage: $0 branch|message|title|ticket ..." ;;
 esac
