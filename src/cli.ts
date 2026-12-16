@@ -1,3 +1,4 @@
+import { checkEligibility, EligibilityError } from "./eligibility";
 import { version } from "../package.json";
 import { parseArguments, UsageError } from "./arguments";
 
@@ -21,25 +22,32 @@ Options:
 Runs stay in the foreground. Ctrl+C cancels a run; the planned runner will
 stop its processes and save the outcome and any unsuccessful work.
 
-This release provides CLI validation only. Run execution, restart, attribution
-and cancellation handling will arrive with the runner; no external work starts.
+This release checks GitHub issue eligibility. Run execution, restart, attribution
+and cancellation handling will arrive with the runner; no worktree or agent starts.
 `;
 
-export function main(args: readonly string[]): number {
+export async function main(args: readonly string[]): Promise<number> {
   try {
     const command = parseArguments(args);
     switch (command.kind) {
       case "help": console.log(HELP); return 0;
       case "version": console.log(version); return 0;
-      case "run":
-        console.error(`Issue #${command.issue}: run execution is not implemented yet. No work was started.`);
+      case "run": {
+        const issue = await checkEligibility(command.issue);
+        console.log(`Eligible: ${issue.url} — ${issue.title}`);
+        console.error("Run execution is not implemented yet. No work was started.");
         return 1;
+      }
     }
   } catch (error) {
+    if (error instanceof EligibilityError) {
+      console.error(`Cannot start: ${error.message} No work was started.`);
+      return 1;
+    }
     if (!(error instanceof UsageError)) throw error;
     console.error(`Error: ${error.message}\n\n${HELP}`);
     return 2;
   }
 }
 
-if (import.meta.main) process.exitCode = main(Bun.argv.slice(2));
+if (import.meta.main) process.exitCode = await main(Bun.argv.slice(2));
