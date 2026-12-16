@@ -29,6 +29,28 @@ A ticket is a GitHub issue. If there is one, its number goes in the branch name 
 - Slug: lowercase letters, digits and single hyphens.
 - Examples: `feat/12-run-command`, `fix/42-null-worktree-path`, `docs/readme-typo`.
 
+## Worktrees
+
+Keep all worktrees in `.worktrees/` at the repository root. This directory is
+ignored by Git so worktree contents are never committed to the parent repository.
+Resolve these paths from the primary checkout, including when working inside a
+linked worktree.
+
+- With a ticket: `.worktrees/one-piece-<issue-number>/`.
+- Without a ticket: `.worktrees/no-ticket/<slug>/`, using the branch's slug.
+- If a ticket needs multiple simultaneous worktrees, put them under
+  `.worktrees/one-piece-<issue-number>/<slug>/`.
+
+Branch names and ticket requirements remain as described above. For example:
+
+```sh
+git worktree add .worktrees/one-piece-12 -b feat/12-run-command
+git worktree add .worktrees/no-ticket/worktree-policy -b docs/worktree-policy
+```
+
+Run these commands from the primary checkout. Remove completed worktrees with
+`git worktree remove <path>`.
+
 ## Commits
 
 Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/):
