@@ -1,0 +1,16 @@
+{
+  "name": "one-piece-factory",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "one-piece": "bin/one-piece" },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "engines": { "bun": ">=1.3.3" },
+  "devDependencies": {
+    "@types/bun": "1.3.10",
+    "typescript": "5.9.3"
+  }
+}

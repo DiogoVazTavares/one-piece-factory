@@ -1,0 +1,14 @@
+#!/bin/sh
+# Resolve package-manager symlinks without changing the caller's working directory.
+set -eu
+entry=$0
+while [ -L "$entry" ]; do
+  directory=$(CDPATH= cd -- "$(dirname -- "$entry")" && pwd)
+  entry=$(readlink "$entry")
+  case $entry in
+    /*) ;;
+    *) entry=$directory/$entry ;;
+  esac
+done
+directory=$(CDPATH= cd -- "$(dirname -- "$entry")" && pwd)
+exec bun --no-env-file "$directory/../src/cli.ts" "$@"
