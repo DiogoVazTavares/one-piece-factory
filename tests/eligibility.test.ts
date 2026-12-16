@@ -12,10 +12,13 @@ const submitted = (extra = {}) => ({ number: 42, title: "A feature", html_url: `
 const dependency = (number: number, state = "closed") => ({ number, state, title: "Prerequisite", html_url: `${url}/issues/${number}` });
 const pr = (state = "OPEN", isDraft = false) => ({ number: 9, state, isDraft, url: `${url}/pull/9` });
 const prs = (nodes: unknown[] = [], next: string | null = null) => ({ data: { repository: { issue: { closedByPullRequestsReferences: { nodes, pageInfo: { hasNextPage: next !== null, endCursor: next } } } } } });
-type Reply = { kind: string; value?: unknown; raw?: string; status?: number };
+type Reply = { kind: string; value?: unknown; raw?: string; status?: number; stderr?: string };
 const repoReply: Reply = { kind: "repo", value: repository };
 const issueReply = (extra = {}): Reply => ({ kind: "issue", value: submitted(extra) });
 const depsReply = (value: unknown = [[]]): Reply => ({ kind: "deps", value });
+const reference = (source: unknown) => ({ __typename: "CrossReferencedEvent", source });
+const refs = (nodes: unknown[] = [], next: string | null = null) => ({ data: { repository: { issue: { timelineItems: { nodes, pageInfo: { hasNextPage: next !== null, endCursor: next } } } } } });
+const refsReply = (value: unknown = refs()): Reply => ({ kind: "refs", value });
 const prReply = (value: unknown = prs()): Reply => ({ kind: "prs", value });
 
 async function git(cwd: string, ...args: string[]) {
@@ -35,7 +38,18 @@ async function snapshot(root: string): Promise<Record<string, string>> {
   }
   return result;
 }
-async function exercise(replies: Reply[], options: { outside?: boolean; nested?: boolean } = {}) {
+async function exercise(replies: Reply[], options: { outside?: boolean; nested?: boolean; environment?: Record<string, string> } = {}) {
+  // Most existing cases finish with a valid closing-PR response. Supply the
+  // additional reference query unless a case provides its own reference pages.
+  const last = replies.at(-1);
+  const finalResponse = last?.value as ReturnType<typeof prs> & { errors?: unknown } | undefined;
+  if (last?.kind === "prs" && finalResponse && !finalResponse.errors) {
+    const connection = finalResponse.data?.repository?.issue?.closedByPullRequestsReferences;
+    if (connection?.pageInfo?.hasNextPage === false && connection.nodes.every(node => {
+      const state = (node as { state?: unknown } | null)?.state;
+      return typeof state === "string" && ["OPEN", "CLOSED", "MERGED"].includes(state);
+    })) replies = [...replies, refsReply()];
+  }
   const fixture = await mkdtemp(join(temporary, "case-"));
   const checkout = join(fixture, "checkout");
   const bin = join(fixture, "bin");
@@ -67,10 +81,13 @@ const replies = ${JSON.stringify(replies)};
 const index = readFileSync(log, 'utf8').trim().split('\\n').filter(Boolean).length;
 appendFileSync(log, JSON.stringify(args) + '\\n');
 const reply = replies[index];
-const kind = args[0] === 'repo' ? 'repo' : args.includes('graphql') ? 'prs' : args.some(a => a.includes('/dependencies/')) ? 'deps' : 'issue';
+const kind = args[0] === 'repo' ? 'repo' : args.includes('graphql') ? (args.some(a => a.includes('timelineItems(')) ? 'refs' : 'prs') : args.some(a => a.includes('/dependencies/')) ? 'deps' : 'issue';
 if (!reply || kind !== reply.kind || process.env.GH_REPO || process.env.GIT_DIR) process.exit(90);
+for (const [name, value] of Object.entries(${JSON.stringify(options.environment ?? {})})) {
+  if (process.env[name] !== value) process.exit(91);
+}
 if (reply.raw !== undefined) process.stdout.write(reply.raw); else console.log(JSON.stringify(reply.value));
-console.error('PRIVATE_DIAGNOSTIC_TOKEN');
+console.error(reply.stderr ?? 'PRIVATE_DIAGNOSTIC_TOKEN');
 process.exit(reply.status ?? 0);
 `);
   await chmod(fake, 0o755);
@@ -80,7 +97,7 @@ process.exit(reply.status ?? 0);
   const before = await snapshot(checkout);
   const child = Bun.spawn([launcher, "run", "42", "--restart", "--verbose"], {
     cwd: options.nested ? join(checkout, "nested") : checkout,
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GH_REPO: "wrong/repository", GIT_DIR: "/does-not-exist" },
+    env: { ...process.env, ...options.environment, PATH: `${bin}:${process.env.PATH}`, GH_REPO: "wrong/repository", GIT_DIR: "/does-not-exist" },
     stdout: "pipe", stderr: "pipe",
   });
   const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
@@ -116,13 +133,13 @@ const cases: [string, Reply[], string[]][] = [
   ["inaccessible repository", [{ kind: "repo", status: 1 }], ["remote", "gh auth status"]],
   ["malformed repository", [{ kind: "repo", value: {} }], ["repository"]],
   ["missing issue", [repoReply, { kind: "issue", status: 1 }], [`${url}/issues/42`, "exists"]],
-  ["PR submitted as issue", [repoReply, issueReply({ pull_request: {} })], ["is an issue"]],
+  ["PR submitted as issue", [repoReply, issueReply({ pull_request: {} })], ["is a pull request", "Submit an issue number"]],
   ["closed issue", [repoReply, issueReply({ state: "closed" })], ["closed", `${url}/issues/42`]],
   ["open blocker", [repoReply, issueReply({ issue_dependencies_summary: { total_blocked_by: 1 } }), depsReply([[dependency(7, "open")]])], ["blocked", `${url}/issues/7`]],
   ["unreadable dependencies", [repoReply, issueReply(), { kind: "deps", status: 1 }], ["dependencies", `${url}/issues/42`]],
   ["hidden dependency", [repoReply, issueReply({ issue_dependencies_summary: { total_blocked_by: 1 } }), depsReply()], ["all dependencies"]],
   ["unknown dependency state", [repoReply, issueReply({ issue_dependencies_summary: { total_blocked_by: 1 } }), depsReply([[dependency(1, "unknown")]])], ["all dependencies"]],
-  ["missing dependency count", [repoReply, issueReply({ issue_dependencies_summary: {} })], ["Cannot read issue"]],
+  ["missing dependency count", [repoReply, issueReply({ issue_dependencies_summary: {} })], ["Cannot verify dependencies", "dependency summary"]],
   ["invalid JSON", [repoReply, issueReply(), { kind: "deps", raw: "not-json" }], ["invalid JSON", "dependencies"]],
   ["draft PR", [repoReply, issueReply(), depsReply(), prReply(prs([pr("OPEN", true)]))], ["Active pull request", `${url}/pull/9`]],
   ["unreadable PRs", [repoReply, issueReply(), depsReply(), { kind: "prs", status: 1 }], ["associated pull requests"]],
@@ -140,6 +157,76 @@ for (const [name, replies, fragments] of cases) {
     expect(result.stdout).not.toContain("Eligible:");
     for (const fragment of fragments) expect(result.stderr).toContain(fragment);
     expect(result.stderr).toContain("No work was started.");
-    if (name === "PR on later GraphQL page") expect(result.calls.at(-1)).toContain("endCursor=next");
+    if (name === "PR on later GraphQL page") expect(result.calls.some(call => call.includes("endCursor=next"))).toBe(true);
+  });
+}
+
+for (const [name, nodes] of [
+  ["Refs reference", [reference({ ...pr(), __typename: "PullRequest" })]],
+  ["non-default branch reference", [reference({ ...pr(), __typename: "PullRequest" })]],
+  ["draft reference", [reference({ ...pr("OPEN", true), __typename: "PullRequest" })]],
+] as const) {
+  test(`rejects an open PR via ${name}`, async () => {
+    const result = await exercise([repoReply, issueReply(), depsReply(), prReply(), refsReply(refs([...nodes]))]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`${url}/pull/9`);
+    expect(result.stdout).not.toContain("Eligible:");
+  });
+}
+
+test("deduplicates manually linked and referenced PRs across timeline pages", async () => {
+  const node = reference({ ...pr(), __typename: "PullRequest" });
+  const result = await exercise([repoReply, issueReply(), depsReply(), prReply(prs([pr()])), refsReply(refs([node], "later")), refsReply(refs([node]))]);
+  expect(result.stderr.split(`${url}/pull/9`).length - 1).toBe(1);
+  expect(result.calls.at(-1)).toContain("endCursor=later");
+});
+
+test("allows historical PR references and mentions from other issues", async () => {
+  const result = await exercise([repoReply, issueReply(), depsReply(), prReply(), refsReply(refs([
+    reference({ ...pr("CLOSED"), __typename: "PullRequest" }),
+    reference({ ...pr("MERGED"), __typename: "PullRequest" }),
+    reference({ __typename: "Issue" }),
+  ]))]);
+  expect(result.stdout).toContain("Eligible:");
+});
+
+for (const value of [
+  { data: { repository: { issue: { timelineItems: null } } } },
+  { ...refs(), errors: [{ message: "PRIVATE_DIAGNOSTIC_TOKEN" }] },
+  refs([reference(null)]),
+]) {
+  test("rejects incomplete or unreadable timeline references", async () => {
+    const result = await exercise([repoReply, issueReply(), depsReply(), prReply(), refsReply(value)]);
+    expect(result.status).toBe(1);
+    expect(result.stdout).not.toContain("Eligible:");
+    expect(result.stderr).toContain("associated pull requests");
+  });
+}
+
+test("rejects repeated timeline cursors", async () => {
+  const result = await exercise([repoReply, issueReply(), depsReply(), prReply(), refsReply(refs([], "same")), refsReply(refs([], "same"))]);
+  expect(result.stderr).toContain("associated pull requests");
+  expect(result.stdout).not.toContain("Eligible:");
+});
+
+test("preserves caller network configuration without checkout overrides", async () => {
+  const environment = Object.fromEntries(["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR"].map(name => [name, `network-${name}`]));
+  const result = await exercise([repoReply, issueReply(), depsReply(), prReply()], { environment });
+  expect(result.stdout).toContain("Eligible:");
+});
+
+for (const [diagnostic, expected] of [
+  ["gh: Not Found (HTTP 404)", "does not exist or your account cannot access it"],
+  ["gh: Bad credentials (HTTP 401)", "authentication failed"],
+  ["gh: API rate limit exceeded (HTTP 403)", "rate limit reached"],
+  ["gh: Forbidden (HTTP 403)", "denied access"],
+  ["proxyconnect tcp: connection refused", "Network connection failed"],
+  ["x509: certificate signed by unknown authority", "TLS certificate verification failed"],
+  ["unrecognized diagnostic", "exited with status 1"],
+] as const) {
+  test(`reports sanitized failure category: ${expected}`, async () => {
+    const result = await exercise([repoReply, { kind: "issue", status: 1, stderr: `${diagnostic} PRIVATE_DIAGNOSTIC_TOKEN` }]);
+    expect(result.stderr).toContain(expected);
+    expect(result.stdout).not.toContain("Eligible:");
   });
 }

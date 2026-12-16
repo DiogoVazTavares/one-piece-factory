@@ -34,7 +34,7 @@ Install once on your machine, then run from a local Git checkout to work on issu
 one-piece run 42
 ```
 
-The CLI resolves the GitHub repository from the checkout using the installed, authenticated `gh` CLI. It reads the submitted issue, its native blocked-by dependencies and linked or closing PRs. Closed or missing issues, open blockers, incomplete or unreadable GitHub responses and active PRs (including drafts) stop the request with actionable links. Closed dependencies and historical PRs allow eligibility. Checks follow pagination and do not modify the checkout. `GH_REPO` does not override the checkout repository.
+The CLI resolves the GitHub repository from the checkout using the installed, authenticated `gh` CLI. It reads the submitted issue, its native blocked-by dependencies and linked or closing PRs and PRs that mention the issue. Closed or missing issues, open blockers, incomplete or unreadable GitHub responses and active PRs (including drafts and ordinary cross-references) stop the request with actionable links. Closed dependencies and historical PRs allow eligibility. Checks follow pagination and do not modify the checkout. `GH_REPO` does not override the checkout repository. Caller proxy settings and platform-supported certificate settings are preserved. Failures report sanitized categories such as authentication, rate limiting, network errors and timeouts; raw subprocess diagnostics remain private.
 
 The planned runner then creates an isolated Git worktree and gives Codex the issue. It independently runs the checks before opening a draft PR. If work stalls, it reports why and preserves the work. You decide whether to merge.
 
