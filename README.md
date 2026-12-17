@@ -34,10 +34,11 @@ Install once on your machine, then run from a local Git checkout to work on issu
 one-piece run 42
 ```
 
-The planned runner checks blockers, creates an isolated Git worktree and gives Codex the issue. It independently runs the checks before opening a draft PR. If work stalls, it reports why and preserves the work. You decide whether to merge.
+The planned runner checks blockers and gives the agent (Codex) an isolated worktree. The agent edits and tests the code. The factory creates the branch and commit, verifies the committed change independently and opens a draft PR. If work stalls, it reports why and preserves the work. You decide whether to merge.
 
 The factory will use strict TypeScript and Bun for execution, package management and tests. Each target repository keeps its own tools and conventions. No factory configuration is required in the target repository.
 
+- [Factory and Agent responsibilities](RESPONSIBILITIES.html) compares the agreed design with earlier options. Open the file locally in a browser to try the CSV scenarios.
 - [Milestone one](MILESTONE_1.md) covers the CLI, implementation plan, acceptance trials and `budget` pilot.
 - [Design and roadmap](CODE_FACTORY.md) explains the architecture and later milestones.
 - [Design history](DESIGN_HISTORY.md) records decisions, alternatives and trade-offs.
