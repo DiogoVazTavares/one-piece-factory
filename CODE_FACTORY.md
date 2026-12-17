@@ -1,6 +1,6 @@
 # One Piece Factory
 
-**Design handoff · 16 December 2026 · Milestone one agreed. No prototype exists.**
+**Design handoff · 17 December 2026 · Milestone one in development.**
 
 The maintainer of several personal GitHub projects wants to choose a ticket, leave the engineering work to the factory, then review and possibly merge the result. The factory should return either a PR with credible evidence or a specific reason it stopped. A human owns the merge.
 
@@ -28,9 +28,9 @@ one-piece run 42
 Can the maintainer leave one issue with Codex and come back to a useful draft? The factory has 60 minutes for the whole run, including verification and at most one correction after a failed check.
 
 1. **Check eligibility.** Resolve the repository and issue, check dependencies and look for existing work by repository and issue number. Confirm ChatGPT authentication and enforce the required permissions before coding.
-2. **Isolate the work.** Record the remote default branch’s commit and create a separate worktree. Leave the original checkout untouched. Codex follows the repository’s branch naming rules.
-3. **Give one Codex session the goal.** Codex prepares the environment, chooses its approach, implements, tests, reviews and commits locally. It proposes verification commands and PR content using the repository’s guidance.
-4. **Verify independently.** Run appropriate checks against the final commit. For reproducible bugs, also demonstrate that the same regression test fails for the expected reason on the original code and passes on the fix.
+2. **Isolate the work.** Record the remote default branch’s commit and create a separate worktree. Leave the original checkout untouched and keep publishing credentials with the factory.
+3. **Give the agent the goal.** One Codex session prepares the environment, implements, tests and reviews the change. It proposes a branch name, commit message, changed files, checks and PR content. The factory validates the proposal, creates the branch, stages the intended files and records the commit it creates.
+4. **Verify independently.** The agent identifies the regression test and expected failure. The factory replays the test on the original code and the committed fix, checks the failure reason and runs repository checks. A correction requires a new factory commit and fresh evidence. See [verification](MILESTONE_1.md#3-verify-the-proposed-commit) for other change types.
 5. **Publish once.** Recheck eligibility and mergeability, push the verified branch and confirm one linked draft PR. Print the URL, report CI status if known and clean up the published workspace. Independent review and CI monitoring come in milestone two.
 
 Use `gh`, Git and `codex exec --json --output-schema …` as child processes. Keep the Codex event stream internal. Show concise progress and save a local run record and sanitized diagnostics outside the checkout.
@@ -45,7 +45,7 @@ Run the [controlled acceptance trials](MILESTONE_1.md#acceptance-trials) first. 
 
 ## Architecture to grow into
 
-The **factory** owns which work is authorized, isolation, limits, evidence, publication and recovery. The **lead agent** owns engineering decisions, including which specialists or skills to involve. A **harness** is the coding application running the agent, such as Codex. CLI, SDK, App Server and ACP are ways to control one. The underlying model is selected through that harness.
+The [responsibility guide](RESPONSIBILITIES.html) shows two owners. The **agent** chooses the engineering approach, writes code and tests, and interprets failures. The **factory** controls permissions, Git operations, independent checks, publication and recovery. The agent’s choice of model and tools is an implementation detail.
 
 ```text
 Terminal or coding app
