@@ -8,6 +8,33 @@ The maintainer of several personal GitHub projects wants to choose a ticket, lea
 
 Read the [design history](DESIGN_HISTORY.md) for the reasoning and examples behind these choices.
 
+## Three phases
+
+The scarce resource is the maintainer’s attention across projects. The phases describe what we want to improve. The [milestones](#roadmap-in-implementation-order) describe what to build next. We can study skills during delivery work. Giving the factory permission to choose work comes last.
+
+| Phase | Question | Evidence of progress |
+|---|---|---|
+| 1 · Reliable delivery | Can I submit one ticket, leave and return to a verified draft or a clear reason to stop? | The right change reaches review exactly once. Evidence matches the submitted commit, unsafe runs stop, and the maintainer can decide what to do without reading a transcript. |
+| 2 · Engineering quality | Which practices make the agent a better engineer? | On comparable tasks, independent checks and human review show fewer defects or less rework at an acceptable cost in time and usage. |
+| 3 · Autonomy | Which tickets can progress without my individual instruction? | Start with an explicitly approved queue. Expand only where delivery is reliable and engineering quality is demonstrated. Blockers, ambiguity and limits still stop work. Humans retain merge authority. |
+
+### How skills and evaluation fit
+
+Keep the definition of a successful delivery stable while making the engineering approach replaceable.
+
+- **Delivery** belongs to the factory. It decides when work can start, what evidence counts and whether to publish.
+- **Execution** is how the factory runs the agent and project commands with limited access. Start with [direct Codex execution](docs/sandcastle.md) on the local Mac.
+- **Engineering** belongs to the agent. Skills can teach debugging, test design or review. Changing a skill cannot grant permissions, waive a check or change who commits.
+- **Evaluation** compares approaches across runs. Keep it internal until there is a reason to use it independently. A single run’s verification decides whether its change may ship for review. It cannot tell us which skill works better.
+
+For example, a debugging skill might help the agent notice a CSV parser drops a physical line number. The factory still replays the regression test against both versions. An evaluation can use a separate case with different line endings to see whether agents consistently handle the underlying problem.
+
+### First engineering comparison
+
+Reuse the [acceptance fixture](acceptance/README.md). Capture a baseline during milestone one. Later, compare ordinary Codex with the same setup plus one selected skill from our own collection, [pstack](https://github.com/cursor/plugins/tree/main/pstack) or [Agent Skills](https://github.com/addyosmani/agent-skills/blob/main/docs/comparison.md). Keep repository instructions, model, effort, budget and factory checks fixed. Reset to the same base and ticket for each attempt, repeat each variant and keep experimental runs away from live publication.
+
+Use independent acceptance cases, including some withheld from the agent, and human assessment of correctness and maintainability. Compare first-pass acceptance before correction, defects, retries, human interventions, elapsed time and usage or cost when known. Count stopped runs and distinguish safe refusals from missed fixes. Adopt a practice only when the improvement holds across representative tasks. A standalone evaluation product can wait.
+
 ## Decisions and preferences
 
 - **CLI first, local first.** Run on a local Mac from a terminal or any coding app with shell access, including T3 Code, Codex and Claude Code. GitHub supplies issues, dependency relationships, CI results and PRs. Skip GitHub commands, bot progress comments and an initial dashboard.
@@ -60,19 +87,31 @@ Terminal or coding app
 
 A run can eventually own several independent sessions. Start with one. When independent review arrives, give a fresh reviewer the original ticket and exact diff. Return actionable findings to the lead agent, repeat checks after edits and bound repair attempts. Tie review, QA and CI evidence to the final commit. A later commit invalidates earlier approval. Promote the PR only when the agreed checks pass.
 
+### Future ticket and review systems
+
+Today the checkout identifies a GitHub repository for both issues and PRs. Keep three decisions separate as integrations grow.
+
+| Decision | First implementation | Possible extension |
+|---|---|---|
+| Which ticket is eligible? | GitHub issue, blockers and existing work | [Jira](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/) site and issue key, with explicit project rules for blockers and completion |
+| Where does the change belong? | Checkout, remote and recorded default-branch commit | Explicit repository and target branch mapping when a project spans repositories |
+| Where does the verified commit go? | Linked GitHub draft PR | [Gerrit](https://gerrit-review.googlesource.com/Documentation/user-upload.html) work-in-progress change via `refs/for/<branch>`, tracking its Change-Id and patch set |
+
+For a Jira ticket targeting Gerrit, the factory would resolve the ticket and target, check for existing reviews, prepare any required commit metadata before verification and confirm the uploaded revision matches the verified commit. An ambiguous mapping must stop the run. The agent still receives a task and workspace. Defer a general integration API until a second system is needed.
+
 ## Roadmap in implementation order
 
-Timing is relative. Each milestone earns the next through observed results. There are no calendar commitments.
+Milestones 1–3 focus on reliable delivery. Engineering comparisons can start after the first controlled trials and inform milestone 4. Milestone 5 introduces autonomy in stages. Visibility and optional integrations support all three phases. Timing depends on observed results.
 
 | Order | Deliverable | When it is worth moving on |
 |---|---|---|
-| 1 · First | [Foreground Bun CLI to draft PR](MILESTONE_1.md) | Controlled trials pass and the maintainer finds the pilot draft useful. |
+| 1 · First | [Foreground Bun CLI to draft PR](MILESTONE_1.md) | Controlled trials establish a baseline and the maintainer finds the pilot draft useful. |
 | 2 · Next | Review-ready delivery. Add independent Codex review, bounded fixes, acceptance evidence and CI monitoring. Support browser, simulator or API evidence when relevant. | The maintainer can judge correctness and remaining risk directly from the PR. |
 | 3 · Daily use | Add issue URLs across repositories, public JSON output, a CLI skill, detached execution, status, logs, clarification, resume, a cancel command and explicit follow-up fixes for PR feedback. Introduce durable storage and a local worker when runs need to outlive the terminal. | A restart or quota pause can be recovered without duplicating work. |
-| 4 · Configurable specialists | Layer global, repository and run settings. Add provider checks, optional human checkpoints and per-role delegation. Try Claude Code review or Antigravity QA only after billing and access checks. | A specialist can be swapped without changing issue handling or delivery. |
-| 5 · Multiple projects | Add concurrency limits, isolated workers, priority and dependency scheduling. Start with explicitly submitted tickets. Later allow opt-in labels, approved dependency chains and backlog processing. Recheck prerequisites after human merges. | Independent tickets progress safely and blocked work waits. |
-| 6 · Visibility and improvement | Add a dashboard for runs, waiting decisions, evidence and usage. Track review acceptance, retries, cost and failure patterns. Compare skills, prompts and harnesses against real outcomes. | The dashboard answers recurring questions that are awkward in the CLI. |
-| 7 · Optional expansion | Explore remote or provider-hosted execution, stacked PRs, epic decomposition and MCP for clients without shell access. | Pursue each only for a demonstrated use case. |
+| 4 · Configurable specialists | Use repeated comparisons to choose skills and reviewers. Layer global, repository and run settings. Add provider checks, optional human checkpoints and per-role delegation. Try Claude Code review or Antigravity QA only after billing and access checks. | A specialist can be swapped without changing issue handling or delivery. |
+| 5 · Multiple projects | Add concurrency limits, isolated workers, priority and dependency scheduling. Start with explicitly submitted tickets. After repeated safe deliveries and acceptable review outcomes, allow opt-in labels, approved dependency chains and backlog processing within explicit spend and concurrency limits. Provide a stop control. Recheck prerequisites after human merges. | Independent tickets progress safely and blocked work waits. |
+| 6 · Visibility and improvement | Add a dashboard for runs, waiting decisions, evidence and usage. Track review acceptance, retries, cost and failure patterns. Surface results from earlier comparisons of skills, prompts and harnesses. | The dashboard answers recurring questions that are awkward in the CLI. |
+| 7 · Optional expansion | Consider alternative trackers and review systems such as Jira and Gerrit, remote or provider-hosted execution, stacked PRs, epic decomposition and MCP for clients without shell access. | Pursue each only for a demonstrated use case. |
 
 GitHub chat commands and progress bots were explicitly declined. Future opt-in labels would select work, while the CLI remains the control interface.
 
