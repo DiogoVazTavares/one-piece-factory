@@ -162,3 +162,9 @@ The first version allows one correction in the same Codex session within a 60-mi
 The maintainer chose **strict TypeScript on Bun** before implementation began. Bun combines the runtime, package manager and test runner, and its subprocess API fits the CLI. A local check with Bun 1.3.10 launched Git, `gh` and Codex for version queries, streamed sample output, captured a nonzero exit and terminated a single child process. Full process-tree cancellation and credential isolation still need integration tests. Reconsider Node.js if compatibility or process management becomes a demonstrated obstacle. Target repositories continue to use their existing tools.
 
 Follow the [implementation plan](MILESTONE_1.md#implementation-plan) when work begins. Keep the current design concise and append a dated note here whenever a decision changes, including what prompted the change and which alternative remains worth reconsidering.
+
+## 12. 17 December 2026 — who commits and who verifies
+
+The [responsibility guide](RESPONSIBILITIES.html) treats the coding tools and underlying model as one agent. The factory hands the agent an issue and a restricted workspace. The agent returns edits, tests and proposed Git details. The factory owns Git writes, including local commits. This changes the earlier plan for Codex to commit and keeps the agent from needing write access to shared Git metadata.
+
+We considered trusting the agent’s account of the original failure and independently checking only the fix. In the CSV example a test using an ordinary file would pass on both versions. We kept independent verification on both sides. The agent describes the failure it expects and diagnoses surprises. The factory observes the same test on the original and fixed code and withholds publication if the result is inconclusive. A separate code reviewer remains a later milestone.

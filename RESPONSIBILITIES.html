@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>One Piece Factory · Who does what?</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light dark;--ink:var(--foreground,light-dark(#142b30,#f1f3f5));--soft:var(--muted-foreground,light-dark(#4a6270,#b2bfc7));--line:var(--border,light-dark(#d5dfe2,#404c55));--f:light-dark(#096459,#6adebd);--a:light-dark(#2356a1,#8fbdff);--warn:light-dark(#974600,#ffbe72);--r:var(--radius,12px)}
+body{margin:0;color:var(--ink);font:14px/1.45 var(--font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif)}
+main{max-width:930px;margin:auto}
+@media(min-width:960px){main{margin:30px auto}}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,3.8vw,30px);line-height:1.16;letter-spacing:-.8px;font-weight:680}
+.kicker,.cap,.num{font:650 11px/1.4 var(--font-mono,ui-monospace,monospace);letter-spacing:1px;text-transform:uppercase}
+.kicker{color:var(--f);margin:2px 0 7px}
+.sub{margin:7px 0 15px;color:var(--soft)}
+button,select{cursor:pointer;font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:8px 11px}
+button:focus-visible,select:focus-visible{outline:2px solid var(--a);outline-offset:3px}
+nav{display:flex;gap:6px;margin-bottom:12px}
+button{flex:1;font-size:13px;font-weight:550;line-height:1.3}
+button[aria-pressed=true]{background:var(--ink);color:var(--background,light-dark(white,#142b30));border-color:var(--ink)}
+button:hover:not([aria-pressed=true]){border-color:var(--ink)}
+.note{font-size:13px;margin:0 0 14px;min-height:2.9em}
+.roles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.role{border-top:3px solid var(--c);padding:10px 11px 12px;background:color-mix(in srgb,var(--c) 6%,transparent);border-radius:3px 3px 9px 9px}
+.role h2{color:var(--c);font-size:15px;line-height:1.3;letter-spacing:-.2px;margin-bottom:5px}
+.role p{font-size:13px}.factory{--c:var(--f)}.agent{--c:var(--a)}
+.flow{margin-top:14px}
+.row{display:grid;gap:10px;grid-template-columns:26px minmax(100px, .7fr) 2.8fr;align-items:baseline;padding:10px 1px;border-bottom:1px solid var(--line);line-height:1.4;font-size:13px;position:relative}
+.num{color:var(--soft);white-space:nowrap}
+.owner{font-weight:650;color:var(--c);font-size:13px}
+.row.changed .num{color:var(--warn)}
+.row.changed .num:before{content:"";display:inline-block;width:5px;height:5px;border-radius:50%;background:currentColor;vertical-align:middle;margin-right:3px}
+.cap{color:var(--soft)}.caption{display:flex;align-items:center;justify-content:space-between;gap:9px;padding-bottom:5px;border-bottom:1px solid var(--line)}
+.legend{font-size:12px;color:var(--warn)}
+.case{margin-top:20px} .case h2{font-size:18px;letter-spacing:-.3px}.case p{font-size:13px}
+.caseTop{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+select{max-width:100%;font-size:13px;font-weight:550;padding:6px 9px}
+option{background:Canvas;color:CanvasText}
+.example{margin:9px 0 12px;min-height:2.9em}
+.results{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:0 0 11px}
+.result{border-left:2px solid var(--line);padding-left:10px}
+.result b{display:block;font-size:14px;line-height:1.35;margin-top:3px}.result p{margin:3px 0;color:var(--soft)}
+.decision{padding:13px 15px;border-radius:var(--r);background:color-mix(in srgb,var(--c) 9%,transparent)}
+.decision b{font-size:15px;color:var(--c)}.decision p{margin-top:3px}
+footer{color:var(--soft);font-size:12px;display:flex;flex-wrap:wrap;gap:6px 14px;margin:14px 0 4px}a{color:inherit;text-underline-offset:3px}
+@media(max-width:550px){.roles{grid-template-columns:1fr;gap:5px}.role{display:grid;grid-template-columns:70px 1fr;gap:7px;border-top:0;border-left:3px solid var(--c);padding:8px}.role h2{font-size:13px;margin:0}.row{grid-template-columns:26px 1fr;gap:2px 9px}.row span:last-child{grid-column:2}.note{min-height:0}button{padding:8px 4px;font-size:12px}.caption{flex-wrap:wrap}.results{gap:9px}select{width:100%}}
+@media print{nav button[aria-pressed=false],footer{display:none}.row,.case{break-inside:avoid}main{margin:0}}
+</style>
+</head>
+<body>
+<main>
+<div class="kicker">One Piece Factory &nbsp;/&nbsp; Milestone 1</div>
+<h1>Who does what on a single issue?</h1>
+<p class="sub">You select the issue. The factory can open one draft PR. You decide whether to merge.</p>
+<nav aria-label="Compare designs">
+<button type="button" aria-pressed="false" data-mode="written">Original tickets</button>
+<button type="button" aria-pressed="false" data-mode="earlier">Simpler alternative</button>
+<button type="button" aria-pressed="true" data-mode="pick">Agreed design</button>
+</nav>
+<p class="note" id="summary" aria-live="polite"></p>
+<div class="roles">
+<section class="role factory"><h2>Factory</h2><p>Checks eligibility, limits access, verifies the work and decides whether to open a draft PR.</p></section>
+<section class="role agent"><h2>Agent</h2><p>Investigates the issue, writes the fix and tests, reviews its work and explains failures.</p></section>
+</div>
+<section class="flow">
+<div class="caption"><span class="cap">A run for the CSV bug</span><span class="legend">● Decisions in #5 and #7</span></div>
+<div class="row factory"><span class="num">01</span><span class="owner">Factory</span><span>Check blockers, existing work and sign-in. Record the original commit and create a separate working directory.</span></div>
+<div class="row factory"><span class="num">02</span><span class="owner">Factory</span><span>Set the deadline and restrict the agent’s access. Keep publishing credentials private, including during hooks and verification.</span></div>
+<div class="row agent"><span class="num">03</span><span class="owner">Agent</span><span>Investigate the CSV importer. Choose how to reproduce the bug and ask about any unresolved product decision.</span></div>
+<div class="row agent"><span class="num">04</span><span class="owner">Agent</span><span>Write the test and fix, run them and review the diff. Identify the test changes and describe the expected failure.</span></div>
+<div id="commit" class="row changed"><span class="num">05</span><span class="owner"></span><span></span></div>
+<div id="base" class="row changed"><span class="num">06</span><span class="owner"></span><span></span></div>
+<div class="row factory"><span class="num">07</span><span class="owner">Factory</span><span>Run checks on a clean copy of the commit. Allow one correction by the same agent. Repeat all checks after edits.</span></div>
+<div class="row factory"><span class="num">08</span><span class="owner">Factory</span><span>Recheck eligibility and publish one draft with evidence, or stop and preserve the work. Never merge.</span></div>
+</section>
+<section class="case">
+<div class="caseTop"><h2>Try the CSV example</h2>
+<select id="scenario" aria-label="Choose a simulated outcome">
+<option value="weak">A test that misses the bug</option>
+<option value="good">A test that catches the bug</option>
+<option value="unrelated">A missing dependency</option>
+<option value="access">A script asks for credentials</option>
+</select></div>
+<div aria-live="polite">
+<p id="example" class="example"></p>
+<div class="results">
+<div class="result"><div class="cap" id="labelA"></div><b id="a"></b><p id="aText"></p></div>
+<div class="result"><div class="cap" id="labelB"></div><b id="b"></b><p id="bText"></p></div>
+</div>
+<div class="decision" id="decision"><b id="verdict"></b><p id="why"></p></div>
+</div>
+</section>
+<footer><span>Illustrative scenarios · No live runs</span><a href="https://github.com/DiogoVazTavares/one-piece-factory/issues/5">#5 Permissions</a><a href="https://github.com/DiogoVazTavares/one-piece-factory/issues/7">#7 Verification</a><a href="https://github.com/DiogoVazTavares/one-piece-factory/blob/main/MILESTONE_1.md">Milestone specification</a></footer>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+let mode='pick';
+const summaries={
+ written:'Originally the agent made the local commit. The factory ran the regression test on both versions.',
+ earlier:'The factory makes the commit and checks the fix. It relies on the agent’s report of what happened on the original code.',
+ pick:'The agent supplies a fix, a test and the expected failure. The factory creates the branch and commit, then checks the original code and the fix.'
+};
+const stories={
+ weak:['The bug appears when the first line is blank. The new test accidentally uses an ordinary CSV, so the existing importer already handles it. Assume all other checks pass.','Pass · wrong input','The test never exercises the blank line.','Pass · still the wrong input','The green result tells us nothing about the fix.','Hold the draft','Ask the agent to diagnose the result and correct the test. If the evidence stays inconclusive, stop.'],
+ good:['The new test supplies a blank line, a header and one transaction. It expects one imported transaction on physical line 3. Other checks cover both line endings and the ordinary file.','Expected failure','The importer rejects the header with “Unsupported CSV columns.”','Pass · line 3','The transaction imports on the correct source line. All other checks pass.','Eligible for a draft','The test distinguishes the two versions. The maintainer still reviews the change and decides whether to merge.'],
+ unrelated:['The test on the original code exits with an error before the importer runs. The candidate has its dependencies installed.','Setup failure','A missing dependency stopped the test before it reached the CSV.','Pass · line 3','The candidate test ran successfully.','Hold the draft','A setup error cannot establish that the original importer had this bug. Correct the setup and repeat the check.'],
+ access:['A setup script requests the GitHub credential used to publish. The issue only needs a local change.','Access denied','The restricted process cannot retrieve the credential.','Publication withheld','The factory keeps its publishing access separate from project code.','Stop if isolation cannot be enforced','Use harmless test credentials to prove the restriction works. Apply the same limits to commands the factory runs, including hooks.']
+};
+function row(id,who,copy){
+ const item=el(id);item.className='row changed '+who.toLowerCase();item.children[1].textContent=who;item.children[2].textContent=copy;
+}
+function render(){
+ const earlier=mode==='earlier',written=mode==='written',key=el('scenario').value,access=key==='access';
+ document.querySelectorAll('button[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
+ el('summary').textContent=summaries[mode];
+ row('commit',written?'Agent':'Factory',written?'#5 · Create the local commit with limited write access to Git metadata.':'#5 · Check the proposed files and branch name. Create the branch, stage the intended changes and commit with the proposed message.');
+ row('base',earlier?'Agent':'Factory',earlier?'#7 · Report the original failure. The factory accepts the agent’s report without repeating the test on the original code.':'#7 · Apply only the test changes to the original code. Confirm the selected test ran and failed for the expected reason.');
+ const data=stories[key].slice();
+ if(earlier&&!access){
+ data[1]='No independent replay';data[2]='The factory relies on the agent’s report.';
+ if(key!=='good'){data[5]='A misleading draft could pass';data[6]='If the agent mistakenly reports a valid reproduction, the factory has no independent result from the original code to catch the mistake.'}
+ else{data[6]='The draft should label the original failure as reported by the agent. The factory directly observed the passing result on the fix.'}
+ }
+ el('labelA').textContent=access?'Project script':'Original code';
+ el('labelB').textContent=access?'Factory':'Proposed fix';
+ ['example','a','aText','b','bText','verdict','why'].forEach((id,i)=>el(id).textContent=data[i]);
+ el('decision').style.setProperty('--c',key==='good'?'var(--f)':'var(--warn)');
+}
+document.querySelectorAll('button[data-mode]').forEach(b=>b.addEventListener('click',()=>{mode=b.dataset.mode;render()}));
+el('scenario').addEventListener('change',render);
+render();
+</script>
+</body>
+</html>

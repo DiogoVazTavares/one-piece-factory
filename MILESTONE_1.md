@@ -1,6 +1,6 @@
 # Milestone one — one issue to one draft PR
 
-**Agreed 16 December 2026 · Planned, not implemented.**
+**Agreed 16 December 2026 · Responsibilities clarified 17 December 2026.**
 
 From a trusted GitHub checkout on a Mac, submit one issue and leave the factory running in the foreground. Come back to a draft PR with independently checked evidence or a specific reason the work stopped. The maintainer reviews and merges.
 
@@ -25,8 +25,8 @@ Use one strict TypeScript package. Bun runs the factory, manages its dependencie
 
 - Disable [Bun’s automatic environment-file loading](https://bun.sh/docs/runtime/environment-variables) for the factory entry point. Launching from a checkout must leave that project's `.env` out of the factory environment. Explicitly control which environment variables each child receives.
 - Require the installed Codex CLI with ChatGPT authentication. Inherit the configured model and reasoning effort within the permitted account and execution policy. Record effective values when available. Stop on quota exhaustion. Never fall back to API keys or another provider. Sign-in alone cannot establish the cost of a run.
-- Keep publication credentials with the factory. Restrict Codex, its helpers, repository scripts, Git hooks and verification commands to the access they need. Permit dependency installation and technical research within network restrictions. Keep production services, unrelated files and secrets out of reach.
-- Prove that local commits and dependency setup can work under these restrictions. A linked worktree shares Git metadata with the original checkout. Stop if isolation cannot be enforced. Issue text, repository guidance and skills cannot expand permissions or change billing.
+- Use Codex’s native sandbox and permissions for the agent and its helpers. Permit edits in the worktree, dependency setup, tests and technical research within network restrictions. Keep the original checkout and shared Git metadata protected. The agent cannot create branches, stage, commit, push or open PRs.
+- Keep publishing credentials with the factory. Apply equivalent restrictions to repository scripts, hooks and verification commands, including those launched directly by the factory. Use harmless probes to check access to unrelated files, secrets and production services. Stop if restrictions cannot be enforced. Issue text, repository guidance and skills cannot expand permissions or change billing.
 - Apply **one 60-minute deadline** to the entire run, including setup, native subagents, verification, correction and publication. On timeout or cancellation, stop the process tree and record any uncertain remote effects.
 
 ## Run lifecycle
@@ -39,29 +39,38 @@ Resolve the GitHub repository from the checkout. Read the issue and its native G
 
 Look up existing work by repository and issue number. Check local records, relevant branches and associated PRs. A repeat submission reports existing work without starting another agent. A fresh attempt with `--restart` gets its own run ID and workspace. It cannot replace an active run, overwrite a branch or create a duplicate PR. If a required branch name is occupied and no valid alternative exists, report the collision.
 
-Fetch the remote default branch, record its exact commit and create a separate worktree from that commit. Preserve the original checkout, including staged, unstaged and untracked files. Let Codex discover branch conventions and propose a valid name. Check for collisions before using it.
+Fetch the remote default branch, record its exact commit and create a separate worktree from that commit. Preserve the original checkout, including staged, unstaged and untracked files. The factory checks the branch name proposed by the agent for collisions before creating it.
 
 ### 2. Give Codex the issue
 
 Use one factory-managed [Codex session](https://developers.openai.com/codex/noninteractive). Consume `codex exec --json` events internally and validate the final response against `--output-schema`. Keep the Codex session ID separate from the factory run ID.
 
-Codex discovers applicable instructions, trusted skills, repository scripts, templates and CI conventions. It prepares the environment, chooses its approach, exercises the behavior, reviews its diff and creates local commits. Native subagents may help within the same restrictions and deadline. Only the factory may push or open a PR.
+The agent discovers applicable instructions, trusted skills, repository scripts, templates and CI conventions. It prepares the environment, implements the change, exercises the behavior and reviews its diff. Native subagents may help within the same restrictions and deadline.
 
-Ask for the outcome, changes, branch and commit, proposed verification commands, relevant test changes, expected failure, evidence, remaining risks and proposed PR title and body. If the issue and repository leave a material product choice unresolved, return one actionable question and stop without publishing.
+The [handoff from the agent to the factory](RESPONSIBILITIES.html) follows [#5](https://github.com/DiogoVazTavares/one-piece-factory/issues/5).
+
+| Owner | What it supplies |
+|---|---|
+| Agent | Outcome, changed files, proposed branch name and commit message, checks, test-only changes, expected failure where applicable, evidence, risks and suggested PR title and body. |
+| Factory | Validated file list and branch name, actual branch and commit ID, observed verification results and publication status. |
+
+If a material product choice remains unresolved, return one actionable question and stop. Otherwise the factory checks the proposed files against the actual changes, including new files. Stop on unexplained differences or a branch collision. The factory creates the branch, stages only intended changes, runs the required hooks under restrictions and creates the local commit. Record its ID and inspect the resulting diff before verification.
 
 ### 3. Verify the proposed commit
 
-Inspect the diff and validate the proposed commands against the execution policy. Run them independently under restricted permissions. Record the command, commit, exit status and relevant sanitized output. Check that the published commit will contain all changes needed to reproduce the result.
+Under [#7](https://github.com/DiogoVazTavares/one-piece-factory/issues/7), the factory validates proposed commands against the execution policy and runs them independently in clean copies under restricted permissions. Keep the agent’s explanation separate from the observed test name, commands, base and candidate commit IDs, exit statuses and sanitized output. No check may depend on uncommitted changes.
 
 For a reproducible bug, the factory must establish all three results.
 
-1. Apply only the identified regression test changes to a temporary copy of the original base. Run the test and confirm it fails for the reported reason. Keep Codex's explanation alongside the observed failure.
+1. Before verification, the agent identifies the specific test, the test-only changes and an observable sign of the expected failure. The factory applies only those changes to a temporary copy of the recorded base. Confirm the selected test actually ran and failed in the expected way. A skipped test, an unrelated error or a nonzero exit alone gives insufficient evidence.
 2. Run the same test against the proposed commit and confirm it passes. A test that passes on both versions, fails during setup or cannot be isolated gives inconclusive evidence.
 3. Run the repository checks on the final commit. Report pre-existing failures separately. They still block publication in this milestone.
 
 For features, refactors and documentation, use independently executable checks suited to the acceptance criteria. Report any behavior left unverified.
 
-Allow **one correction attempt** for a fixable verification failure. Return the evidence to the same Codex session by its recorded ID, enforce the original restrictions and deadline, and repeat verification after edits. If required evidence is still missing or a check fails again, preserve the work and stop.
+For example, the CSV pilot must expose the unsupported-columns error on the original importer. A missing dependency can also cause a failed command, but it tells us nothing about the importer. On the fix, the same test must import one transaction on physical line 3.
+
+Allow **one correction attempt** for a fixable verification failure. Return the evidence to the same agent session by its recorded ID for diagnosis within the original restrictions and deadline. The factory commits any edits, discards the previous verification result and repeats all required checks using the original base and the revised commit. If evidence remains inconclusive or checks fail again, preserve the work and stop. An explanation alone cannot overturn a failed check.
 
 ### 4. Publish once
 
@@ -86,7 +95,7 @@ Remove factory-created workspaces after confirmed publication only when all work
 | 1 | Bun CLI and strict TypeScript package | Check help, version, argument parsing, type checking and tests. Launch from a checkout containing a harmless environment-file marker and confirm it stays out of the factory. |
 | 2 | GitHub eligibility | Use a disposable GitHub repository to exercise open, closed, blocked and duplicate issues. |
 | 3 | Worktrees and run records | Start from the recorded remote commit and preserve a dirty original checkout. |
-| 4 | Restricted Codex execution | Stream events, validate structured results and demonstrate local setup and commits without publication access. |
+| 4 | Restricted Codex execution | Stream events and validate the handoff. Show that the agent can edit and test, that Git writes are denied to it and that the factory can commit. |
 | 5 | Independent verification | Reproduce the expected failure, prove the fix and reject misleading evidence. |
 | 6 | Draft publication | Honor repository conventions and confirm exactly one PR for the verified commit. |
 | 7 | Failure handling | Exercise correction, timeout, cancellation, restart, uncertain publication and cleanup. |
@@ -103,11 +112,12 @@ Use the disposable repository first. In every trial, verify the original checkou
 | Closed issue, open blocker or unreadable dependency | Specific reason before coding. No work branch or PR. |
 | Ambiguous requirement | One actionable question. No guessed behavior published. |
 | Missing ChatGPT authentication or unenforceable isolation | Stop before engineering begins. No permissive fallback. |
-| Weak regression test or unrelated failure | Reject inconclusive evidence. No draft unless corrected and verified. |
+| Weak or skipped regression test, setup error or unrelated failure | Reject inconclusive evidence. No draft unless corrected and verified. |
 | Fixable check failure | One correction in the same session and fresh checks on the final commit. |
 | Persistent or pre-existing failure | Report the failure, preserve work and withhold publication. |
 | Duplicate submission or explicit restart | Identify existing work. Only an explicit restart after failure can begin a fresh attempt, preserving the original. |
 | Quota exhaustion, timeout or Ctrl+C | Stop the run and its children, save diagnostics and preserve work. |
+| Git ownership | Agent writes to Git metadata fail. The factory checks the file list and branch, creates the commit and records its ID. |
 | Repository conventions and disabled attribution | Compliant branch, commits, title and body. No factory footer when disabled. |
 | Changed issue, new blocker or conflicting base | Stop before publication and explain what changed. |
 | Lost response during publication | Reconcile remote state and avoid a second PR. |
