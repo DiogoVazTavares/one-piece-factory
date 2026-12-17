@@ -1,5 +1,5 @@
-// GitHub reads are deliberately separate from the future runner: this module
-// cannot create a worktree, launch Codex or change an issue.
+// GitHub reads are deliberately separate from the runner: this module cannot
+// create a worktree, launch Codex or change an issue.
 import { readCommand, EligibilityError } from "./github-command";
 export { EligibilityError } from "./github-command";
 
@@ -160,13 +160,65 @@ async function findActivePullRequests(api: string[], repository: Repository, num
   if (active.size) throw new EligibilityError(`Active pull request already exists for ${issueURL}: ${[...active].join(", ")}. Review the existing work before resubmitting.`);
 }
 
-export async function checkEligibility(number: number) {
+/** What the factory read about the issue when it accepted the submission. */
+export type IssueSnapshot = {
+  number: number;
+  title: string;
+  body: string | null;
+  state: "open";
+  url: string;
+  labels: string[];
+  author: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  dependencies: { number: number; state: "open" | "closed"; url: string }[];
+  readAt: string;
+};
+
+export type EligibleIssue = {
+  repository: { host: string; nameWithOwner: string; url: string };
+  number: number;
+  url: string;
+  title: string;
+  snapshot: IssueSnapshot;
+};
+
+function optionalText(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+function snapshotIssue(submitted: ReturnType<typeof parseIssue>, dependencies: ReturnType<typeof parseIssue>[]): IssueSnapshot {
+  // Descriptive fields are best effort: an unusual label or author shape must not block eligibility.
+  const { data } = submitted;
+  const labels = Array.isArray(data.labels)
+    ? data.labels.flatMap(label => typeof label === "string" ? [label] : optionalText((label as ObjectValue | null)?.name) ?? [])
+    : [];
+  return {
+    number: submitted.number,
+    title: submitted.title,
+    body: optionalText(data.body),
+    state: "open",
+    url: submitted.url,
+    labels,
+    author: optionalText((data.user as ObjectValue | null | undefined)?.login),
+    createdAt: optionalText(data.created_at),
+    updatedAt: optionalText(data.updated_at),
+    dependencies: dependencies.map(item => ({ number: item.number, state: item.state, url: item.url })),
+    readAt: new Date().toISOString(),
+  };
+}
+
+export async function checkEligibility(number: number): Promise<EligibleIssue> {
   const repository = await resolveRepository();
   const api = ["gh", "api", "--hostname", repository.host];
   const endpoint = `repos/${repository.repository}/issues/${number}`;
   const issueURL = `${repository.url}/issues/${number}`;
   const { submitted, dependencyCount } = await readSubmittedIssue(api, endpoint, issueURL, number);
-  await readDependencies(api, endpoint, issueURL, dependencyCount);
+  const dependencies = await readDependencies(api, endpoint, issueURL, dependencyCount);
   await findActivePullRequests(api, repository, number, issueURL);
-  return { repository: repository.repository, number, url: submitted.url, title: submitted.title };
+  return {
+    repository: { host: repository.host, nameWithOwner: repository.repository, url: repository.url },
+    number, url: submitted.url, title: submitted.title,
+    snapshot: snapshotIssue(submitted, dependencies),
+  };
 }

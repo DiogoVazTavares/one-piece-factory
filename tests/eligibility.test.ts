@@ -97,7 +97,7 @@ process.exit(reply.status ?? 0);
   const before = await snapshot(checkout);
   const child = Bun.spawn([launcher, "run", "42", "--restart", "--verbose"], {
     cwd: options.nested ? join(checkout, "nested") : checkout,
-    env: { ...process.env, ...options.environment, PATH: `${bin}:${process.env.PATH}`, GH_REPO: "wrong/repository", GIT_DIR: "/does-not-exist" },
+    env: { ...process.env, ...options.environment, PATH: `${bin}:${process.env.PATH}`, GH_REPO: "wrong/repository", GIT_DIR: "/does-not-exist", ONE_PIECE_HOME: join(fixture, "home") },
     stdout: "pipe", stderr: "pipe",
   });
   const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
@@ -111,7 +111,8 @@ process.exit(reply.status ?? 0);
 test("eligible from a nested dirty checkout with closed dependencies and historical PRs", async () => {
   const result = await exercise([repoReply, issueReply({ issue_dependencies_summary: { total_blocked_by: 1 } }), depsReply([[dependency(1)]]), prReply(prs([pr("CLOSED"), pr("MERGED")]))], { nested: true });
   expect(result.stdout).toContain(`Eligible: ${url}/issues/42`);
-  expect(result.stderr).toContain("Run execution is not implemented yet");
+  // This fixture has no GitHub remote, so workspace setup stops after eligibility.
+  expect(result.stderr).toContain(`No Git remote in the checkout points to ${url}`);
   expect(result.status).toBe(1);
   expect(result.calls[0]).toEqual(["repo", "view", "--json", "nameWithOwner,url"]);
   expect(result.calls[1]).toEqual(["api", "--hostname", "github.com", "repos/example/project/issues/42"]);
