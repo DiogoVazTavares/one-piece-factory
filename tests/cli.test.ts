@@ -54,9 +54,10 @@ test("help and version work outside a checkout through an installed symlink", as
   expect(await invoke(["--version"], linked)).toEqual({ stdout: `${version}\n`, stderr: "", status: 0 });
 });
 
-test("valid run stops honestly before the runner exists", async () => {
+test("run outside a checkout reports the obstacle before starting work", async () => {
   const result = await invoke(["run", "42", "--verbose", "--restart", "--no-attribution"]);
   expect(result.status).toBe(1);
+  expect(result.stderr).toContain("Git checkout");
   expect(result.stderr).toContain("No work was started.");
 });
 

@@ -2,7 +2,7 @@
 
 Turn one GitHub issue into a pull request for human review.
 
-**In development.** The CLI installs locally and validates commands. The issue runner is not implemented yet; valid run requests exit with a clear message and start no work.
+**In development.** The CLI installs locally, validates commands and checks GitHub issue eligibility. The issue runner is not implemented yet; eligible requests report that result, then exit unsuccessfully without starting work.
 
 ## Install on macOS
 
@@ -34,6 +34,8 @@ Install once on your machine, then run from a local Git checkout to work on issu
 one-piece run 42
 ```
 
+The CLI resolves the GitHub repository from the checkout using the installed, authenticated `gh` CLI. It reads the submitted issue, its native blocked-by dependencies and linked or closing PRs and PRs that mention the issue. Closed or missing issues, open blockers, incomplete or unreadable GitHub responses and active PRs (including drafts and ordinary cross-references) stop the request with actionable links. Closed dependencies and historical PRs allow eligibility. Checks follow pagination and do not modify the checkout. `GH_REPO` does not override the checkout repository. Caller proxy settings and platform-supported certificate settings are preserved. Failures report sanitized categories such as authentication, rate limiting, network errors and timeouts; raw subprocess diagnostics remain private.
+
 The planned runner checks blockers and gives the agent (Codex) an isolated worktree. The agent edits and tests the code. The factory creates the branch and commit, verifies the committed change independently and opens a draft PR. If work stalls, it reports why and preserves the work. You decide whether to merge.
 
 The factory will use strict TypeScript and Bun for execution, package management and tests. Each target repository keeps its own tools and conventions. No factory configuration is required in the target repository.
@@ -54,8 +56,10 @@ bun test
 Type checking and tests run independently. The tests exercise installed-style
 symlinks outside a checkout, invalid input and environment-file isolation with a
 harmless marker in a temporary Git checkout. Run exit codes are 0 for help/version,
-2 for usage errors and currently 1 for the unavailable runner. The supported run
-options are parsed now; their lifecycle behavior arrives with the runner.
+2 for usage errors and 1 for eligibility rejection or the unavailable runner.
+Controlled GitHub responses exercise eligible and rejected CLI submissions and
+verify every file in a dirty checkout, including Git metadata, is preserved.
+The supported run options are parsed now; their lifecycle behavior arrives with the runner.
 
 The [disposable acceptance fixture](acceptance/README.md) provides a deterministic
 ledger, seeded GitHub scenarios, and setup/reset instructions for milestone trials.

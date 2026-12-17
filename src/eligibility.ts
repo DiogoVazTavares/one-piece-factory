@@ -1,0 +1,172 @@
+// GitHub reads are deliberately separate from the future runner: this module
+// cannot create a worktree, launch Codex or change an issue.
+import { readCommand, EligibilityError } from "./github-command";
+export { EligibilityError } from "./github-command";
+
+type ObjectValue = Record<string, unknown>;
+function object(value: unknown): ObjectValue {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected an object");
+  return value as ObjectValue;
+}
+function array(value: unknown): unknown[] {
+  if (!Array.isArray(value)) throw new Error("Expected an array");
+  return value;
+}
+function integer(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) throw new Error("Expected an integer");
+  return value;
+}
+function text(value: unknown): string {
+  if (typeof value !== "string" || !value) throw new Error("Expected text");
+  return value;
+}
+function parseIssue(value: unknown) {
+  const data = object(value);
+  if (data.pull_request || !["open", "closed"].includes(text(data.state))) throw new Error("Expected an issue");
+  const number = integer(data.number);
+  if (number === 0) throw new Error("Expected an issue number");
+  return { number, state: data.state as "open" | "closed", url: text(data.html_url), title: text(data.title), data };
+}
+
+async function json(command: string[], obstacle: string): Promise<unknown> {
+  const output = await readCommand(command, obstacle);
+  try { return JSON.parse(output); }
+  catch { throw new EligibilityError(`${obstacle} GitHub returned invalid JSON.`); }
+}
+
+const PR_QUERY = `query($owner:String!,$name:String!,$number:Int!,$endCursor:String) {
+  repository(owner:$owner,name:$name) {
+    issue(number:$number) {
+      closedByPullRequestsReferences(first:100,after:$endCursor,includeClosedPrs:true) {
+        nodes { number url state }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}`;
+
+const REFERENCE_QUERY = `query($owner:String!,$name:String!,$number:Int!,$endCursor:String) {
+  repository(owner:$owner,name:$name) {
+    issue(number:$number) {
+      timelineItems(first:100,after:$endCursor,itemTypes:[CROSS_REFERENCED_EVENT]) {
+        nodes {
+          __typename
+          ... on CrossReferencedEvent {
+            source { __typename ... on PullRequest { number url state } }
+          }
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}`;
+
+async function resolveRepository() {
+  await readCommand(["git", "rev-parse", "--show-toplevel"], "Run one-piece from a Git checkout (not a bare repository).");
+  const repositoryObstacle = "Cannot resolve the checkout's GitHub repository. Check its remote and run gh auth status.";
+  let repository: string;
+  let url: string;
+  let host: string;
+  try {
+    const data = object(await json(["gh", "repo", "view", "--json", "nameWithOwner,url"], repositoryObstacle));
+    repository = text(data.nameWithOwner);
+    url = text(data.url);
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) throw new Error("Invalid repository");
+    const parsedURL = new URL(url);
+    host = parsedURL.hostname;
+    if (parsedURL.protocol !== "https:") throw new Error("Invalid URL");
+  } catch (error) {
+    if (error instanceof EligibilityError) throw error;
+    throw new EligibilityError(repositoryObstacle);
+  }
+  return { repository, url, host };
+}
+type Repository = Awaited<ReturnType<typeof resolveRepository>>;
+
+async function readSubmittedIssue(api: string[], endpoint: string, issueURL: string, number: number) {
+  let submitted: ReturnType<typeof parseIssue>;
+  let dependencyCount: number;
+  const issueObstacle = `Cannot read issue ${issueURL}. Confirm it exists, is an issue and you have repository access (gh auth status).`;
+  try {
+    const data = object(await json([...api, endpoint], issueObstacle));
+    if (data.pull_request) throw new EligibilityError(`#${number} is a pull request. Submit an issue number: ${issueURL}.`);
+    submitted = parseIssue(data);
+    if (submitted.number !== number) throw new Error("Wrong issue");
+    if (submitted.state === "closed") throw new EligibilityError(`Issue is closed: ${submitted.url}. Submit an open issue.`);
+    try { dependencyCount = integer(object(submitted.data.issue_dependencies_summary).total_blocked_by); }
+    catch { throw new EligibilityError(`Cannot verify dependencies for ${issueURL}: GitHub omitted or returned an invalid dependency summary. Check GitHub server support and retry.`); }
+  } catch (error) {
+    if (error instanceof EligibilityError) throw error;
+    throw new EligibilityError(issueObstacle);
+  }
+  return { submitted, dependencyCount };
+}
+
+async function readDependencies(api: string[], endpoint: string, issueURL: string, dependencyCount: number) {
+  const dependencyObstacle = `Cannot read all dependencies for ${issueURL}. Check access to its blocked-by issues and retry.`;
+  let dependencies: ReturnType<typeof parseIssue>[];
+  try {
+    const pages = array(await json([...api, `${endpoint}/dependencies/blocked_by?per_page=100`, "--paginate", "--slurp"], dependencyObstacle));
+    dependencies = pages.flatMap(page => array(page).map(parseIssue));
+    if (dependencies.length !== dependencyCount || new Set(dependencies.map(item => item.url)).size !== dependencyCount) throw new Error("Incomplete dependencies");
+  } catch (error) {
+    if (error instanceof EligibilityError) throw error;
+    throw new EligibilityError(dependencyObstacle);
+  }
+  const blockers = dependencies.filter(item => item.state === "open");
+  if (blockers.length) throw new EligibilityError(`Issue ${issueURL} is blocked by ${blockers.map(item => `#${item.number} (${item.url})`).join(", ")}. Resolve the blockers before resubmitting this issue.`);
+
+  return dependencies;
+}
+
+async function findActivePullRequests(api: string[], repository: Repository, number: number, issueURL: string) {
+  const prObstacle = `Cannot read associated pull requests for ${issueURL}. Check repository access and retry.`;
+  const active = new Set<string>();
+  for (const connectionName of ["closedByPullRequestsReferences", "timelineItems"] as const) {
+    let cursor: string | undefined;
+    const seen = new Set<string>();
+    do {
+      try {
+        const [owner, name] = repository.repository.split("/");
+        const args = [...api, "graphql", "-f", `query=${connectionName === "timelineItems" ? REFERENCE_QUERY : PR_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`];
+        if (cursor) args.push("-f", `endCursor=${cursor}`);
+        const response = object(await json(args, prObstacle));
+        if (response.errors !== undefined) throw new Error("GraphQL errors");
+        const connection = object(object(object(object(response.data).repository).issue)[connectionName]);
+        for (const entry of array(connection.nodes)) {
+          let pr = object(entry);
+          if (connectionName === "timelineItems") {
+            if (pr.__typename !== "CrossReferencedEvent") throw new Error("Unexpected timeline event");
+            pr = object(pr.source);
+            if (pr.__typename === "Issue") continue;
+            if (pr.__typename !== "PullRequest") throw new Error("Unknown reference source");
+          }
+          if (integer(pr.number) === 0) throw new Error("Invalid PR number");
+          const link = text(pr.url);
+          if (!["OPEN", "CLOSED", "MERGED"].includes(text(pr.state))) throw new Error("Unknown PR state");
+          if (pr.state === "OPEN") active.add(link);
+        }
+        const page = object(connection.pageInfo);
+        if (typeof page.hasNextPage !== "boolean") throw new Error("Invalid pagination");
+        cursor = page.hasNextPage ? text(page.endCursor) : undefined;
+        if (cursor && seen.has(cursor)) throw new Error("Repeated cursor");
+        if (cursor) seen.add(cursor);
+      } catch (error) {
+        if (error instanceof EligibilityError) throw error;
+        throw new EligibilityError(prObstacle);
+      }
+    } while (cursor);
+  }
+  if (active.size) throw new EligibilityError(`Active pull request already exists for ${issueURL}: ${[...active].join(", ")}. Review the existing work before resubmitting.`);
+}
+
+export async function checkEligibility(number: number) {
+  const repository = await resolveRepository();
+  const api = ["gh", "api", "--hostname", repository.host];
+  const endpoint = `repos/${repository.repository}/issues/${number}`;
+  const issueURL = `${repository.url}/issues/${number}`;
+  const { submitted, dependencyCount } = await readSubmittedIssue(api, endpoint, issueURL, number);
+  await readDependencies(api, endpoint, issueURL, dependencyCount);
+  await findActivePullRequests(api, repository, number, issueURL);
+  return { repository: repository.repository, number, url: submitted.url, title: submitted.title };
+}
