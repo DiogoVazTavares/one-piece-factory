@@ -50,7 +50,7 @@ Until restart and cleanup arrive, remove a preserved run manually: `git worktree
 
 Then one Codex session implements the issue in the worktree:
 
-- The factory writes a brief to `runs/<run-id>/brief.md` and passes it on stdin. It includes the issue, its labels and comments, and the descriptions and comments of closed dependencies, including those in other repositories on the same GitHub host. It lists relevant existing branches and states the deadline (60 minutes from the run's creation) and the boundaries below. The agent discovers the repository's setup, instructions, skills, scripts, CI and Git conventions itself, implements the change, exercises it and reviews its diff. It may use up to four native helper agents. They run inside the same Codex process, with the same permissions and deadline, and cannot start their own helpers.
+- The factory writes a brief to `runs/<run-id>/brief.md` and passes it on stdin. It includes the issue, its labels and comments, and the descriptions and comments of closed dependencies, including those in other repositories on the same GitHub host. It lists relevant existing branches and states the deadline (60 minutes from submission) and the boundaries below. The agent discovers the repository's setup, instructions, skills, scripts, CI and Git conventions itself, implements the change, exercises it and reviews its diff. It may use up to four native helper agents. They run inside the same Codex process, with the same permissions and deadline, and cannot start their own helpers.
 - The factory stops before launching Codex if it cannot read the discussion or if the brief would omit requirements. The issue description and the combined discussion each have a 60,000-character limit. The discussion includes author and timestamp headers and resolved dependency context.
 - Progress goes to stderr and is derived only from the factory's steps and the sanitized Codex events: no extra model calls. A terminal shows one status line with elapsed time, commands, failures, edited files and plan steps. Captured output gets plain timestamped lines without control sequences. `--verbose` adds each sanitized event. Progress excludes raw commands, paths, messages and command output from the session. The CLI escapes control characters in external values, including branch names and paths in diagnostics.
 - The agent returns a structured result. A change must include the change type, branch name, commit message, every changed file with its reason, setup commands and checks for the factory to run, evidence, a self-review, risks and a suggested PR title and body. A bug fix also names its regression test, a command that runs only that test, the test-only files, the expected failure on the original code and text markers showing that the test ran and that the defect appeared. Anything missing or malformed stops the run before any Git write.
@@ -59,6 +59,7 @@ Then one Codex session implements the issue in the worktree:
 - stdout shows the candidate commit, the proposed setup, checks and regression test, and the agent's report. The factory's observations follow under their own heading: each copy, command and exit status, and the verdict. A rejected candidate marks the run failed and keeps the workspace.
 - If a material product decision is unresolved, the agent returns one question instead. The factory records `needs-clarification` with the question and preserves any edits without committing. A repeat submission repeats the question. A handoff that mixes a question and a proposed change fails validation.
 - Any other stop records the step and a factory-written reason, keeps the workspace and prints the last completed step and both paths.
+- One 60-minute deadline runs from submission through every stage. Ctrl+C (or SIGTERM/SIGHUP), the deadline and Codex quota exhaustion all stop the run the same way: the factory freezes and kills tracked processes, including detached descendants it can identify (see [cleanup limits](docs/execution-policy.md#process-cleanup-limits)), records the reason as `stoppedBy` with any uncertain remote effects, keeps the workspace and reports the run ID, last completed step, workspace and record. Quota exhaustion never retries or falls back to an API key or another provider. A second Ctrl+C exits immediately.
 
 One correction of a rejected candidate and draft PR publication come next. You decide whether to merge.
 
@@ -85,7 +86,7 @@ bun test
 Type checking and tests run independently. The tests exercise installed-style
 symlinks outside a checkout, invalid input and environment-file isolation with a
 harmless marker in a temporary Git checkout. Run exit codes are 0 for help/version,
-2 for usage errors and 1 for eligibility rejection, existing work, workspace or agent
+2 for usage errors, 130 for Ctrl+C and 1 for eligibility rejection, existing work, workspace or agent
 failure, an agent question, or a committed candidate that verification rejected or that
 has not yet been published.
 Controlled GitHub responses exercise eligible and rejected CLI submissions and
@@ -94,6 +95,9 @@ Workspace tests use a local bare repository in place of GitHub and a dirty check
 another branch. They prove the worktree starts at the fetched remote commit, that
 duplicate and simultaneous submissions create one workspace, that branch collisions
 change nothing, and that the checkout survives setup and failure.
+Stop tests interrupt a scripted Codex and GitHub CLI that each start a child and a
+grandchild, trigger a short deadline and a quota event, and verify no process survives
+and the original checkout is unchanged.
 `--verbose` selects detailed progress. `--restart` and `--no-attribution` are parsed; their
 behavior arrives with restart and publication.
 Execution-policy, handoff and agent tests use the same fixture. On macOS with the Codex CLI

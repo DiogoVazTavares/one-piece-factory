@@ -128,7 +128,7 @@ export const SESSION = "0190f2a4-1111-7222-8333-944455556666";
  * environment and input are appended to calls.jsonl.
  */
 const FAKE_CODEX = `#!${process.execPath} --no-env-file
-const { appendFileSync, readFileSync, mkdirSync, rmSync, writeFileSync } = require("node:fs");
+const { appendFileSync, existsSync, readFileSync, mkdirSync, rmSync, writeFileSync, writeSync } = require("node:fs");
 const { dirname, join } = require("node:path");
 const here = dirname(process.argv[1]);
 const scenario = JSON.parse(readFileSync(join(here, "scenario.json"), "utf8"));
@@ -167,7 +167,15 @@ if (args[0] === "exec") {
     if (content === null) rmSync(target);
     else { mkdirSync(dirname(target), { recursive: true }); writeFileSync(target, content); }
   }
-  for (const event of scenario.events ?? []) console.log(typeof event === "string" ? event : JSON.stringify(event));
+  if (scenario.hang) {
+    // A real child with a grandchild, like a command the agent started, then no exit.
+    const child = require("node:child_process").spawn("/bin/sh", ["-c", "sleep 300 & echo $! > grandchild.pid; wait"], { cwd: here, stdio: "ignore" });
+    writeFileSync(join(here, "codex.pid"), String(process.pid));
+    writeFileSync(join(here, "child.pid"), String(child.pid));
+    while (!existsSync(join(here, "grandchild.pid")) || !readFileSync(join(here, "grandchild.pid"), "utf8").trim()) Bun.sleepSync(10);
+  }
+  for (const event of scenario.events ?? []) writeSync(1, (typeof event === "string" ? event : JSON.stringify(event)) + "\\n");
+  if (scenario.hang) Bun.sleepSync(300_000);
   if (scenario.sleep) Bun.sleepSync(scenario.sleep);
   process.exit(scenario.exit ?? 0);
 }

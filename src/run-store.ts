@@ -5,9 +5,10 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { EligibleIssue } from "./eligibility";
 import { printable } from "./printable";
+import { RunStopped, type StopReason } from "./supervisor";
 
 export class WorkspaceError extends Error {
-  constructor(message: string, readonly runId?: string, readonly recordPath?: string) { super(message); }
+  constructor(message: string, readonly runId?: string, readonly recordPath?: string, options?: ErrorOptions) { super(message, options); }
 }
 export class ExistingWorkError extends Error {}
 
@@ -59,14 +60,19 @@ export type ReadyRun = RunDetails & { state: "ready"; base: Base; failure: null 
 type PreparingRun = RunDetails & { state: "preparing"; base: Base | null; failure: null };
 /** The agent stopped on an unresolved product decision. Its workspace and any edits are kept. */
 export type ClarificationRun = RunDetails & { state: "needs-clarification"; base: Base; failure: null; question: string };
-export type FailedRun = RunDetails & { state: "failed"; base: Base | null; failure: { step: string; reason: string } };
+/**
+ * Why a run stopped. A stop by Ctrl+C, the deadline or exhausted quota names its cause and any
+ * remote effects that may or may not have happened.
+ */
+export type Failure = { step: string; reason: string; stoppedBy?: StopReason; uncertainRemoteEffects?: string[] };
+export type FailedRun = RunDetails & { state: "failed"; base: Base | null; failure: Failure };
 export type RunRecord = PreparingRun | ReadyRun | ClarificationRun | FailedRun;
 export type RunState = RunRecord["state"];
 
 const RUN_ID = /^\d{8}T\d{6}Z-[0-9a-f]{8}$/;
 
 export function storageError(error: unknown): Error {
-  if (error instanceof WorkspaceError || error instanceof ExistingWorkError) return error;
+  if (error instanceof WorkspaceError || error instanceof ExistingWorkError || error instanceof RunStopped) return error;
   return new WorkspaceError("Cannot access factory storage. Check ONE_PIECE_HOME, permissions and available space.");
 }
 
@@ -180,6 +186,12 @@ function isAgent(value: unknown, directory: string): value is AgentRecord {
     && (value.resultFile === null || value.resultFile === join(directory, "agent", "result.json"));
 }
 
+function isFailure(value: unknown): value is Failure {
+  return object(value) && text(value.step) && text(value.reason)
+    && (value.stoppedBy === undefined || ["interrupted", "deadline", "quota"].includes(value.stoppedBy as string))
+    && (value.uncertainRemoteEffects === undefined || (Array.isArray(value.uncertainRemoteEffects) && value.uncertainRemoteEffects.every(text)));
+}
+
 function isRun(value: unknown, home: string, runId: string): value is RunRecord {
   if (!object(value) || value.schema !== 1 || value.runId !== runId) return false;
   const { repository, issue, workspace, base, failure, state } = value;
@@ -205,7 +217,7 @@ function isRun(value: unknown, home: string, runId: string): value is RunRecord 
   if (state === "ready") return failure === null && base !== null;
   if (state === "needs-clarification") return failure === null && base !== null && workspace.branch === null && text(value.question);
   // A run can fail after its branch was created, for example when a hook rejects the commit.
-  if (state === "failed") return object(failure) && text(failure.step) && text(failure.reason) && (workspace.branch === null || base !== null);
+  if (state === "failed") return isFailure(failure) && (workspace.branch === null || base !== null);
   return state === "preparing" && failure === null && workspace.branch === null;
 }
 
