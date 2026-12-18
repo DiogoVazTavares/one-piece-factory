@@ -27,7 +27,8 @@ export async function commit(cwd: string, file: string, content: string, message
 
 /**
  * Everything a maintainer could lose: files, index, HEAD, branches, refs and stashes. Factory
- * refs, and branches the factory created for a run, are shared with the checkout and excluded.
+ * refs, and branches the factory created for a run (and their remote-tracking refs once pushed),
+ * are shared with the checkout and excluded.
  */
 export async function checkoutState(checkout: string, factoryBranches: string[] = []) {
   const files: Record<string, string> = {};
@@ -46,7 +47,8 @@ export async function checkoutState(checkout: string, factoryBranches: string[] 
     index: await git(checkout, "ls-files", "--stage"),
     status: await git(checkout, "status", "--porcelain=v2", "--untracked-files=all"),
     refs: (await git(checkout, "for-each-ref", "--format=%(refname) %(objectname)")).split("\n")
-      .filter(line => !line.startsWith("refs/one-piece/") && !factoryBranches.some(branch => line.startsWith(`refs/heads/${branch} `))).join("\n"),
+      .filter(line => !line.startsWith("refs/one-piece/") && !factoryBranches.some(branch =>
+        line.startsWith(`refs/heads/${branch} `) || line.startsWith(`refs/remotes/origin/${branch} `))).join("\n"),
     stash: await git(checkout, "stash", "list"),
     config: await readFile(join(checkout, ".git", "config"), "utf8"),
   };
@@ -105,7 +107,8 @@ export async function checkoutFixture(parent: string, options: FixtureOptions = 
   await git(checkout, "config", "user.name", "Fixture");
   await git(checkout, "config", "user.email", "fixture@example.test");
   const ssh = join(bin, "ssh");
-  await writeFile(ssh, '#!/bin/sh\nexec git upload-pack "$(dirname "$0")/../remote.git"\n');
+  // Fetches use upload-pack; pushes, which publication makes, use receive-pack.
+  await writeFile(ssh, '#!/bin/sh\ncase "$*" in *git-receive-pack*) service=receive-pack;; *) service=upload-pack;; esac\nexec git "$service" "$(dirname "$0")/../remote.git"\n');
   await chmod(ssh, 0o755);
   await git(checkout, "config", "core.sshCommand", `"${ssh}"`);
   await git(checkout, "remote", "set-url", "origin", "git@github.com:example/project.git");

@@ -52,6 +52,17 @@ async function matchesRepository(checkout: string, name: string, repository: Eli
   return remote?.host === repository.host.toLowerCase() && remote.path === repository.nameWithOwner.toLowerCase();
 }
 
+/** Pushes go to the remote's push URL, which can differ from the one it fetches from. */
+export async function confirmPushRemote(checkout: string, name: string, repository: EligibleIssue["repository"]) {
+  const output = await git(checkout, ["remote", "get-url", "--push", "--all", "--", name], `Cannot read the push URL of remote ${name}.`);
+  const urls = output.split("\n").filter(Boolean);
+  const parsed = urls.map(parseRemoteURL);
+  if (!await matchesRepository(checkout, name, repository) || parsed.length !== 1
+    || parsed[0]?.host !== repository.host.toLowerCase() || parsed[0].path !== repository.nameWithOwner.toLowerCase()) {
+    throw new WorkspaceError(`Remote ${name} no longer fetches from and pushes only to ${repository.url}. Nothing was pushed.`);
+  }
+}
+
 async function findRemote(checkout: string, repository: EligibleIssue["repository"]): Promise<string> {
   const obstacle = "Cannot read the checkout's Git remotes.";
   const output = await git(checkout, ["remote"], obstacle);
@@ -66,7 +77,7 @@ async function findRemote(checkout: string, repository: EligibleIssue["repositor
   throw new WorkspaceError(`Several Git remotes point to ${repository.url} (${names.join(", ")}). Keep one, then resubmit.`);
 }
 
-async function defaultBranch(checkout: string, remote: string): Promise<string> {
+export async function defaultBranch(checkout: string, remote: string): Promise<string> {
   const output = await git(checkout, ["ls-remote", "--symref", remote, "HEAD"], `Cannot read the default branch of remote ${remote}.`, 60_000);
   const branch = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(output)?.[1];
   const valid = branch && await git(checkout, ["check-ref-format", `refs/heads/${branch}`], "").then(() => true, () => false);

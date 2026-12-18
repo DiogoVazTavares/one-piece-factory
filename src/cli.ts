@@ -9,6 +9,7 @@ import { createProgress, progressMode } from "./progress";
 import { comparisonText } from "./verification-evidence";
 import type { Execution, TestRun, Verification } from "./verify";
 import { createSupervisor, RUN_DEADLINE_MS, RunStopped, stopOf, supervise, type StopReason, type Supervisor } from "./supervisor";
+import { ciText, PublicationError, publishCandidate, type PublicationResult } from "./publish";
 
 export const HELP = `One Piece Factory — turn one GitHub issue into a draft pull request.
 
@@ -36,8 +37,16 @@ This release checks eligibility, prepares an isolated worktree with a run
 record under ~/.one-piece (or ONE_PIECE_HOME) and gives the issue to one
 restricted Codex session. Progress goes to stderr. The factory commits the
 agent's proposed change locally and verifies it independently in clean copies,
-or reports the agent's one question, and keeps the workspace. Correction,
-publication, restart and attribution will arrive later.
+or reports the agent's one question. A verified commit is pushed and opened as
+one draft pull request linked to the issue, after the issue and the default
+branch are checked again. The factory never merges or waits for CI. It removes
+the workspace once everything in it is published, and keeps it otherwise.
+
+The draft ends with a footer naming the factory and the run ID. Turn it off for
+every repository with {"attribution": false} in ~/.one-piece/config.json, or
+for one with {"repositories": {"github.com/owner/name": {"attribution": false}}}.
+--no-attribution turns it off for one run. Correction and restart will arrive
+later.
 `;
 
 const indent = (text: string) => printable(text).trim().split("\n").map(line => `    ${line}`).join("\n");
@@ -73,8 +82,8 @@ function verificationReport(verification: Verification) {
   console.log(`  Not independently verified: the agent's evidence, self-review and risks above, and any behavior the checks above do not exercise.`);
 }
 
-/** The agent's account stays separate from anything the factory established itself. */
-function report(result: ImplementationResult) {
+/** The agent's account stays separate from anything the factory established itself. Returns whether there is a candidate. */
+function details(result: ImplementationResult) {
   const { run } = result;
   if (result.outcome === "question") {
     console.log(`Question for the maintainer: ${line(result.question)}`);
@@ -82,7 +91,7 @@ function report(result: ImplementationResult) {
     diagnostic(`Run ${run.runId} stopped: the agent needs a product decision before implementing. Nothing was committed.`
       + ` Workspace preserved: ${run.workspace.path}. Record: ${result.record}.`
       + " Answer on the issue; until restart is available, remove this run (see the README) to resubmit.");
-    return 1;
+    return false;
   }
   const { handoff } = result;
   const candidate = run.candidate!;
@@ -104,14 +113,47 @@ function report(result: ImplementationResult) {
   console.log(`  Risks:${handoff.risks.length ? `\n${handoff.risks.map(risk => `  - ${line(risk)}`).join("\n")}` : " none reported"}`);
   console.log(`Suggested pull request: ${line(handoff.pullRequest.title)}`);
   verificationReport(result.verification);
-  if (result.verification.outcome === "verified") {
-    diagnostic(`Run ${run.runId}: the candidate passed independent verification. Publication is not implemented yet.`
-      + ` The candidate commit and workspace are preserved: ${run.workspace.path}. Record: ${result.record}.`);
-  } else {
+  return true;
+}
+
+function duration(ms: number) {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  const minutes = Math.floor(seconds / 60);
+  return minutes ? `${minutes} min ${seconds % 60} s` : `${seconds} s`;
+}
+
+function verificationSummary(verification: Verification) {
+  const passed = verification.checks.filter(check => check.result === "passed").length;
+  const regression = verification.regression ? "the regression test failed as expected on the original code and passed on the candidate; " : "";
+  return `verified by the factory: ${regression}${passed} of ${verification.checks.length} ${verification.checks.length === 1 ? "check" : "checks"} passed`;
+}
+
+function report(result: ImplementationResult, publication: PublicationResult | null) {
+  if (!details(result) || result.outcome !== "candidate") return 1;
+  const { run } = result;
+  if (result.verification.outcome !== "verified") {
     diagnostic(`Run ${run.runId} stopped: independent verification rejected the candidate, so it will not be published.`
       + ` The candidate commit and workspace are preserved: ${run.workspace.path}. Record: ${result.record}.`);
+    return 1;
   }
-  return 1;
+  if (!publication) throw new Error("A verified candidate was neither published nor stopped.");
+  const { pullRequest, testedBase, currentBase } = publication;
+  const { branch, commit, attribution } = publication.run.publication;
+  const baseBranch = publication.run.base.branch;
+  console.log(`Draft pull request: ${pullRequest.url}${publication.reconciled.pullRequest ? " (found the existing draft for this commit; no duplicate was created)" : ""}`);
+  console.log(`  Commit ${commit} on branch ${line(branch)}${publication.reconciled.push ? " (already on the remote; not pushed again)" : ""}`);
+  console.log(currentBase === testedBase
+    ? `  Base: ${baseBranch} at ${testedBase}, the base that was verified`
+    : `  Base: verified against ${testedBase}; ${baseBranch} is now at ${currentBase}. The candidate merges onto it without conflicts but was not verified on it. Nothing was rebased.`);
+  console.log(`  Local verification: ${verificationSummary(result.verification)}`);
+  console.log(`  Linked to the issue: ${publication.linked ? "yes" : "not confirmed by GitHub yet"}`);
+  console.log(`  CI: ${ciText(publication.ci)}. The factory does not wait for CI.`);
+  console.log(`  Footer: ${attribution ? "names the factory and the run ID" : "omitted"}`);
+  console.log(`  Elapsed: ${duration(publication.elapsedMs)}`);
+  console.log(`  Cleanup: ${line(publication.cleanup.detail)}`);
+  console.log(`  Record: ${publication.record}`);
+  console.log("The maintainer reviews and merges. The factory never merges.");
+  return 0;
 }
 
 const STOPPING: Record<StopReason, string> = {
@@ -122,12 +164,12 @@ const STOPPING: Record<StopReason, string> = {
 
 /** Reports a stopped run from its record, which the failing step has already written. */
 async function reportStop(stop: RunStopped, error: unknown, stage: string, supervisor: Supervisor) {
-  const recorded = error instanceof ImplementationError || error instanceof WorkspaceError ? error : null;
+  const recorded = error instanceof ImplementationError || error instanceof WorkspaceError || error instanceof PublicationError ? error : null;
   const run = recorded?.runId ? await loadRun(recorded.runId).catch(() => null) : null;
   if (!run && recorded?.runId) {
-    const details = recorded instanceof ImplementationError
-      ? ` Last completed step: ${recorded.lastCompletedStep}. Workspace: ${recorded.workspace}.` : "";
-    const step = recorded instanceof ImplementationError ? recorded.step : stage;
+    const stepped = recorded instanceof WorkspaceError ? null : recorded;
+    const details = stepped ? ` Last completed step: ${stepped.lastCompletedStep}. Workspace: ${stepped.workspace}.` : "";
+    const step = stepped ? stepped.step : stage;
     diagnostic(`Run ${recorded.runId} stopped while ${step}: ${stop.message}${details}`
       + ` Uncertain remote effects: ${supervisor.uncertainRemoteEffects.join("; ") || "none"}.`
       + ` Could not confirm the run record: ${recorded.recordPath}.`);
@@ -172,8 +214,9 @@ async function submit(command: Extract<Command, { kind: "run" }>, options: MainO
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
   for (const signal of signals) process.on(signal, interrupt);
   let stage = "checking issue eligibility";
+  let implemented: ImplementationResult | null = null;
   try {
-    const result: ImplementationResult = await supervise(supervisor, async () => {
+    const publication = await supervise(supervisor, async () => {
       progress.step("Checking issue eligibility");
       const issue = await checkEligibility(command.issue);
       console.log(line(`Eligible: ${issue.url} — ${issue.title}`));
@@ -183,12 +226,17 @@ async function submit(command: Extract<Command, { kind: "run" }>, options: MainO
       console.log(line(`Run ${run.runId}: workspace ${run.workspace.path}`));
       console.log(line(`Base: ${run.base.remote}/${run.base.branch} at ${run.base.commit}`));
       stage = "implementing the issue";
-      return implementIssue(run, { progress });
+      implemented = await implementIssue(run, { progress });
+      if (implemented.outcome !== "candidate" || implemented.verification.outcome !== "verified") return null;
+      stage = "publishing the draft pull request";
+      return publishCandidate(run.runId, { progress, noAttribution: !command.attribution });
     });
     progress.done();
-    return report(result);
+    return report(implemented!, publication);
   } catch (error) {
     progress.done();
+    // What the agent did and what the factory verified stay visible when publication stops.
+    if (implemented) details(implemented);
     const stop = stopOf(error) ?? (supervisor.stopped ? new RunStopped(supervisor.stopped) : null);
     if (!stop) throw error;
     return await reportStop(stop, error, stage, supervisor);
@@ -213,6 +261,11 @@ export async function main(args: readonly string[], options: MainOptions = {}): 
     }
     if (error instanceof ExistingWorkError) {
       diagnostic(`${error.message} No new work was started.`);
+      return 1;
+    }
+    if (error instanceof PublicationError) {
+      diagnostic(`Run ${error.runId} was not published. Stopped while ${error.step}: ${error.message}`
+        + ` Last completed step: ${error.lastCompletedStep}. Workspace preserved: ${error.workspace}. Record: ${error.recordPath}.`);
       return 1;
     }
     if (error instanceof ImplementationError) {

@@ -69,6 +69,8 @@ export async function implementIssue(prepared: ReadyRun, options: ImplementOptio
     const issue = await readSnapshot(prepared.issue.snapshot);
     const readComments = options.readComments ?? readIssueComments;
     const comments = await readComments(prepared.repository, prepared.issue.number);
+    // Publication compares the issue's comments with the ones the agent was given.
+    await writeFile(paths.comments, `${JSON.stringify(comments, null, 2)}\n`, { mode: 0o600 });
     const dependencies = [];
     for (const dependency of issue.dependencies) {
       const repository = dependencyRepository(prepared.repository.host, dependency);

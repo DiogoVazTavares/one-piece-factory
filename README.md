@@ -61,7 +61,11 @@ Then one Codex session implements the issue in the worktree:
 - Any other stop records the step and a factory-written reason, keeps the workspace and prints the last completed step and both paths.
 - One 60-minute deadline runs from submission through every stage. Ctrl+C (or SIGTERM/SIGHUP), the deadline and Codex quota exhaustion all stop the run the same way: the factory freezes and kills tracked processes, including detached descendants it can identify (see [cleanup limits](docs/execution-policy.md#process-cleanup-limits)), records the reason as `stoppedBy` with any uncertain remote effects, keeps the workspace and reports the run ID, last completed step, workspace and record. Quota exhaustion never retries or falls back to an API key or another provider. A second Ctrl+C exits immediately.
 
-One correction of a rejected candidate and draft PR publication come next. You decide whether to merge.
+- A verified candidate is [published as one draft pull request](docs/publication.md). Immediately before pushing, the factory reads the issue, its dependencies, its comments and its open pull requests again. It confirms that the branch still points at the verified commit and checks whether the default branch moved. It stops if the issue closed, gained a blocker, changed its title, description, dependencies or comments, or already has other active work. It also stops if the candidate conflicts with a newer default branch. A newer base that merges cleanly is disclosed in the draft and the output and never presented as tested. Nothing is rebased.
+- The factory pushes only the verified commit to a branch that must not already exist on the remote. It opens a draft from the agent's suggested title and description. Below them it adds the checks it actually ran, behavior left unverified, the agent's risks and the review status. It adds `Closes #<issue>` if the description lacks a closing reference, and by default a footer with the factory name and run ID. A push or draft request that fails is reconciled against GitHub before one retry, so a lost response cannot create a second branch or draft.
+- stdout then shows the draft URL, the commit, the tested and current base, a verification summary, whether GitHub links the draft to the issue, the CI state at that moment, the footer setting, the elapsed time and the cleanup. The factory never merges and never waits for CI. It removes the workspace only when the workspace is clean and the branch is fully pushed. Otherwise it reports the retained path.
+
+One correction of a rejected candidate and restart come next. You decide whether to merge.
 
 [Restricted execution](docs/execution-policy.md) describes how that works now. Codex must be signed in with ChatGPT and runs under a native Seatbelt permission profile. The profile confines writes to the worktree and a private home and temporary directory. The agent can read an isolated copy of the base commit. The original checkout, shared Git directory, credentials and factory records stay private. Network access goes through a proxy that allows package registries, toolchain downloads and selected GitHub hosts. Harmless probes confirm these boundaries before the agent starts. The agent proposes a branch name, commit message and changed files. The factory checks them against the actual changes, creates the branch, stages only those files and runs the repository's hooks under the same restrictions. It then commits and records the branch and commit ID.
 
@@ -73,6 +77,7 @@ The factory will use strict TypeScript and Bun for execution, package management
 - [Sandcastle compatibility](docs/sandcastle.md) records the local execution test and the decision for issue #5.
 - [Restricted execution](docs/execution-policy.md) covers the permission profile, isolation probes, Codex session and Git handoff.
 - [Independent verification](docs/verification.md) covers clean copies, the regression evidence, command restrictions, records and invalidation.
+- [Publication](docs/publication.md) covers the final recheck, the draft's content, attribution preferences, reconciliation and cleanup.
 - [Design history](DESIGN_HISTORY.md) records decisions, alternatives and trade-offs.
 - [Git workflow](docs/git-workflow.md) covers branch names, commits and pull requests.
 
@@ -85,10 +90,10 @@ bun test
 
 Type checking and tests run independently. The tests exercise installed-style
 symlinks outside a checkout, invalid input and environment-file isolation with a
-harmless marker in a temporary Git checkout. Run exit codes are 0 for help/version,
-2 for usage errors, 130 for Ctrl+C and 1 for eligibility rejection, existing work, workspace or agent
-failure, an agent question, or a committed candidate that verification rejected or that
-has not yet been published.
+harmless marker in a temporary Git checkout. Run exit codes are 0 for help/version and a
+published draft, 2 for usage errors, 130 for Ctrl+C and 1 for eligibility rejection, existing
+work, workspace or agent failure, an agent question, a committed candidate that verification
+rejected, or a verified candidate whose publication stopped.
 Controlled GitHub responses exercise eligible and rejected CLI submissions and
 verify every file in a dirty checkout, including Git metadata, is preserved.
 Workspace tests use a local bare repository in place of GitHub and a dirty checkout on
@@ -98,8 +103,16 @@ change nothing, and that the checkout survives setup and failure.
 Stop tests interrupt a scripted Codex and GitHub CLI that each start a child and a
 grandchild, trigger a short deadline and a quota event, and verify no process survives
 and the original checkout is unchanged.
-`--verbose` selects detailed progress. `--restart` and `--no-attribution` are parsed; their
-behavior arrives with restart and publication.
+`--verbose` selects detailed progress. `--no-attribution` omits the draft's factory footer.
+`--restart` is parsed; its behavior arrives with restart.
+Publication tests push to the local bare repository through the same SSH stand-in, with GitHub
+replaced by an in-memory stand-in. They show one draft for the exact verified commit, with its
+evidence and footer. They cover a lost draft response reconciled without a duplicate, a failed
+request retried once, and a branch or draft from an earlier attempt reused. They also cover stops
+before pushing for a conflicting remote branch, a closed or competing pull request, changed
+requirements, lost eligibility and a default branch the candidate conflicts with. A newer default
+branch that merges cleanly is disclosed. The tests also cover attribution precedence and the
+workspace kept when it holds unpublished changes.
 Execution-policy, handoff and agent tests use the same fixture. On macOS with the Codex CLI
 installed, they enforce the real Seatbelt profile. They show that agent-equivalent commands can
 edit and test but cannot branch, stage, commit or push, and cannot read the checkout's files or
@@ -111,8 +124,8 @@ setup, a skipped test, an ambiguous pass, a feature check, a pre-existing failur
 commands and invalidation after a committed revision. A check that reads the agent's worktree or
 writes Git metadata through a script is denied by the sandbox.
 A scripted Codex executable covers authentication, arguments, environment, events and failures.
-It also drives `one-piece run` end to end with a stand-in `gh`: a committed candidate, a malformed
-result and an agent question, with plain, verbose and terminal progress.
+It also drives `one-piece run` end to end with a stand-in `gh`: a published draft with and without
+attribution, a malformed result and an agent question, with plain, verbose and terminal progress.
 Two opt-in tests run real Codex sessions on your ChatGPT plan:
 
 ```sh
