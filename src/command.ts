@@ -26,7 +26,7 @@ export type CommandOptions = {
   classify: (stderr: string) => string | undefined;
 };
 
-export async function runCommand(command: string[], obstacle: string, timeoutMs: number, options: CommandOptions): Promise<string> {
+export async function runCommand(command: string[], obstacle: string, timeoutMs: number, options: CommandOptions, stdin?: Uint8Array): Promise<string> {
   const { fail, classify } = options;
   const env: Record<string, string> = { GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" };
   for (const name of options.localOnly ? ["PATH", "HOME", "XDG_CONFIG_HOME", "TMPDIR", "SYSTEMROOT"] : ENVIRONMENT) {
@@ -35,7 +35,7 @@ export async function runCommand(command: string[], obstacle: string, timeoutMs:
   Object.assign(env, options.env);
   let child;
   try {
-    child = spawn(command, { env, stdin: "ignore", ...(options.cwd ? { cwd: options.cwd } : {}) });
+    child = spawn(command, { env, stdin: stdin ?? "ignore", ...(options.cwd ? { cwd: options.cwd } : {}) });
   } catch (error) {
     if (error instanceof RunStopped) throw error;
     const missing = (error as { code?: string }).code === "ENOENT";
