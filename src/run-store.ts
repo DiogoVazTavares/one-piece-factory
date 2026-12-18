@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { EligibleIssue } from "./eligibility";
+import { printable } from "./printable";
 
 export class WorkspaceError extends Error {
   constructor(message: string, readonly runId?: string, readonly recordPath?: string) { super(message); }
@@ -49,8 +50,10 @@ type RunDetails = {
 
 export type ReadyRun = RunDetails & { state: "ready"; base: Base; failure: null };
 type PreparingRun = RunDetails & { state: "preparing"; base: Base | null; failure: null };
-export type RunRecord = PreparingRun | ReadyRun
-  | (RunDetails & { state: "failed"; base: Base | null; failure: { step: string; reason: string } });
+/** The agent stopped on an unresolved product decision. Its workspace and any edits are kept. */
+export type ClarificationRun = RunDetails & { state: "needs-clarification"; base: Base; failure: null; question: string };
+export type FailedRun = RunDetails & { state: "failed"; base: Base | null; failure: { step: string; reason: string } };
+export type RunRecord = PreparingRun | ReadyRun | ClarificationRun | FailedRun;
 export type RunState = RunRecord["state"];
 
 const RUN_ID = /^\d{8}T\d{6}Z-[0-9a-f]{8}$/;
@@ -182,7 +185,9 @@ function isRun(value: unknown, home: string, runId: string): value is RunRecord 
   if (candidate !== undefined && candidate !== null && (!object(candidate) || candidate.branch !== workspace.branch
     || !text(candidate.commit) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(candidate.commit)
     || !Array.isArray(candidate.files) || !candidate.files.every(text))) return false;
+  if (value.question !== undefined && state !== "needs-clarification") return false;
   if (state === "ready") return failure === null && base !== null;
+  if (state === "needs-clarification") return failure === null && base !== null && workspace.branch === null && text(value.question);
   // A run can fail after its branch was created, for example when a hook rejects the commit.
   if (state === "failed") return object(failure) && text(failure.step) && text(failure.reason) && (workspace.branch === null || base !== null);
   return state === "preparing" && failure === null && workspace.branch === null;
@@ -218,7 +223,8 @@ async function describeExistingWork(home: string, path: string, issueURL: string
     const run = await loadRun(claim.runId, { home });
     const branch = run.workspace.branch ? `, branch ${run.workspace.branch}` : "";
     const where = existsSync(run.workspace.path) ? `workspace ${run.workspace.path}${branch}` : "no workspace";
-    return new ExistingWorkError(`Existing work for ${issueURL}: run ${run.runId} (${run.state}, started ${run.createdAt}), ${where}. Run record: ${runPaths(home, run.runId).record}.`);
+    const waiting = run.state === "needs-clarification" ? ` The agent asked: ${printable(run.question)}` : "";
+    return new ExistingWorkError(`Existing work for ${issueURL}: run ${run.runId} (${run.state}, started ${run.createdAt}), ${where}. Run record: ${runPaths(home, run.runId).record}.${waiting}`);
   } catch {
     return new ExistingWorkError(`Existing work for ${issueURL} is recorded in ${path}, but its run record cannot be read. Inspect it before resubmitting.`);
   }

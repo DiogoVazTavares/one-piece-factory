@@ -14,6 +14,13 @@ export type Preferences = { model: string | null; effort: string | null };
 /** Codex features that reach outside the sandbox or run configuration the factory did not choose. */
 const DISABLED_FEATURES = ["hooks", "apps", "plugins", "remote_plugin", "browser_use", "browser_use_external", "computer_use", "memories"];
 
+/**
+ * Native helpers run as threads of the same Codex process. They share its permission profile,
+ * environment and network proxy, and stop when the factory stops the session at its deadline.
+ * Helpers cannot start their own helpers.
+ */
+export const DELEGATION = { maxDepth: 1, maxThreads: 4 };
+
 const toml = (value: string) => JSON.stringify(value);
 
 /** Only the model and reasoning effort carry over from the user's Codex configuration. */
@@ -82,6 +89,7 @@ export function execArguments(policy: ExecutionPolicy, preferences: Preferences,
     "-c", 'forced_login_method="chatgpt"', "-c", 'model_provider="openai"',
     "-c", 'approval_policy="never"', "-c", 'web_search="live"',
     "-c", 'shell_environment_policy.inherit="all"', "-c", "shell_environment_policy.ignore_default_excludes=false",
+    "-c", `agents.max_depth=${DELEGATION.maxDepth}`, "-c", `agents.max_threads=${DELEGATION.maxThreads}`,
     ...DISABLED_FEATURES.flatMap(feature => ["--disable", feature]),
     ...policyConfig(policy),
     "-",
@@ -122,11 +130,19 @@ export function sanitizeEvent(event: Record<string, unknown>) {
       operation: operation(item.command),
       exit_code: Number.isSafeInteger(item.exit_code) ? item.exit_code : undefined,
       changedFiles: Array.isArray(item.changes) ? item.changes.length : undefined,
+      // Plan progress and helper activity keep counts and tool names, never their text.
+      plan: Array.isArray(item.items) ? {
+        total: item.items.length,
+        completed: item.items.filter(step => object(step)?.completed === true).length,
+      } : undefined,
+      tool: label(item.tool),
     } : undefined,
     usage: usageCounts(event.usage) ?? undefined,
     error: error ? classify(String(object(event.error)?.message ?? event.message)) : undefined,
   };
 }
+
+export type AgentEvent = ReturnType<typeof sanitizeEvent>;
 
 function classify(message: string): string {
   if (/usage limit|quota|insufficient_quota|rate.?limit|too many requests/i.test(message)) return "Codex usage limit reached. Try again after it resets; the workspace is preserved.";
@@ -160,7 +176,7 @@ export type AgentOptions = {
   preferences?: Partial<Preferences>;
   timeoutMs?: number;
   /** Called with each sanitized event, for progress. */
-  onEvent?: (event: ReturnType<typeof sanitizeEvent>) => void;
+  onEvent?: (event: AgentEvent) => void;
   now?: () => Date;
 };
 

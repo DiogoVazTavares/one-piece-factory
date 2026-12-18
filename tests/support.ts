@@ -67,10 +67,19 @@ export type FixtureOptions = {
   executables?: string[];
   /** Git configuration set in the checkout, shared with the workspace. */
   config?: Record<string, string>;
+  /** Extra branches on the remote, at the base commit. */
+  branches?: string[];
 };
 
 /** A ready run whose base holds `files`, prepared from a dirty checkout on another branch. */
 export async function preparedRun(parent: string, options: FixtureOptions = {}) {
+  const f = await checkoutFixture(parent, options);
+  const run = await prepareWorkspace(eligible, { home: f.home, cwd: f.checkout });
+  return { ...f, run, before: await checkoutState(f.checkout) };
+}
+
+/** A dirty checkout on another branch whose origin, reached through an SSH stand-in, holds `files`. */
+export async function checkoutFixture(parent: string, options: FixtureOptions = {}) {
   const files = options.files ?? { "app.txt": "version 1\n" };
   const root = await mkdtemp(join(parent, "case-"));
   const remote = join(root, "remote.git");
@@ -91,6 +100,7 @@ export async function preparedRun(parent: string, options: FixtureOptions = {}) 
   await git(seed, "add", "--all");
   await git(seed, "commit", "--quiet", "-m", "initial");
   await git(seed, "push", "--quiet", remote, "main");
+  for (const branch of options.branches ?? []) await git(seed, "push", "--quiet", remote, `main:${branch}`);
   await git(root, "clone", "--quiet", remote, checkout);
   await git(checkout, "config", "user.name", "Fixture");
   await git(checkout, "config", "user.email", "fixture@example.test");
@@ -107,6 +117,76 @@ export async function preparedRun(parent: string, options: FixtureOptions = {}) 
   await writeFile(join(checkout, "local.txt"), "unstaged\n");
   await writeFile(join(checkout, "untracked.txt"), "keep me\n");
   await writeFile(join(checkout, ".env"), "PRIVATE_ENV_MARKER=1\n");
-  const run = await prepareWorkspace(eligible, { home, cwd: checkout });
-  return { root, remote, seed, checkout, home, run, before: await checkoutState(checkout) };
+  return { root, remote, seed, checkout, home, bin };
+}
+
+export const SESSION = "0190f2a4-1111-7222-8333-944455556666";
+
+/**
+ * A scripted Codex CLI. It answers version and login checks, and for `exec` applies the scenario's
+ * workspace edits (null deletes a file) and replays its events. Every call's arguments,
+ * environment and input are appended to calls.jsonl.
+ */
+const FAKE_CODEX = `#!${process.execPath} --no-env-file
+const { appendFileSync, readFileSync, mkdirSync, rmSync, writeFileSync } = require("node:fs");
+const { dirname, join } = require("node:path");
+const here = dirname(process.argv[1]);
+const scenario = JSON.parse(readFileSync(join(here, "scenario.json"), "utf8"));
+const args = process.argv.slice(2);
+const stdin = args[0] === "exec" ? readFileSync(0, "utf8") : "";
+appendFileSync(join(here, "calls.jsonl"), JSON.stringify({ args, env: process.env, stdin }) + "\\n");
+if (args[0] === "--version") { console.log("codex-cli 9.9.9"); process.exit(0); }
+if (args[0] === "login") { console.log(scenario.login); process.exit(scenario.loginStatus ?? 0); }
+if (args[0] === "sandbox") {
+  // Reports enforced boundaries, except any hole the scenario opens. Real enforcement is
+  // covered by the execution-policy tests on macOS.
+  const allowed = ["workspace-write", "private-tmp-write", "git-read", ...(scenario.holes ?? [])];
+  const script = args[args.indexOf("/bin/sh") + 2];
+  for (const [,name] of script.matchAll(/^probe (\\S+) /gm)) {
+    if (name === scenario.omit) continue;
+    const line = name + (allowed.includes(name) ? " allowed" : " denied");
+    console.log(name === scenario.malformed ? name + " unknown" : line);
+    if (name === scenario.duplicate) console.log(line);
+  }
+  process.exit(0);
+}
+if (args[0] === "exec") {
+  const rollout = join(process.env.CODEX_HOME, "sessions", "2026", "12", "18");
+  mkdirSync(rollout, { recursive: true });
+  writeFileSync(join(rollout, "rollout-2026-12-18T00-00-00-${SESSION}.jsonl"),
+    JSON.stringify({ type: "session_meta", payload: { id: "${SESSION}" } }) + "\\n" +
+    JSON.stringify({ type: "turn_context", payload: { model: "gpt-effective", effort: "high" } }) + "\\n");
+  for (const [path, content] of Object.entries(scenario.edits ?? {})) {
+    const target = join(process.cwd(), path);
+    if (content === null) rmSync(target);
+    else { mkdirSync(dirname(target), { recursive: true }); writeFileSync(target, content); }
+  }
+  for (const event of scenario.events ?? []) console.log(typeof event === "string" ? event : JSON.stringify(event));
+  if (scenario.sleep) Bun.sleepSync(scenario.sleep);
+  process.exit(scenario.exit ?? 0);
+}
+process.exit(2);
+`;
+
+export type CodexCall = { args: string[]; env: Record<string, string>; stdin: string };
+
+/** Installs the scripted Codex under `root`, with a Codex home holding the user's preferences. */
+export async function installFakeCodex(root: string, scenario: Record<string, unknown>) {
+  const bin = join(root, "codex-bin");
+  const codexHome = join(root, "codex-home");
+  await mkdir(bin);
+  await mkdir(codexHome);
+  const codex = join(bin, "codex");
+  await writeFile(codex, FAKE_CODEX);
+  await chmod(codex, 0o755);
+  await writeFile(join(bin, "scenario.json"), JSON.stringify({ login: "Logged in using ChatGPT", ...scenario }));
+  // Only model and effort may carry over; the rest would widen access or change the provider.
+  await writeFile(join(codexHome, "config.toml"), [
+    'model = "gpt-preferred"', 'model_reasoning_effort = "medium"', 'model_provider = "other"',
+    'approval_policy = "on-request"', 'sandbox_mode = "danger-full-access"',
+    "[mcp_servers.private]", 'command = "private-server"',
+  ].join("\n"));
+  const calls = async (): Promise<CodexCall[]> => (await readFile(join(bin, "calls.jsonl"), "utf8").catch(() => ""))
+    .trim().split("\n").filter(Boolean).map(line => JSON.parse(line) as CodexCall);
+  return { bin, codex, codexHome, calls };
 }

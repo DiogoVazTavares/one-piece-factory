@@ -1,0 +1,235 @@
+import { afterAll, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { ImplementationError, implementIssue } from "../src/implement";
+import { createProgress } from "../src/progress";
+import { ExistingWorkError, loadRun, prepareWorkspace } from "../src/workspace";
+import { checkoutFixture, checkoutState, eligible, git, installFakeCodex, preparedRun, SESSION, url } from "./support";
+
+const temporary = await realpath(await mkdtemp(join(tmpdir(), "one-piece-implement-")));
+afterAll(() => rm(temporary, { recursive: true, force: true }));
+const launcher = resolve(import.meta.dir, "../bin/one-piece");
+const SLOW = 60_000;
+
+const FILES = {
+  "total.js": "export const total = items => items.reduce((sum, item) => sum + item.amount, 1);\n",
+  "total.test.js": "// tests\n",
+};
+const FIXED = "export const total = items => items.reduce((sum, item) => sum + item.amount, 0);\n";
+const EDITS = { "total.js": FIXED, "total.test.js": "// tests\n// totals start at zero\n" };
+
+const change = {
+  outcome: "change", summary: "Totals now start at zero.", question: null, change_type: "bug_fix",
+  branch: "fix/42-zero-total", commit_message: "fix: start totals at zero\n\nCloses #42\n",
+  changed_files: [{ path: "total.js", reason: "start the sum at zero" }, { path: "total.test.js", reason: "regression test" }],
+  checks: [{ command: "npm test", purpose: "full test suite" }],
+  regression: { test: "total.test.js > totals start at zero", command: "node --test total.test.js", test_files: ["total.test.js"], expected_failure: "Expected 5, received 6" },
+  evidence: [{ command: "npm test", observed: "1 pass" }], self_review: "Only the initial value changed.",
+  risks: ["Callers relying on the old offset change behavior."],
+  pull_request: { title: "fix: start totals at zero", body: "Closes #42" },
+};
+const question = {
+  outcome: "question", summary: "The issue allows two rounding rules.", question: "Should totals round half up or half to even?",
+  change_type: null, branch: null, commit_message: null, changed_files: [], checks: [], regression: null,
+  evidence: [], self_review: null, risks: [], pull_request: null,
+};
+
+const started = { type: "thread.started", thread_id: SESSION };
+const message = (result: unknown) => ({ type: "item.completed", item: { id: "item_9", type: "agent_message", text: JSON.stringify(result) } });
+const completed = { type: "turn.completed", usage: { input_tokens: 1200, cached_input_tokens: 800, output_tokens: 300 } };
+const work = [
+  started, { type: "turn.started" },
+  { type: "item.started", item: { id: "item_1", type: "todo_list", items: [{ text: "PRIVATE_PLAN_MARKER", completed: false }, { text: "b", completed: false }] } },
+  { type: "item.started", item: { id: "item_2", type: "command_execution", command: "bun test PRIVATE_ARGUMENT_MARKER", status: "in_progress" } },
+  { type: "item.completed", item: { id: "item_2", type: "command_execution", command: "bun test PRIVATE_ARGUMENT_MARKER", aggregated_output: "PRIVATE_OUTPUT_MARKER", exit_code: 1, status: "failed" } },
+  { type: "item.started", item: { id: "item_3", type: "collab_tool_call", tool: "spawn_agent", prompt: "PRIVATE_PROMPT_MARKER", status: "in_progress" } },
+  { type: "item.completed", item: { id: "item_4", type: "file_change", changes: [{ path: "PRIVATE_PATH_MARKER", kind: "update" }, { path: "b", kind: "add" }], status: "completed" } },
+  { type: "item.updated", item: { id: "item_1", type: "todo_list", items: [{ text: "PRIVATE_PLAN_MARKER", completed: true }, { text: "b", completed: false }] } },
+];
+const comments = async () => [{ author: "maintainer", createdAt: "2026-12-18T00:00:00Z", body: "Totals must start at zero, not one." }];
+
+async function fixture(scenario: Record<string, unknown>) {
+  const f = await preparedRun(temporary, { files: FILES, branches: ["fix/42-taken"] });
+  const fake = await installFakeCodex(f.root, scenario);
+  const output: string[] = [];
+  const progress = createProgress({ mode: "plain", write: text => output.push(text), clock: () => 0 });
+  const options = { home: f.home, progress, policy: { codex: fake.codex, codexHome: fake.codexHome }, readComments: comments };
+  return { ...f, ...fake, output, options };
+}
+
+test("commits the agent's proposed change from a brief built from the issue, with progress from events only", async () => {
+  const f = await fixture({ edits: EDITS, events: [...work, completed, message(change)] });
+  const result = await implementIssue(f.run, f.options);
+  if (result.outcome !== "candidate") throw new Error("expected a candidate");
+
+  const { run } = result;
+  expect(run.state).toBe("ready");
+  expect(run.candidate).toEqual({ branch: "fix/42-zero-total", commit: await git(run.workspace.path, "rev-parse", "HEAD"), files: ["total.js", "total.test.js"] });
+  expect(await git(run.workspace.path, "show", "HEAD:total.js")).toBe(FIXED.trim());
+  expect(await git(run.workspace.path, "rev-parse", "HEAD^")).toBe(f.run.base.commit);
+  expect(result.handoff.regression?.testFiles).toEqual(["total.test.js"]);
+  expect(result.record).toBe(join(f.home, "runs", run.runId, "run.json"));
+
+  // One session receives the brief on stdin: the issue, its comments, the boundaries and the occupied branches.
+  const execs = (await f.calls()).filter(call => call.args[0] === "exec");
+  expect(execs).toHaveLength(1);
+  const brief = execs[0]!.stdin;
+  expect(brief).toBe(await readFile(join(f.home, "runs", run.runId, "brief.md"), "utf8"));
+  for (const text of ["issue #42 of example/project", "Title: A feature", "Totals must start at zero, not one.", "- fix/42-taken", "- main",
+    "Do not create branches, stage, commit, push or open pull requests", "native helper agents", "outcome \"question\""]) {
+    expect(brief).toContain(text);
+  }
+
+  const progress = f.output.join("");
+  expect(progress).toBe([
+    "[00:00] Preparing the restricted environment",
+    "[00:00] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex",
+    "[00:00] Codex session started",
+    "[00:00] Plan: 0 of 2 steps done",
+    "[00:00] Running bun test",
+    "[00:00] bun test exited with status 1",
+    "[00:00] Starting a helper agent",
+    "[00:00] Edited 2 files",
+    "[00:00] Plan: 1 of 2 steps done",
+    "[00:00] Codex finished: 1 command, 1 failed, 2 files edited, 1 helper, 1,200 input and 300 output tokens",
+    "[00:00] Validating the agent's result",
+    "[00:00] Checking the proposed files and committing them on fix/42-zero-total",
+    "",
+  ].join("\n"));
+  expect(progress).not.toContain("PRIVATE_");
+  expect(await checkoutState(f.checkout, ["fix/42-zero-total"])).toEqual(f.before);
+}, SLOW);
+
+test("a malformed result stops before any Git write and keeps the agent's edits", async () => {
+  const cases: [Record<string, unknown>, string][] = [
+    [{ ...change, checks: [] }, "The agent proposed a change without checks for the factory to run."],
+    [{ ...change, regression: null }, "The agent proposed a bug fix without a regression test and expected failure."],
+    [{ ...change, change_type: "feature", regression: null, changed_files: [change.changed_files[0]] }, "The workspace has changes the agent did not explain: total.test.js. Nothing was committed."],
+  ];
+  for (const [result, reason] of cases) {
+    const f = await fixture({ edits: EDITS, events: [started, completed, message(result)] });
+    const failure = await implementIssue(f.run, f.options).catch(error => error);
+    expect(failure).toBeInstanceOf(ImplementationError);
+    expect(failure.message).toBe(reason);
+    const run = await loadRun(f.run.runId, { home: f.home });
+    expect(run.state).toBe("failed");
+    expect(run.workspace.branch).toBeNull();
+    expect(run.lastCompletedStep).toBe("agent returned a result");
+    expect(failure.step).toBe(run.state === "failed" ? run.failure.step : "");
+    expect(await git(run.workspace.path, "symbolic-ref", "-q", "HEAD").catch(() => "detached")).toBe("detached");
+    expect(await readFile(join(run.workspace.path, "total.js"), "utf8")).toBe(FIXED);
+    expect(await git(run.workspace.path, "for-each-ref", "refs/heads/fix")).toBe("");
+    expect(await checkoutState(f.checkout)).toEqual(f.before);
+  }
+}, SLOW);
+
+test("an unresolved product decision records one question and preserves the work", async () => {
+  const f = await fixture({ edits: { "notes.md": "investigation\n" }, events: [started, completed, message(question)] });
+  const result = await implementIssue(f.run, f.options);
+  expect(result).toMatchObject({ outcome: "question", question: "Should totals round half up or half to even?", summary: "The issue allows two rounding rules." });
+
+  const run = await loadRun(f.run.runId, { home: f.home });
+  expect(run).toMatchObject({ state: "needs-clarification", question: "Should totals round half up or half to even?", lastCompletedStep: "agent asked a question", failure: null });
+  expect(run.workspace.branch).toBeNull();
+  expect(await readFile(join(run.workspace.path, "notes.md"), "utf8")).toBe("investigation\n");
+  // A repeat submission reports the waiting question instead of starting again.
+  const repeat = await prepareWorkspace(eligible, { home: f.home, cwd: f.checkout }).catch(error => error);
+  expect(repeat).toBeInstanceOf(ExistingWorkError);
+  expect(repeat.message).toContain("(needs-clarification");
+  expect(repeat.message).toContain("The agent asked: Should totals round half up or half to even?");
+  expect(await checkoutState(f.checkout)).toEqual(f.before);
+}, SLOW);
+
+test("stops and records the step when the issue cannot be read, the deadline passed or Codex fails", async () => {
+  const unreadable = await fixture({ events: [started, completed, message(change)] });
+  const failure = await implementIssue(unreadable.run, { ...unreadable.options, readComments: async () => { throw new (await import("../src/eligibility")).EligibilityError("Cannot read the comments."); } }).catch(error => error);
+  expect(failure.message).toBe("Cannot read the comments.");
+  expect((await loadRun(unreadable.run.runId, { home: unreadable.home })).failure).toEqual({ step: "reading the issue", reason: "Cannot read the comments." });
+  expect((await unreadable.calls()).map(call => call.args[0])).not.toContain("exec");
+
+  const late = await fixture({ events: [started, completed, message(change)] });
+  const expired = await implementIssue(late.run, { ...late.options, deadline: new Date(Date.now() - 1000) }).catch(error => error);
+  expect(expired.message).toContain("deadline passed before Codex could start");
+  expect((await late.calls()).map(call => call.args[0])).not.toContain("exec");
+
+  const limited = await fixture({ events: [started, { type: "turn.failed", error: { message: "You've hit your usage limit. PRIVATE_DIAGNOSTIC" } }], exit: 1 });
+  const quota = await implementIssue(limited.run, limited.options).catch(error => error);
+  expect(quota.message).toContain("usage limit reached");
+  expect(quota.message).not.toContain("PRIVATE_DIAGNOSTIC");
+  const run = await loadRun(limited.run.runId, { home: limited.home });
+  expect(run).toMatchObject({ state: "failed", failure: { step: "running Codex" } });
+  expect(run.agent?.sessionId).toBe(SESSION);
+  expect(existsSync(run.workspace.path)).toBe(true);
+}, SLOW);
+
+/** A stateless GitHub CLI stand-in for an eligible issue with one maintainer comment. */
+async function fakeGitHub(directory: string) {
+  await mkdir(directory);
+  const gh = join(directory, "gh");
+  await writeFile(gh, `#!${process.execPath} --no-env-file
+const args = process.argv.slice(2);
+const connection = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } };
+let reply;
+if (args[0] === 'repo') reply = { nameWithOwner: 'example/project', url: ${JSON.stringify(url)} };
+else if (args.includes('graphql')) reply = { data: { repository: { issue: args.some(a => a.includes('timelineItems(')) ? { timelineItems: connection } : { closedByPullRequestsReferences: connection } } } };
+else if (args.some(a => a.includes('/dependencies/'))) reply = [[]];
+else if (args.some(a => a.includes('/comments'))) reply = [[{ user: { login: 'maintainer' }, created_at: '2026-12-18T00:00:00Z', body: 'Totals must start at zero.' }]];
+else reply = { number: 42, title: 'Totals are off by one', body: 'The total of 2 and 3 is 6.', html_url: ${JSON.stringify(`${url}/issues/42`)}, state: 'open', labels: [], user: { login: 'maintainer' }, issue_dependencies_summary: { total_blocked_by: 0 } };
+console.log(JSON.stringify(reply));
+`);
+  await chmod(gh, 0o755);
+}
+
+async function submit(scenario: Record<string, unknown>, args: string[] = []) {
+  const f = await checkoutFixture(temporary, { files: FILES });
+  const fake = await installFakeCodex(f.root, scenario);
+  await fakeGitHub(join(f.root, "gh-bin"));
+  const before = await checkoutState(f.checkout);
+  const child = Bun.spawn([launcher, "run", "42", ...args], {
+    cwd: f.checkout, stdout: "pipe", stderr: "pipe",
+    env: { ...process.env, PATH: `${fake.bin}:${join(f.root, "gh-bin")}:${process.env.PATH}`, ONE_PIECE_HOME: f.home, CODEX_HOME: fake.codexHome },
+  });
+  const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+  return { ...f, status, stdout, stderr, before };
+}
+
+test("one-piece run reports a locally committed candidate with the agent's evidence kept apart", async () => {
+  const result = await submit({ edits: EDITS, events: [...work, completed, message(change)] });
+  expect(result.status).toBe(1);
+  const commit = /^Candidate: ([0-9a-f]{40}) on branch fix\/42-zero-total \(committed locally by the factory\)$/m.exec(result.stdout)?.[1];
+  expect(commit).toBeDefined();
+  for (const text of ["Files (2): total.js, total.test.js", "Change type: bug fix", "  - npm test\n    full test suite",
+    "Regression test: total.test.js > totals start at zero", "Expected failure on the base:\n    Expected 5, received 6",
+    "Agent's report (not yet independently verified):", "  - Callers relying on the old offset change behavior.", "Suggested pull request: fix: start totals at zero"]) {
+    expect(result.stdout).toContain(text);
+  }
+  // Captured output gets plain progress lines without terminal control sequences.
+  expect(result.stderr).toMatch(/^\[00:0\d\] Checking issue eligibility$/m);
+  expect(result.stderr).toContain("] Codex session started\n");
+  expect(result.stderr).toContain("] bun test exited with status 1\n");
+  expect(result.stderr).not.toContain("\r");
+  expect(result.stderr).not.toContain("\x1b");
+  expect(result.stderr).not.toContain("PRIVATE_");
+  expect(result.stderr).toContain("independent verification and publication are not implemented yet");
+  expect(await checkoutState(result.checkout, ["fix/42-zero-total"])).toEqual(result.before);
+}, SLOW);
+
+test("one-piece run stops on a malformed result and reports the step, reason and preserved workspace", async () => {
+  const result = await submit({ edits: EDITS, events: [started, completed, message({ ...change, pull_request: null })] });
+  expect(result.status).toBe(1);
+  expect(result.stdout).not.toContain("Candidate:");
+  expect(result.stderr).toMatch(/Run \S+ stopped while validating the agent's result: The agent proposed a change without pull request content\. Last completed step: agent returned a result\. Workspace preserved: \S+\. Record: \S+run\.json\./);
+  expect(await checkoutState(result.checkout)).toEqual(result.before);
+}, SLOW);
+
+test("one-piece run --verbose reports the agent's question with sanitized event detail", async () => {
+  const result = await submit({ events: [...work, completed, message(question)] }, ["--verbose"]);
+  expect(result.status).toBe(1);
+  expect(result.stdout).toContain("Question for the maintainer: Should totals round half up or half to even?\n");
+  expect(result.stderr).toContain("the agent needs a product decision before implementing. Nothing was committed.");
+  expect(result.stderr).toContain('{"type":"item.completed","item":{"id":"item_2","type":"command_execution","status":"failed","operation":"bun test","exit_code":1}}');
+  expect(result.stderr).not.toContain("PRIVATE_");
+  expect(await checkoutState(result.checkout)).toEqual(result.before);
+}, SLOW);

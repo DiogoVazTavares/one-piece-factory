@@ -1,58 +1,17 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentError, readPreferences, runAgent } from "../src/agent";
 import { IsolationError, preparePolicy } from "../src/execution-policy";
 import { HANDOFF_SCHEMA } from "../src/handoff";
 import { loadRun } from "../src/workspace";
-import { checkoutState, git, preparedRun } from "./support";
+import { checkoutState, git, installFakeCodex, preparedRun, SESSION } from "./support";
 
 const temporary = await realpath(await mkdtemp(join(tmpdir(), "one-piece-agent-")));
 afterAll(() => rm(temporary, { recursive: true, force: true }));
 const SLOW = 60_000;
-const SESSION = "0190f2a4-1111-7222-8333-944455556666";
-
-/**
- * A scripted Codex CLI. It answers version and login checks, and for `exec` replays the events in
- * its scenario file. Every call's arguments, environment and input are appended to calls.jsonl.
- */
-const FAKE = `#!${process.execPath} --no-env-file
-const { appendFileSync, readFileSync, mkdirSync, writeFileSync } = require("node:fs");
-const { dirname, join } = require("node:path");
-const here = dirname(process.argv[1]);
-const scenario = JSON.parse(readFileSync(join(here, "scenario.json"), "utf8"));
-const args = process.argv.slice(2);
-const stdin = args[0] === "exec" ? readFileSync(0, "utf8") : "";
-appendFileSync(join(here, "calls.jsonl"), JSON.stringify({ args, env: process.env, stdin }) + "\\n");
-if (args[0] === "--version") { console.log("codex-cli 9.9.9"); process.exit(0); }
-if (args[0] === "login") { console.log(scenario.login); process.exit(scenario.loginStatus ?? 0); }
-if (args[0] === "sandbox") {
-  // Reports enforced boundaries, except any hole the scenario opens. Real enforcement is
-  // covered by the execution-policy tests on macOS.
-  const allowed = ["workspace-write", "private-tmp-write", "git-read", ...(scenario.holes ?? [])];
-  const script = args[args.indexOf("/bin/sh") + 2];
-  for (const [,name] of script.matchAll(/^probe (\\S+) /gm)) {
-    if (name === scenario.omit) continue;
-    const line = name + (allowed.includes(name) ? " allowed" : " denied");
-    console.log(name === scenario.malformed ? name + " unknown" : line);
-    if (name === scenario.duplicate) console.log(line);
-  }
-  process.exit(0);
-}
-if (args[0] === "exec") {
-  const rollout = join(process.env.CODEX_HOME, "sessions", "2026", "12", "18");
-  mkdirSync(rollout, { recursive: true });
-  writeFileSync(join(rollout, "rollout-2026-12-18T00-00-00-${SESSION}.jsonl"),
-    JSON.stringify({ type: "session_meta", payload: { id: "${SESSION}" } }) + "\\n" +
-    JSON.stringify({ type: "turn_context", payload: { model: "gpt-effective", effort: "high" } }) + "\\n");
-  for (const event of scenario.events) console.log(typeof event === "string" ? event : JSON.stringify(event));
-  if (scenario.sleep) Bun.sleepSync(scenario.sleep);
-  process.exit(scenario.exit ?? 0);
-}
-process.exit(2);
-`;
 
 const started = { type: "thread.started", thread_id: SESSION };
 const command = { type: "item.completed", item: { id: "item_1", type: "command_execution", command: "bun test --arg SECRET_COMMAND_MARKER", aggregated_output: "SECRET_OUTPUT_MARKER", exit_code: 0, status: "completed" } };
@@ -69,23 +28,9 @@ afterEach(() => {
 
 async function fixture(scenario: Record<string, unknown>) {
   const f = await preparedRun(temporary);
-  const bin = join(f.root, "codex-bin");
-  const codexHome = join(f.root, "codex-home");
-  await mkdir(bin);
-  await mkdir(codexHome);
-  const codex = join(bin, "codex");
-  await writeFile(codex, FAKE);
-  await chmod(codex, 0o755);
-  await writeFile(join(bin, "scenario.json"), JSON.stringify({ login: "Logged in using ChatGPT", ...scenario }));
-  // Only model and effort may carry over; the rest would widen access or change the provider.
-  await writeFile(join(codexHome, "config.toml"), [
-    'model = "gpt-preferred"', 'model_reasoning_effort = "medium"', 'model_provider = "other"',
-    'approval_policy = "on-request"', 'sandbox_mode = "danger-full-access"',
-    "[mcp_servers.private]", 'command = "private-server"',
-  ].join("\n"));
-  const policy = await preparePolicy(f.run, { home: f.home, codex, codexHome });
-  const calls = async () => (await readFile(join(bin, "calls.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line) as { args: string[]; env: Record<string, string>; stdin: string });
-  return { ...f, policy, codexHome, calls };
+  const fake = await installFakeCodex(f.root, scenario);
+  const policy = await preparePolicy(f.run, { home: f.home, codex: fake.codex, codexHome: fake.codexHome });
+  return { ...f, ...fake, policy };
 }
 
 test("carries over only the model and reasoning effort from the user's Codex configuration", async () => {
@@ -149,6 +94,9 @@ test("launches Codex with an explicit environment, fixed restrictions and the us
   ]));
   const disabled = args.filter((_, index) => args[index - 1] === "--disable");
   expect(disabled).toEqual(expect.arrayContaining(["hooks", "apps", "plugins", "computer_use"]));
+  // Native helpers stay available inside the same process, bounded in number and depth.
+  expect(disabled.some(feature => feature.startsWith("multi_agent"))).toBe(false);
+  expect(config).toEqual(expect.arrayContaining(["agents.max_depth=1", "agents.max_threads=4"]));
   expect(JSON.parse(await readFile(args[args.indexOf("--output-schema") + 1]!, "utf8"))).toEqual(HANDOFF_SCHEMA);
 
   // The child environment is explicit: no keys, tokens or sockets from the caller.

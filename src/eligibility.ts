@@ -222,3 +222,25 @@ export async function checkEligibility(number: number): Promise<EligibleIssue> {
     snapshot: snapshotIssue(submitted, dependencies),
   };
 }
+
+export type IssueComment = { author: string | null; createdAt: string | null; body: string };
+
+/**
+ * Reads every comment on the submitted issue for the agent's brief. Maintainers record decisions
+ * there, so an incomplete or unreadable response stops the run rather than omitting them.
+ */
+export async function readIssueComments(repository: EligibleIssue["repository"], number: number): Promise<IssueComment[]> {
+  const issueURL = `${repository.url}/issues/${number}`;
+  const obstacle = `Cannot read the comments on ${issueURL}. Check repository access and retry.`;
+  try {
+    const pages = array(await json(["gh", "api", "--hostname", repository.host, `repos/${repository.nameWithOwner}/issues/${number}/comments?per_page=100`, "--paginate", "--slurp"], obstacle));
+    return pages.flatMap(page => array(page).map(entry => {
+      const data = object(entry);
+      if (typeof data.body !== "string") throw new Error("Expected a comment body");
+      return { author: optionalText((data.user as ObjectValue | null | undefined)?.login), createdAt: optionalText(data.created_at), body: data.body };
+    }));
+  } catch (error) {
+    if (error instanceof EligibilityError) throw error;
+    throw new EligibilityError(obstacle);
+  }
+}
