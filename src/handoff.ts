@@ -38,16 +38,27 @@ export const HANDOFF_SCHEMA = strict({
     description: "Every file added, modified or deleted in the workspace, relative to its root, including lockfiles and generated files.",
     items: strict({ path: { type: "string" }, reason: { type: "string" } }),
   },
+  setup: {
+    type: "array",
+    description: "Commands that prepare a fresh copy of the repository for the checks, such as installing dependencies from the lockfile. The factory runs them, in order from the root, in every clean copy it verifies, including the original code. Empty when nothing is needed.",
+    items: strict({ command: string("One shell command line."), purpose: string("What it prepares.") }),
+  },
   checks: {
     type: "array",
-    description: "Commands the factory should run independently on the commit, from the workspace root, to confirm the acceptance criteria and the repository's own checks.",
-    items: strict({ command: string("One shell command line."), purpose: string("What a pass demonstrates.") }),
+    description: "Commands the factory should run independently on the commit, from the root of a clean copy after the setup commands, to confirm the acceptance criteria and the repository's own checks.",
+    items: strict({
+      command: string("One shell command line."),
+      purpose: string("What a pass demonstrates."),
+      kind: { type: "string", enum: ["acceptance", "repository"], description: "acceptance: demonstrates the issue's acceptance criteria. repository: one of the repository's own checks, such as its test suite, linter or type checker." },
+    }),
   },
   regression: nullable(strict({
     test: string("The identity of the regression test, such as a file and test name."),
-    command: string("One command that runs only that test."),
+    command: string("One command that runs only that test, after the setup commands, and prints the test marker whether it passes or fails."),
     test_files: strings("Changed files whose changes are test-only. Applied alone to the original code, they must reproduce the failure."),
     expected_failure: string("The observable sign of the defect when the test runs against the original code, such as an error message or wrong value."),
+    test_marker: string("Exact single-line text the command prints when this test runs, passing or failing, such as the test's name. It shows the test ran."),
+    failure_marker: string("Exact single-line text the command prints on the original code that shows the defect, such as the assertion message or wrong value. It must not appear when the test passes."),
   }), "Required for bug_fix: the test that fails on the original code and passes with the change. Otherwise null unless one applies."),
   evidence: {
     type: "array",
@@ -62,14 +73,23 @@ export const HANDOFF_SCHEMA = strict({
   }), "Suggested pull request content, or null for a question."),
 });
 
+export const CHECK_KINDS = ["acceptance", "repository"] as const;
+export type CheckKind = typeof CHECK_KINDS[number];
+
 export type ChangedFile = { path: string; reason: string };
-export type Check = { command: string; purpose: string };
-export type Regression = { test: string; command: string; testFiles: string[]; expectedFailure: string };
+export type SetupCommand = { command: string; purpose: string };
+export type Check = SetupCommand & { kind: CheckKind };
+export type Regression = {
+  test: string; command: string; testFiles: string[]; expectedFailure: string;
+  /** Printed whenever the test runs, and printed with the defect on the original code. */
+  testMarker: string; failureMarker: string;
+};
 
 /** What the factory needs to commit a change. */
 export type Proposal = { outcome: "change"; summary: string; branch: string; commitMessage: string; files: ChangedFile[] };
 export type ChangeHandoff = Proposal & {
   changeType: ChangeType;
+  setup: SetupCommand[];
   checks: Check[];
   regression: Regression | null;
   evidence: { command: string; observed: string }[];
@@ -103,13 +123,19 @@ function list<T>(value: unknown, field: string, item: (entry: unknown) => T): T[
   return value.map(item);
 }
 
-function parseCheck(value: unknown): Check {
-  const check = object(value);
-  if (!check) invalid("proposed check");
+function parseCommand(value: unknown, field: string): SetupCommand {
+  const entry = object(value);
+  if (!entry) invalid(field);
   return {
-    command: text(check.command, "proposed check", LIMITS.command, true),
-    purpose: text(check.purpose, "proposed check", LIMITS.text),
+    command: text(entry.command, field, LIMITS.command, true),
+    purpose: text(entry.purpose, field, LIMITS.text),
   };
+}
+
+function parseCheck(value: unknown): Check {
+  const kind = object(value)?.kind;
+  if (typeof kind !== "string" || !(CHECK_KINDS as readonly string[]).includes(kind)) invalid("proposed check");
+  return { ...parseCommand(value, "proposed check"), kind: kind as CheckKind };
 }
 
 function parseEvidence(value: unknown) {
@@ -144,7 +170,7 @@ export function parseHandoff(value: unknown): Handoff {
     const empty = (value: unknown) => Array.isArray(value) && value.length === 0;
     if (data.change_type !== null || data.branch !== null || data.commit_message !== null
       || data.regression !== null || data.self_review !== null || data.pull_request !== null
-      || !empty(data.changed_files) || !empty(data.checks) || !empty(data.evidence) || !empty(data.risks)) {
+      || !empty(data.changed_files) || !empty(data.setup) || !empty(data.checks) || !empty(data.evidence) || !empty(data.risks)) {
       throw new HandoffError("The agent asked a question with populated or missing change fields.");
     }
     return { outcome: "question", summary, question: text(data.question, "question", LIMITS.text) };
@@ -165,6 +191,7 @@ export function parseHandoff(value: unknown): Handoff {
 
   const changeType = data.change_type;
   if (typeof changeType !== "string" || !(CHANGE_TYPES as readonly string[]).includes(changeType)) invalid("change type");
+  const setup = list(data.setup, "setup command", entry => parseCommand(entry, "setup command"));
   const checks = list(data.checks, "proposed check", parseCheck);
   if (checks.length === 0) throw new HandoffError("The agent proposed a change without checks for the factory to run.");
   const evidence = list(data.evidence, "evidence", parseEvidence);
@@ -190,6 +217,8 @@ export function parseHandoff(value: unknown): Handoff {
       command: text(test.command, "regression test command", LIMITS.command, true),
       testFiles,
       expectedFailure: text(test.expected_failure, "expected failure", LIMITS.text),
+      testMarker: text(test.test_marker, "test marker", LIMITS.line, true),
+      failureMarker: text(test.failure_marker, "failure marker", LIMITS.line, true),
     };
   }
   if (changeType === "bug_fix") {
@@ -199,7 +228,7 @@ export function parseHandoff(value: unknown): Handoff {
   return {
     outcome: "change", summary, changeType: changeType as ChangeType,
     branch: text(data.branch, "branch", LIMITS.line, true), commitMessage: text(data.commit_message, "commit message", LIMITS.text),
-    files, checks, regression, evidence, selfReview: text(data.self_review, "self-review", LIMITS.text), risks, pullRequest,
+    files, setup, checks, regression, evidence, selfReview: text(data.self_review, "self-review", LIMITS.text), risks, pullRequest,
   };
 }
 
@@ -219,18 +248,23 @@ async function workspaceChanges(workspace: string) {
 
 const describe = (paths: string[]) => paths.slice(0, 5).join(", ") + (paths.length > 5 ? ` and ${paths.length - 5} more` : "");
 
-/** Compares the proposal with the workspace before any Git write. */
-async function checkProposal(run: ReadyRun, handoff: Proposal) {
+/**
+ * Compares the proposed files with the workspace before any Git write. The workspace must still
+ * be at `head`: detached at the base for a new candidate, or on the candidate branch for a revision.
+ */
+async function checkProposal(run: ReadyRun, files: ChangedFile[], head: { commit: string; branch: string | null }) {
   const workspace = run.workspace.path;
-  const head = (await git(workspace, ["rev-parse", "--verify", "HEAD"], "Cannot read the workspace HEAD.")).trim();
-  const symbolic = (await git(workspace, ["rev-parse", "--symbolic-full-name", "HEAD"], "Cannot inspect the workspace branch.")).trim() !== "HEAD";
-  if (head !== run.base.commit || symbolic) throw new HandoffError("The workspace HEAD moved away from the recorded base commit. Inspect it before retrying.");
+  const commit = (await git(workspace, ["rev-parse", "--verify", "HEAD"], "Cannot read the workspace HEAD.")).trim();
+  const symbolic = (await git(workspace, ["rev-parse", "--symbolic-full-name", "HEAD"], "Cannot inspect the workspace branch.")).trim();
+  if (commit !== head.commit || symbolic !== (head.branch ? `refs/heads/${head.branch}` : "HEAD")) {
+    throw new HandoffError(`The workspace HEAD moved away from the recorded ${head.branch ? "candidate" : "base"} commit. Inspect it before retrying.`);
+  }
   const changes = await workspaceChanges(workspace);
   if (changes.some(change => change.index !== " " && change.index !== "?")) {
     throw new HandoffError("The workspace index changed outside the factory. Inspect it before retrying.");
   }
   const actual = new Set(changes.map(change => change.path));
-  const proposed = new Set(handoff.files.map(file => file.path));
+  const proposed = new Set(files.map(file => file.path));
   const unexplained = [...actual].filter(path => !proposed.has(path)).sort();
   const missing = [...proposed].filter(path => !actual.has(path)).sort();
   if (unexplained.length > 0) throw new HandoffError(`The workspace has changes the agent did not explain: ${describe(unexplained)}. Nothing was committed.`);
@@ -297,6 +331,65 @@ async function runHooks(run: ReadyRun, policy: ExecutionPolicy, message: string)
 
 export type CommitOptions = { home?: string; now?: () => Date; deadline?: Date };
 
+function deadlineCheck(options: CommitOptions, now: () => Date) {
+  return () => {
+    if (options.deadline && now() >= options.deadline) throw new HandoffError("The run's deadline passed. Nothing was committed.");
+  };
+}
+
+/**
+ * Stages exactly `files` on the run's branch, runs the repository's hooks under the policy and
+ * commits on top of `parent`. Returns the new commit after checking its parent and files.
+ */
+async function stageAndCommit(run: ReadyRun, policy: ExecutionPolicy, directory: string, proposal: { files: ChangedFile[]; commitMessage: string },
+  parent: string, checkDeadline: () => void, setStep: (step: string) => void) {
+  const workspace = run.workspace.path;
+  const files = proposal.files.map(file => file.path).sort();
+
+  const pathspec = join(directory, "pathspec");
+  await writeFile(pathspec, files.join("\0"), { mode: 0o600 });
+  try {
+    await git(workspace, ["add", "--all", `--pathspec-from-file=${pathspec}`, "--pathspec-file-nul"], "Cannot stage the proposed files.", { GIT_LITERAL_PATHSPECS: "1" });
+  } finally {
+    await rm(pathspec, { force: true });
+  }
+  const staged = nul(await git(workspace, ["diff", "--cached", "--name-only", "-z", "--no-renames"], "Cannot read the staged files.")).sort();
+  if (staged.join("\0") !== files.join("\0")) throw new HandoffError("The staged files differ from the proposal. Nothing was committed.");
+
+  setStep("running the repository's commit hooks");
+  await prepareHookView(run, policy.gitView, parent);
+  const message = await runHooks(run, policy, proposal.commitMessage);
+
+  setStep("creating the commit");
+  const messageFile = join(directory, "commit-message");
+  await writeFile(messageFile, message, { mode: 0o600 });
+  try {
+    checkDeadline();
+    await git(workspace, ["commit", "--no-verify", "--quiet", "--cleanup=strip", "-F", messageFile], "Cannot create the commit. Check your Git identity and signing configuration.");
+  } finally {
+    await rm(messageFile, { force: true });
+  }
+  const commit = (await git(workspace, ["rev-parse", "--verify", "HEAD"], "Cannot read the new commit.")).trim();
+  const actualParent = (await git(workspace, ["rev-parse", "--verify", "HEAD^"], "Cannot read the new commit's parent.")).trim();
+  const committed = nul(await git(workspace, ["diff-tree", "-r", "--no-commit-id", "--name-only", "-z", "--no-renames", "HEAD"], "Cannot inspect the new commit.")).sort();
+  if (actualParent !== parent || committed.join("\0") !== files.join("\0")) throw new HandoffError("The new commit does not match the proposal.");
+  if ((await workspaceChanges(workspace)).length > 0) throw new HandoffError("The workspace changed while the factory was committing.");
+  return commit;
+}
+
+/** Every file that differs between the base and a candidate commit. */
+export async function candidateFiles(workspace: string, base: string, commit: string) {
+  return nul(await git(workspace, ["diff", "--name-only", "-z", "--no-renames", base, commit, "--"], "Cannot read the candidate's changes.")).sort();
+}
+
+/** A failure after a Git write marks the run failed and keeps the work. */
+async function recordFailure(home: string, runId: string, step: string, error: unknown, now: () => Date): Promise<never> {
+  const reason = error instanceof HandoffError || error instanceof WorkspaceError ? error.message : "The handoff failed unexpectedly.";
+  const latest = await loadRun(runId, { home }).catch(() => null);
+  if (latest) await saveRun(home, { ...latest, state: "failed", failure: { step, reason } } as RunRecord, now).catch(() => undefined);
+  throw error instanceof HandoffError || error instanceof WorkspaceError ? error : new HandoffError(reason);
+}
+
 /**
  * Turns an accepted proposal into a local commit on a new branch and records the branch and
  * commit ID with the run. Nothing is overwritten and the workspace keeps its edits. A proposal
@@ -312,53 +405,57 @@ export async function commitHandoff(runId: string, handoff: Proposal | QuestionH
   const loaded = await loadRun(runId, { home });
   if (loaded.state !== "ready" || loaded.workspace.branch !== null) throw new HandoffError(`Run ${runId} cannot take a commit in its current state.`);
   if (loaded.workspace.path !== policy.workspace) throw new HandoffError("The execution policy belongs to another workspace.");
-  function checkDeadline() {
-    if (options.deadline && now() >= options.deadline) throw new HandoffError("The run's deadline passed. Nothing was committed.");
-  }
-  await checkProposal(loaded, handoff);
+  const checkDeadline = deadlineCheck(options, now);
+  await checkProposal(loaded, handoff.files, { commit: loaded.base.commit, branch: null });
   checkDeadline();
-  let run = await selectBranch(runId, handoff.branch, options);
+  const run = await selectBranch(runId, handoff.branch, options);
 
   let step = "staging the proposed files";
   try {
-    const workspace = run.workspace.path;
+    const commit = await stageAndCommit(run, policy, directory, handoff, run.base.commit, checkDeadline, next => { step = next; });
+    const latest = await loadRun(runId, { home }) as ReadyRun;
     const files = handoff.files.map(file => file.path).sort();
-
-    const pathspec = join(directory, "pathspec");
-    await writeFile(pathspec, files.join("\0"), { mode: 0o600 });
-    try {
-      await git(workspace, ["add", "--all", `--pathspec-from-file=${pathspec}`, "--pathspec-file-nul"], "Cannot stage the proposed files.", { GIT_LITERAL_PATHSPECS: "1" });
-    } finally {
-      await rm(pathspec, { force: true });
-    }
-    const staged = nul(await git(workspace, ["diff", "--cached", "--name-only", "-z", "--no-renames"], "Cannot read the staged files.")).sort();
-    if (staged.join("\0") !== files.join("\0")) throw new HandoffError("The staged files differ from the proposal. Nothing was committed.");
-
-    step = "running the repository's commit hooks";
-    await prepareHookView(run, policy.gitView);
-    const message = await runHooks(run, policy, handoff.commitMessage);
-
-    step = "creating the commit";
-    const messageFile = join(directory, "commit-message");
-    await writeFile(messageFile, message, { mode: 0o600 });
-    try {
-      checkDeadline();
-      await git(workspace, ["commit", "--no-verify", "--quiet", "--cleanup=strip", "-F", messageFile], "Cannot create the commit. Check your Git identity and signing configuration.");
-    } finally {
-      await rm(messageFile, { force: true });
-    }
-    const commit = (await git(workspace, ["rev-parse", "--verify", "HEAD"], "Cannot read the new commit.")).trim();
-    const parent = (await git(workspace, ["rev-parse", "--verify", "HEAD^"], "Cannot read the new commit's parent.")).trim();
-    const committed = nul(await git(workspace, ["diff-tree", "-r", "--no-commit-id", "--name-only", "-z", "--no-renames", "HEAD"], "Cannot inspect the new commit.")).sort();
-    if (parent !== run.base.commit || committed.join("\0") !== files.join("\0")) throw new HandoffError("The new commit does not match the proposal.");
-    if ((await workspaceChanges(workspace)).length > 0) throw new HandoffError("The workspace changed while the factory was committing.");
-
-    run = await loadRun(runId, { home }) as ReadyRun;
-    return await saveRun<ReadyRun>(home, { ...run, candidate: { branch: handoff.branch, commit, files }, lastCompletedStep: "committed candidate" }, now);
+    return await saveRun<ReadyRun>(home, { ...latest, candidate: { branch: handoff.branch, commit, files }, verification: null, lastCompletedStep: "committed candidate" }, now);
   } catch (error) {
-    const reason = error instanceof HandoffError || error instanceof WorkspaceError ? error.message : "The handoff failed unexpectedly.";
-    const latest = await loadRun(runId, { home }).catch(() => null);
-    if (latest) await saveRun(home, { ...latest, state: "failed", failure: { step, reason } } as RunRecord, now).catch(() => undefined);
-    throw error instanceof HandoffError || error instanceof WorkspaceError ? error : new HandoffError(reason);
+    return recordFailure(home, runId, step, error, now);
+  }
+}
+
+/** Follow-up edits to a committed candidate, for example a correction after a failed check. */
+export type Revision = { commitMessage: string; files: ChangedFile[] };
+
+/**
+ * Commits further workspace edits on top of the candidate, on the same branch, under the same
+ * checks and hooks as the first commit. The new commit becomes the candidate and any earlier
+ * verification is discarded: evidence applies only to the exact commit it was observed on.
+ */
+export async function commitRevision(runId: string, revision: Revision, policy: ExecutionPolicy, options: CommitOptions = {}) {
+  const home = await canonical(options.home ?? factoryHome());
+  const now = options.now ?? (() => new Date());
+  const { directory } = runPaths(home, runId);
+  const loaded = await loadRun(runId, { home });
+  const { candidate } = loaded;
+  if (loaded.state !== "ready" || !candidate || loaded.workspace.branch !== candidate.branch) {
+    throw new HandoffError(`Run ${runId} has no committed candidate to revise.`);
+  }
+  if (loaded.workspace.path !== policy.workspace) throw new HandoffError("The execution policy belongs to another workspace.");
+  if (revision.files.length === 0) throw new HandoffError("The revision lists no changed files.");
+  for (const file of revision.files) {
+    if (!validPath(file.path)) throw new HandoffError("The revision lists an invalid changed file path.");
+  }
+  const checkDeadline = deadlineCheck(options, now);
+  await checkProposal(loaded, revision.files, { commit: candidate.commit, branch: candidate.branch });
+  checkDeadline();
+  // The previous evidence no longer describes the code about to be committed.
+  let run = await saveRun<ReadyRun>(home, { ...loaded, verification: null, lastCompletedStep: "discarded verification for a revision" }, now);
+
+  let step = "staging the revised files";
+  try {
+    const commit = await stageAndCommit(run, policy, directory, revision, candidate.commit, checkDeadline, next => { step = next; });
+    run = await loadRun(runId, { home }) as ReadyRun;
+    const files = await candidateFiles(run.workspace.path, run.base.commit, commit);
+    return await saveRun<ReadyRun>(home, { ...run, candidate: { branch: candidate.branch, commit, files }, verification: null, lastCompletedStep: "committed revision" }, now);
+  } catch (error) {
+    return recordFailure(home, runId, step, error, now);
   }
 }

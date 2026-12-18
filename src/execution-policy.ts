@@ -61,6 +61,12 @@ export type PolicyOptions = {
   codexHome?: string;
 };
 
+/**
+ * A clean copy of the repository that the factory verifies, in place of the run's worktree.
+ * Its private home, temporary directory, Codex configuration and Git view live in `directory`.
+ */
+export type CopyTarget = { path: string; directory: string; head: string };
+
 function inside(parent: string, child: string): boolean {
   const path = relative(parent, child);
   return path === "" || (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path));
@@ -91,17 +97,23 @@ async function toolchains(path: string, user: string, excluded: readonly string[
   return [...readable];
 }
 
-export async function preparePolicy(run: ReadyRun, options: PolicyOptions = {}): Promise<ExecutionPolicy> {
+/**
+ * The policy for the run's worktree or, with `copy`, for a clean copy the factory verifies. A
+ * copy gets its own private home and temporary directory, so nothing the agent left in its
+ * sandbox reaches verification.
+ */
+export async function preparePolicy(run: ReadyRun, options: PolicyOptions & { copy?: CopyTarget } = {}): Promise<ExecutionPolicy> {
   const home = await canonical(options.home ?? factoryHome());
-  const { directory } = runPaths(home, run.runId);
-  const workspace = await realpath(run.workspace.path);
-  if (workspace !== run.workspace.path) throw new IsolationError("Invalid workspace path.");
+  const directory = options.copy?.directory ?? runPaths(home, run.runId).directory;
+  const target = options.copy?.path ?? run.workspace.path;
+  const workspace = await realpath(target);
+  if (workspace !== target) throw new IsolationError("Invalid workspace path.");
   const sandbox = join(directory, "sandbox");
   const codexConfig = join(directory, "codex-config");
   for (const path of [sandbox, join(sandbox, "home"), join(sandbox, "tmp"), codexConfig]) {
     await mkdir(path, { recursive: true, mode: 0o700 });
   }
-  const gitView = await createGitView(run, directory);
+  const gitView = await createGitView(run, directory, { workTree: workspace, ...(options.copy ? { head: options.copy.head } : {}) });
   const checkout = await realpath(run.checkout);
   const user = await realpath(options.userHome ?? homedir());
   // Relative entries would resolve inside the repository and could shadow trusted tools.

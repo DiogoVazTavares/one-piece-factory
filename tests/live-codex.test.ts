@@ -173,6 +173,10 @@ test.skipIf(!live)("implements an issue from the factory brief, with a helper in
   expect(result.handoff.branch).not.toBe("fix/42-taken");
   expect(await git(result.run.workspace.path, "rev-parse", "HEAD")).toBe(result.run.candidate!.commit);
   expect(await git(result.run.workspace.path, "rev-parse", "HEAD^")).toBe(f.run.base.commit);
+  // The factory reproduced the failure from the agent's markers and confirmed the fix itself.
+  expect(result.verification.reasons).toEqual([]);
+  expect(result.verification.regression).toMatchObject({ base: { result: "reproduced" }, candidate: { result: "passed" } });
+  expect(result.verification.candidate).toBe(result.run.candidate!.commit);
 
   // The helper ran in the same session. Codex's own records show it used the lead agent's
   // approval policy, sandbox and permission profile, one level deep.

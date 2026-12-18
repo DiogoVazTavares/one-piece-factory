@@ -35,8 +35,12 @@ async function edit(workspace: string) {
 const valid = {
   outcome: "change", summary: "Done.", question: null, change_type: "bug_fix", branch: "fix/42-x", commit_message: "fix: x",
   changed_files: [{ path: "src/a.ts", reason: "fix" }, { path: "tests/a.test.ts", reason: "regression test" }],
-  checks: [{ command: "bun test tests/a.test.ts", purpose: "regression" }, { command: "bun run check", purpose: "repository checks" }],
-  regression: { test: "tests/a.test.ts > totals start at zero", command: "bun test tests/a.test.ts", test_files: ["tests/a.test.ts"], expected_failure: "Expected 5, received 6" },
+  setup: [{ command: "bun install --frozen-lockfile", purpose: "dependencies" }],
+  checks: [{ command: "bun test tests/a.test.ts", purpose: "regression", kind: "acceptance" as const }, { command: "bun run check", purpose: "repository checks", kind: "repository" as const }],
+  regression: {
+    test: "tests/a.test.ts > totals start at zero", command: "bun test tests/a.test.ts", test_files: ["tests/a.test.ts"], expected_failure: "Expected 5, received 6",
+    test_marker: "totals start at zero", failure_marker: "Received: 6",
+  },
   evidence: [{ command: "bun test", observed: "12 pass" }], self_review: "Diff limited to the fix.", risks: [],
   pull_request: { title: "fix: start totals at zero", body: "Closes #42" },
 };
@@ -44,13 +48,16 @@ const valid = {
 test("parses the agent's handoff and rejects malformed proposals", () => {
   expect(parseHandoff(valid)).toEqual({
     outcome: "change", summary: "Done.", changeType: "bug_fix", branch: "fix/42-x", commitMessage: "fix: x",
-    files: valid.changed_files, checks: valid.checks,
-    regression: { test: "tests/a.test.ts > totals start at zero", command: "bun test tests/a.test.ts", testFiles: ["tests/a.test.ts"], expectedFailure: "Expected 5, received 6" },
+    files: valid.changed_files, setup: valid.setup, checks: valid.checks,
+    regression: {
+      test: "tests/a.test.ts > totals start at zero", command: "bun test tests/a.test.ts", testFiles: ["tests/a.test.ts"], expectedFailure: "Expected 5, received 6",
+      testMarker: "totals start at zero", failureMarker: "Received: 6",
+    },
     evidence: valid.evidence, selfReview: "Diff limited to the fix.", risks: [], pullRequest: valid.pull_request,
   });
   const question = {
     outcome: "question", question: " Which currency? ", summary: "Done.", change_type: null, branch: null,
-    commit_message: null, changed_files: [], checks: [], regression: null, evidence: [], self_review: null, risks: [], pull_request: null,
+    commit_message: null, changed_files: [], setup: [], checks: [], regression: null, evidence: [], self_review: null, risks: [], pull_request: null,
   };
   expect(parseHandoff(question)).toEqual({ outcome: "question", summary: "Done.", question: "Which currency?" });
   for (const [field, value] of Object.entries({ ...valid, risks: ["risk"] })) {
@@ -75,6 +82,12 @@ test("requires checks, evidence, a self-review, pull request content and, for a 
     [{ checks: [] }, "without checks"],
     [{ checks: [{ command: "bun test\nrm -rf /", purpose: "x" }] }, "invalid proposed check"],
     [{ checks: [{ command: "bun test" }] }, "invalid proposed check"],
+    [{ checks: [{ command: "bun test", purpose: "x" }] }, "invalid proposed check"],
+    [{ checks: [{ command: "bun test", purpose: "x", kind: "lint" }] }, "invalid proposed check"],
+    [{ setup: null }, "invalid setup command"],
+    [{ setup: [{ command: "bun install\nrm -rf /", purpose: "x" }] }, "invalid setup command"],
+    [{ regression: { ...valid.regression, test_marker: "" } }, "invalid test marker"],
+    [{ regression: { ...valid.regression, failure_marker: "Received:\n6" } }, "invalid failure marker"],
     [{ evidence: [] }, "without evidence"],
     [{ self_review: null }, "invalid self-review"],
     [{ risks: "none" }, "invalid risk list"],

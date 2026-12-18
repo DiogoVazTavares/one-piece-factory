@@ -5,6 +5,7 @@ import { parseArguments, UsageError } from "./arguments";
 import { printable, printableLine as line } from "./printable";
 import { ImplementationError, implementIssue, type ImplementationResult } from "./implement";
 import { createProgress, progressMode } from "./progress";
+import type { Execution, TestRun, Verification } from "./verify";
 
 export const HELP = `One Piece Factory — turn one GitHub issue into a draft pull request.
 
@@ -29,13 +30,43 @@ stop its processes and save the outcome and any unsuccessful work.
 This release checks eligibility, prepares an isolated worktree with a run
 record under ~/.one-piece (or ONE_PIECE_HOME) and gives the issue to one
 restricted Codex session. Progress goes to stderr. The factory commits the
-agent's proposed change locally, or reports the agent's one question, and keeps
-the workspace. Verification, publication, restart, attribution and
-cancellation handling will arrive later.
+agent's proposed change locally and verifies it independently in clean copies,
+or reports the agent's one question, and keeps the workspace. Correction,
+publication, restart, attribution and cancellation handling will arrive later.
 `;
 
 const indent = (text: string) => printable(text).trim().split("\n").map(line => `    ${line}`).join("\n");
 const diagnostic = (text: string) => console.error(line(text));
+
+const observed = (execution: Execution | null) => !execution ? "not run"
+  : execution.timedOut ? "timed out" : execution.signal ? `stopped by signal ${execution.signal}` : `exit ${execution.status}`;
+const testRun = (run: TestRun) => `${run.result.replace("-", " ")} (${observed(run.execution)})`;
+
+/** What the factory itself ran and observed, kept apart from the agent's report. */
+function verificationReport(verification: Verification) {
+  console.log(`Independent verification (run by the factory) of ${verification.candidate} against base ${verification.base}:`);
+  for (const copy of verification.copies) {
+    const setup = copy.setup.length ? ` · setup: ${copy.setup.map(execution => observed(execution)).join(", ")}` : "";
+    console.log(`  Clean copy ${copy.label} (tree ${copy.tree})${setup}`);
+  }
+  const { regression } = verification;
+  if (regression) {
+    console.log(`  Regression test ${line(regression.test)}: ${line(regression.command)}`);
+    console.log(`    Original code with the test changes: ${testRun(regression.base)}`);
+    console.log(`    Candidate: ${testRun(regression.candidate)}`);
+  }
+  for (const check of verification.checks) {
+    const base = check.preExisting === null ? "" : check.preExisting ? " · also fails on the original code (pre-existing)" : " · passes on the original code";
+    console.log(`  ${check.result === "passed" ? "Passed" : "Not passed"} [${check.kind}] ${line(check.command)}: ${observed(check.execution)}${base}`);
+  }
+  for (const rejected of verification.rejectedCommands) console.log(`  Rejected before running: ${line(rejected.command)} (${rejected.reason})`);
+  if (verification.outcome === "verified") {
+    console.log("  Result: verified. Only this exact commit is eligible for publication.");
+  } else {
+    console.log(`  Result: rejected.\n${verification.reasons.map(reason => `  - ${line(reason)}`).join("\n")}`);
+  }
+  console.log(`  Not independently verified: the agent's evidence, self-review and risks below, and any behavior the checks above do not exercise.`);
+}
 
 /** The agent's account stays separate from anything the factory established itself. */
 function report(result: ImplementationResult) {
@@ -53,19 +84,27 @@ function report(result: ImplementationResult) {
   console.log(`Candidate: ${candidate.commit} on branch ${line(candidate.branch)} (committed locally by the factory)`);
   console.log(`Files (${candidate.files.length}): ${line(candidate.files.join(", "))}`);
   console.log(`Change type: ${handoff.changeType.replace("_", " ")}`);
-  console.log(`Proposed checks for independent verification:\n${handoff.checks.map(check => `  - ${line(check.command)}\n${indent(check.purpose)}`).join("\n")}`);
+  if (handoff.setup.length) console.log(`Proposed setup for each clean copy:\n${handoff.setup.map(entry => `  - ${line(entry.command)}\n${indent(entry.purpose)}`).join("\n")}`);
+  console.log(`Proposed checks for independent verification:\n${handoff.checks.map(check => `  - [${check.kind}] ${line(check.command)}\n${indent(check.purpose)}`).join("\n")}`);
   if (handoff.regression) {
-    const { test, command, testFiles, expectedFailure } = handoff.regression;
-    console.log(`Regression test: ${line(test)}\n  Command: ${line(command)}\n  Test-only files: ${line(testFiles.join(", "))}\n  Expected failure on the base:\n${indent(expectedFailure)}`);
+    const { test, command, testFiles, expectedFailure, testMarker, failureMarker } = handoff.regression;
+    console.log(`Regression test: ${line(test)}\n  Command: ${line(command)}\n  Test-only files: ${line(testFiles.join(", "))}`
+      + `\n  Shows it ran: ${line(testMarker)}\n  Shows the defect: ${line(failureMarker)}\n  Expected failure on the base:\n${indent(expectedFailure)}`);
   }
-  console.log("Agent's report (not yet independently verified):");
+  console.log("Agent's report (its own account, separate from the factory's verification):");
   console.log(`  Summary:\n${indent(handoff.summary)}`);
   console.log(`  Evidence:\n${handoff.evidence.map(item => `  - ${line(item.command)}\n${indent(item.observed)}`).join("\n")}`);
   console.log(`  Self-review:\n${indent(handoff.selfReview)}`);
   console.log(`  Risks:${handoff.risks.length ? `\n${handoff.risks.map(risk => `  - ${line(risk)}`).join("\n")}` : " none reported"}`);
   console.log(`Suggested pull request: ${line(handoff.pullRequest.title)}`);
-  diagnostic(`Run ${run.runId}: independent verification and publication are not implemented yet.`
-    + ` The candidate commit and workspace are preserved: ${run.workspace.path}. Record: ${result.record}.`);
+  verificationReport(result.verification);
+  if (result.verification.outcome === "verified") {
+    diagnostic(`Run ${run.runId}: the candidate passed independent verification. Publication is not implemented yet.`
+      + ` The candidate commit and workspace are preserved: ${run.workspace.path}. Record: ${result.record}.`);
+  } else {
+    diagnostic(`Run ${run.runId} stopped: independent verification rejected the candidate, so it will not be published.`
+      + ` The candidate commit and workspace are preserved: ${run.workspace.path}. Record: ${result.record}.`);
+  }
   return 1;
 }
 
