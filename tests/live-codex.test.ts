@@ -12,6 +12,7 @@ import { commitHandoff, HANDOFF_SCHEMA, parseHandoff } from "../src/handoff";
 import { implementIssue } from "../src/implement";
 import { createProgress } from "../src/progress";
 import { loadRun } from "../src/workspace";
+import { saveRun } from "../src/run-store";
 import { checkoutState, git, preparedRun, sandboxAvailable } from "./support";
 
 const live = process.env.ONE_PIECE_LIVE_CODEX === "1" && sandboxAvailable;
@@ -198,3 +199,32 @@ test.skipIf(!live)("implements an issue from the factory brief, with a helper in
   expect(await git(f.remote, "for-each-ref", "--format=%(refname)")).toBe("refs/heads/fix/42-taken\nrefs/heads/main");
   expect(await checkoutState(f.checkout, [result.handoff.branch])).toEqual(f.before);
 }, 25 * 60_000);
+
+test.skipIf(!live)("a correction continues the same session under the same restrictions", async () => {
+  const f = await preparedRun(temporary, { files: FILES });
+  const policy = await preparePolicy(f.run, { home: f.home });
+  const first = await runAgent(f.run.runId, policy, {
+    prompt: `${PROMPT.split("\n4.")[0]}\n4. Return outcome "change", change type "other", branch "fix/42-total", commit message "fix: start totals at zero", regression null, and every changed file.`,
+    schema: HANDOFF_SCHEMA, home: f.home, timeoutMs: 15 * 60_000, preferences,
+  });
+  expect(first.record.sessionId).toMatch(/^[0-9a-f-]{36}$/);
+  const sessionId = first.record.sessionId!;
+  const run = await loadRun(f.run.runId, { home: f.home });
+  const directory = join(f.home, "runs", f.run.runId, "agent", "correction");
+  await saveRun(f.home, { ...run, correction: { sessionId, rejected: { candidate: f.run.base.commit, attempt: 1 }, requestedAt: new Date().toISOString(), feedbackFile: join(directory, "feedback.md"), agent: null } }, () => new Date());
+
+  const corrected = await runAgent(f.run.runId, policy, {
+    prompt: "The factory's check `npm test` failed on your change. Add a second test to total.test.js that totals an empty list to 0, run `npm test`, and return the same JSON result with every changed file.",
+    schema: HANDOFF_SCHEMA, home: f.home, timeoutMs: 15 * 60_000, preferences, resume: sessionId,
+    onEvent: event => console.log(JSON.stringify(event)),
+  });
+  console.log(JSON.stringify(corrected, null, 2));
+  // Codex continued the recorded session, not a new or recent one, and its result still matches the schema.
+  const events = (await readFile(corrected.record.eventsFile, "utf8")).trim().split("\n").map(line => JSON.parse(line));
+  expect(events.filter(event => event.type === "thread.started").map(event => event.thread_id)).toEqual([sessionId]);
+  expect(corrected.record.exit).toEqual({ status: 0, signal: null, timedOut: false });
+  expect(parseHandoff(corrected.result).outcome).toBe("change");
+  expect(await readFile(join(f.run.workspace.path, "total.test.js"), "utf8")).toMatch(/total\(\[\]\)/);
+  expect((await loadRun(f.run.runId, { home: f.home })).correction?.agent?.sessionId).toBe(sessionId);
+  expect(await checkoutState(f.checkout)).toEqual(f.before);
+}, 30 * 60_000);

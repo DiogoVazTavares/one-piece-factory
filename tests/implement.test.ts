@@ -81,6 +81,9 @@ test("commits the agent's proposed change from a brief built from the issue, wit
   expect(result.verification.regression).toMatchObject({ base: { result: "reproduced" }, candidate: { result: "passed" } });
   expect(run.verification).toEqual({ attempt: 1, candidate: run.candidate!.commit, outcome: "verified", file: join(f.home, "runs", run.runId, "verification", "1.json") });
   expect(run.lastCompletedStep).toBe("verified candidate");
+  // A first-pass success needs no correction.
+  expect(result.correction).toBeNull();
+  expect(run.correction).toBeUndefined();
   expect(await git(run.workspace.path, "rev-parse", "HEAD^")).toBe(f.run.base.commit);
   expect(result.handoff.regression?.testFiles).toEqual(["tests/zero.sh"]);
   expect(result.record).toBe(join(f.home, "runs", run.runId, "run.json"));
@@ -509,4 +512,136 @@ test("an interrupt after fetch removes the run's base ref when no workspace exis
   };
   await expect(supervise(supervisor, () => prepareWorkspace(eligible, { cwd: f.checkout, home: f.home, now }))).rejects.toThrow("interrupted");
   expect(await git(f.checkout, "for-each-ref", "refs/one-piece/runs")).toBe("");
+}, SLOW);
+
+// ---------------------------------------------------------------------------------------------
+// One correction
+
+/** A first attempt whose fix leaves the defect in place, so its regression test still fails. */
+const STILL_OFF = 'echo $(( $1 + $2 + 1 - 0 ))\n';
+const firstTurn = { edits: { ...EDITS, "total.sh": STILL_OFF }, events: [...work, completed, message(change)] };
+const correction = { ...change, commit_message: "fix: remove the remaining offset\n\nCloses #42\n", evidence: [{ command: "sh tests/zero.sh", observed: "passes after removing the offset" }] };
+const resumed = (result: unknown, edits: Record<string, string | null> = { "total.sh": FIXED }, events: unknown[] = [started, completed, message(result)]) => ({ edits, events });
+
+test("a fixable failure goes back to the recorded session once, and only fresh evidence on the new commit verifies it", async () => {
+  const f = await fixture({ ...firstTurn, resume: resumed(correction) });
+  const result = await implementIssue(f.run, f.options);
+  if (result.outcome !== "candidate" || !result.correction) throw new Error("expected a corrected candidate");
+
+  const { run, correction: { rejected } } = result;
+  const first = rejected.candidate;
+  expect(rejected).toMatchObject({ attempt: 1, outcome: "rejected" });
+  expect(rejected.reasons[0]).toContain("The regression test tests/zero.sh");
+  // The edits were committed on the same branch on top of the rejected candidate and verified afresh.
+  expect(run.state).toBe("ready");
+  expect(run.candidate!.branch).toBe("fix/42-zero-total");
+  expect(run.candidate!.commit).not.toBe(first);
+  expect(await git(run.workspace.path, "rev-parse", "HEAD^")).toBe(first);
+  expect(await git(run.workspace.path, "show", "HEAD:total.sh")).toBe(FIXED.trim());
+  expect(await git(run.workspace.path, "log", "-1", "--format=%s")).toBe("fix: remove the remaining offset");
+  expect(result.verification).toMatchObject({ attempt: 2, outcome: "verified", base: f.run.base.commit, candidate: run.candidate!.commit });
+  expect(result.verification.regression).toMatchObject({ base: { result: "reproduced" }, candidate: { result: "passed" } });
+  expect(run.verification).toEqual({ attempt: 2, candidate: run.candidate!.commit, outcome: "verified", file: join(f.home, "runs", run.runId, "verification", "2.json") });
+  expect(result.handoff.evidence).toEqual(correction.evidence);
+
+  // The correction continued the recorded session by its ID with the same restrictions.
+  const execs = (await f.calls()).filter(call => call.args[0] === "exec");
+  expect(execs).toHaveLength(2);
+  const [initial, resume] = execs as [typeof execs[0], typeof execs[0]];
+  expect(resume.args.slice(-3)).toEqual(["resume", SESSION, "-"]);
+  expect(resume.args).not.toContain("--last");
+  const withoutSchema = (args: string[]) => args.filter(arg => !arg.endsWith("result.schema.json"));
+  expect(withoutSchema(resume.args.slice(0, -3))).toEqual(withoutSchema(initial.args.slice(0, -1)));
+  expect(resume.env.HOME).toBe(initial.env.HOME);
+  expect(resume.env.CODEX_HOME).toBe(initial.env.CODEX_HOME);
+  // The prompt carries the factory's observations and the rules for the one correction.
+  for (const text of [`committed your change as ${first}`, "rejected it:", "Expected 5, received 6", "This is the only opportunity",
+    "- [repository] `sh check.sh`", 'branch "fix/42-zero-total"']) {
+    expect(resume.stdin).toContain(text);
+  }
+  const feedbackFile = join(f.home, "runs", run.runId, "agent", "correction", "feedback.md");
+  expect(await readFile(feedbackFile, "utf8")).toBe(resume.stdin);
+  expect(run.correction).toMatchObject({ sessionId: SESSION, rejected: { candidate: first, attempt: 1 }, feedbackFile, agent: { sessionId: SESSION, failure: null } });
+  expect(run.agent?.sessionId).toBe(SESSION);
+
+  const progress = f.output.join("");
+  for (const text of ["Independent verification rejected the candidate (", "returning the evidence to the same Codex session for one correction",
+    "Validating the agent's correction", "Committing the correction on fix/42-zero-total", "Verifying the corrected candidate independently in clean copies",
+    "Independent verification passed"]) {
+    expect(progress).toContain(text);
+  }
+  expect(await checkoutState(f.checkout, ["fix/42-zero-total"])).toEqual(f.before);
+}, SLOW);
+
+test("a second failure stops without another repair cycle and preserves the work", async () => {
+  const f = await fixture({ ...firstTurn, resume: resumed(correction, { "total.sh": 'echo $(( $1 + $2 + 2 - 1 ))\n' }) });
+  const result = await implementIssue(f.run, f.options);
+  if (result.outcome !== "candidate" || !result.correction) throw new Error("expected a corrected candidate");
+  const run = await loadRun(f.run.runId, { home: f.home });
+  expect(run.state).toBe("failed");
+  if (run.state !== "failed") return;
+  expect(run.failure.step).toBe("verifying the corrected candidate");
+  expect(run.failure.reason).toStartWith("Independent verification rejected the corrected candidate: The regression test tests/zero.sh");
+  expect(run.failure.reason).toContain("The run's one correction is used");
+  expect(result.verification).toMatchObject({ attempt: 2, outcome: "rejected", candidate: run.candidate!.commit });
+  expect(run.verification).toMatchObject({ attempt: 2, outcome: "rejected" });
+  expect((await f.calls()).filter(call => call.args[0] === "exec")).toHaveLength(2);
+  expect(readdirSync(join(f.home, "runs", run.runId, "verification")).filter(name => name.endsWith(".json")).sort()).toEqual(["1.json", "2.json"]);
+  expect(await git(run.workspace.path, "rev-list", "--count", `${f.run.base.commit}..fix/42-zero-total`)).toBe("2");
+  expect(existsSync(run.workspace.path)).toBe(true);
+}, SLOW);
+
+test("a correction without edits, with a question, an unexplained file, a dropped check or another branch stops the run", async () => {
+  const cases: [Record<string, unknown>, string][] = [
+    [resumed(correction, {}), "The agent made no edits, so the rejected candidate stands. An explanation alone cannot overturn a failed check."],
+    [resumed(question, {}), "The agent did not correct the candidate: Should totals round half up or half to even?"],
+    [resumed(correction, { "total.sh": FIXED, "scratch.txt": "notes\n" }), "The workspace has changes the agent did not explain: scratch.txt. Nothing was committed."],
+    [resumed({ ...correction, checks: [{ command: "sh tests/zero.sh", purpose: "only the new test", kind: "repository", test_marker: null }] }),
+      "The correction removed or changed the check `sh check.sh`. Checks can be added, not removed. Nothing was committed."],
+    [resumed({ ...correction, branch: "fix/42-other" }), "The correction proposed branch fix/42-other instead of fix/42-zero-total. Nothing was committed."],
+    [resumed(correction, { "total.sh": FIXED }, [{ type: "thread.started", thread_id: "0190f2a4-9999-7222-8333-944455556666" }, completed, message(correction)]),
+      "Codex continued a different session than the recorded one."],
+  ];
+  for (const [resume, reason] of cases) {
+    const f = await fixture({ ...firstTurn, resume });
+    const failure = await implementIssue(f.run, f.options).catch(error => error);
+    expect(failure).toBeInstanceOf(ImplementationError);
+    expect(failure.message).toStartWith("Independent verification rejected the candidate: The regression test tests/zero.sh");
+    expect(failure.message).toEndWith(`The correction failed: ${reason}`);
+    const run = await loadRun(f.run.runId, { home: f.home });
+    expect(run.state).toBe("failed");
+    // The rejected candidate stays the candidate, its evidence stays rejected, and the workspace keeps the edits.
+    expect(run.correction?.sessionId).toBe(SESSION);
+    expect(run.verification).toMatchObject({ attempt: 1, outcome: "rejected" });
+    expect(await git(run.workspace.path, "rev-list", "--count", `${f.run.base.commit}..fix/42-zero-total`)).toBe("1");
+    expect((await f.calls()).filter(call => call.args[0] === "exec")).toHaveLength(2);
+  }
+}, SLOW * 3);
+
+test("without a recorded session the rejection stands and no correction starts", async () => {
+  const f = await fixture({ edits: firstTurn.edits, events: [completed, message(change)], resume: resumed(correction) });
+  const result = await implementIssue(f.run, f.options);
+  if (result.outcome !== "candidate") throw new Error("expected a candidate");
+  expect(result.correction).toBeNull();
+  expect(result.run.state).toBe("failed");
+  if (result.run.state !== "failed") return;
+  expect(result.run.failure.reason).toEndWith("No correction was attempted: the agent's Codex session was not recorded.");
+  expect(result.run.correction).toBeUndefined();
+  expect((await f.calls()).filter(call => call.args[0] === "exec")).toHaveLength(1);
+}, SLOW);
+
+test("one-piece run reports the rejected first verification apart from the corrected candidate's", async () => {
+  const result = await submit({ ...firstTurn, resume: resumed(correction) });
+  expect(result.status).toBe(1);
+  const commit = /^Candidate: ([0-9a-f]{40}) on branch fix\/42-zero-total/m.exec(result.stdout)?.[1];
+  expect(commit).toBeDefined();
+  const first = result.stdout.indexOf("First verification, before the correction (run by the factory) of ");
+  const second = result.stdout.indexOf(`Verification of the corrected candidate (run by the factory) of ${commit} against base `);
+  expect(first).toBeGreaterThan(-1);
+  expect(second).toBeGreaterThan(first);
+  expect(result.stdout.slice(first, second)).toContain("  Result: rejected.");
+  expect(result.stdout).toContain(`Correction: the rejection went back to Codex session ${SESSION}; the factory committed its edits as ${commit}`);
+  expect(result.stdout.slice(second)).toContain("  Result: verified. Only this exact commit is eligible for publication.");
+  expect(result.stderr).toContain("the candidate passed independent verification.");
+  expect(await checkoutState(result.checkout, ["fix/42-zero-total"])).toEqual(result.before);
 }, SLOW);

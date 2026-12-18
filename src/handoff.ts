@@ -247,8 +247,8 @@ function git(cwd: string, args: string[], obstacle: string, env: Record<string, 
 
 const nul = (output: string) => output.split("\0").filter(Boolean);
 
-/** Every path that differs from HEAD in the workspace, including untracked files. */
-async function workspaceChanges(workspace: string) {
+/** Every path that differs from HEAD in the workspace, including untracked files, with its status letters. */
+export async function workspaceChanges(workspace: string) {
   const entries = nul(await git(workspace, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=none"], "Cannot read the workspace changes."));
   return entries.map(entry => ({ index: entry[0]!, worktree: entry[1]!, path: entry.slice(3) }));
 }

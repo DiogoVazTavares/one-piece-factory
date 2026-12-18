@@ -197,3 +197,39 @@ test("rejects malformed agent records and artifact paths outside the run", async
     await expect(loadRun(f.run.runId, { home: f.home })).rejects.toThrow("valid run record");
   }
 }, SLOW);
+
+test("resumes only the run's recorded session, and only for a pending correction", async () => {
+  const f = await fixture({ events: [started, completed, message(JSON.stringify(handoff))], resume: { events: [started, completed, message(JSON.stringify(handoff))] } });
+  const options = { prompt: "correct it", schema: HANDOFF_SCHEMA, home: f.home };
+  // Nothing to resume before the first session, nor without a recorded correction request.
+  await expect(runAgent(f.run.runId, f.policy, { ...options, resume: SESSION })).rejects.toThrow("no pending correction");
+  await runAgent(f.run.runId, f.policy, { prompt: "work", schema: HANDOFF_SCHEMA, home: f.home });
+  await expect(runAgent(f.run.runId, f.policy, { ...options, resume: SESSION })).rejects.toThrow("no pending correction");
+  expect((await f.calls()).filter(call => call.args[0] === "exec")).toHaveLength(1);
+
+  const { saveRun } = await import("../src/run-store");
+  const directory = join(f.home, "runs", f.run.runId, "agent", "correction");
+  const run = await loadRun(f.run.runId, { home: f.home });
+  const commit = f.run.base.commit;
+  await saveRun(f.home, { ...run, correction: { sessionId: SESSION, rejected: { candidate: commit, attempt: 1 }, requestedAt: new Date().toISOString(), feedbackFile: join(directory, "feedback.md"), agent: null } }, () => new Date());
+  // Another session ID, even a valid UUID, is refused.
+  await expect(runAgent(f.run.runId, f.policy, { ...options, resume: "0190f2a4-9999-7222-8333-944455556666" })).rejects.toThrow("no pending correction");
+
+  const { record } = await runAgent(f.run.runId, f.policy, { ...options, resume: SESSION });
+  expect(record.eventsFile).toBe(join(directory, "events.jsonl"));
+  const updated = await loadRun(f.run.runId, { home: f.home });
+  expect(updated.correction?.agent).toEqual(record);
+  expect(updated.agent?.eventsFile).toBe(join(f.home, "runs", f.run.runId, "agent", "events.jsonl"));
+  expect(updated.lastCompletedStep).toBe("agent returned a correction");
+  const execs = (await f.calls()).filter(call => call.args[0] === "exec");
+  expect(execs.at(-1)!.args.slice(-3)).toEqual(["resume", SESSION, "-"]);
+  expect(execs.at(-1)!.stdin).toBe("correct it");
+  // The one correction has run, so it cannot run again.
+  await expect(runAgent(f.run.runId, f.policy, { ...options, resume: SESSION })).rejects.toThrow("no pending correction");
+
+  // A record whose correction names another session, or keeps its files elsewhere, is invalid.
+  for (const correction of [{ ...updated.correction!, sessionId: "0190f2a4-9999-7222-8333-944455556666" }, { ...updated.correction!, feedbackFile: join(f.home, "feedback.md") }]) {
+    await saveRun(f.home, { ...updated, correction }, () => new Date());
+    await expect(loadRun(f.run.runId, { home: f.home })).rejects.toThrow("Cannot read a valid run record");
+  }
+}, SLOW);

@@ -5,7 +5,7 @@ import { mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { confirmIsolation } from "./isolation-probes";
 import { policyConfig, sandboxEnvironment, type ExecutionPolicy } from "./execution-policy";
-import { canonical, factoryHome, loadRun, runPaths, saveRun, type AgentRecord } from "./run-store";
+import { agentDirectory, canonical, factoryHome, loadRun, saveRun, SESSION_ID, type AgentRecord } from "./run-store";
 import { checkpoint, currentSupervisor, RunStopped, spawn, terminate } from "./supervisor";
 
 export class AgentError extends Error {}
@@ -79,8 +79,12 @@ export async function checkAuthentication(policy: ExecutionPolicy): Promise<{ ve
   return { version: match[1]! };
 }
 
-/** Builds the `codex exec` command. Everything outside the policy and preferences is fixed here. */
-export function execArguments(policy: ExecutionPolicy, preferences: Preferences, schemaPath: string): string[] {
+/**
+ * Builds the `codex exec` command, or with `resume` the command that continues that exact
+ * session. Everything outside the policy and preferences is fixed here, and a resumed session
+ * gets the same restrictions as the first turn.
+ */
+export function execArguments(policy: ExecutionPolicy, preferences: Preferences, schemaPath: string, resume?: string): string[] {
   return [
     policy.codex, "exec", "--json", "--color", "never",
     // User configuration may add MCP servers, plugins or permissive settings; rules may allow
@@ -95,6 +99,8 @@ export function execArguments(policy: ExecutionPolicy, preferences: Preferences,
     "-c", `agents.max_depth=${DELEGATION.maxDepth}`, "-c", `agents.max_threads=${DELEGATION.maxThreads}`,
     ...DISABLED_FEATURES.flatMap(feature => ["--disable", feature]),
     ...policyConfig(policy),
+    // An explicit session ID only: never --last, which could pick an unrelated recent session.
+    ...(resume ? ["resume", resume] : []),
     "-",
   ];
 }
@@ -191,6 +197,11 @@ export type AgentOptions = {
   /** Called with each sanitized event, for progress. */
   onEvent?: (event: AgentEvent) => void;
   now?: () => Date;
+  /**
+   * Continue the run's recorded session for its one correction instead of starting a new one.
+   * The run must hold a correction request for this session that has not yet run.
+   */
+  resume?: string;
 };
 
 async function* lines(stream: ReadableStream<Uint8Array>) {
@@ -247,7 +258,8 @@ export type AgentResult = { record: AgentRecord; result: unknown };
 export async function runAgent(runId: string, policy: ExecutionPolicy, options: AgentOptions): Promise<AgentResult> {
   const home = await canonical(options.home ?? factoryHome());
   const now = options.now ?? (() => new Date());
-  const directory = join(runPaths(home, runId).directory, "agent");
+  const { resume } = options;
+  const directory = agentDirectory(home, runId, resume !== undefined);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const schemaPath = join(directory, "result.schema.json");
   const eventsPath = join(directory, "events.jsonl");
@@ -255,6 +267,10 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
 
   const run = await loadRun(runId, { home });
   if (run.state !== "ready" || run.workspace.path !== policy.workspace) throw new AgentError(`Run ${runId} is not ready for the agent.`);
+  if (resume !== undefined && (!SESSION_ID.test(resume) || run.agent?.sessionId !== resume
+    || run.correction?.sessionId !== resume || run.correction.agent !== null)) {
+    throw new AgentError(`Run ${runId} has no pending correction for the recorded Codex session.`);
+  }
   function remainingTime(at: Date) {
     const remaining = options.deadline ? options.deadline.getTime() - at.getTime() : Infinity;
     if (!(remaining > 0)) throw new RunStopped("deadline", "The run's deadline passed before Codex could start. The workspace is preserved.");
@@ -270,7 +286,7 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
   const env = { ...sandboxEnvironment(policy), CODEX_HOME: policy.codexHome };
   let child;
   try {
-    child = spawn(execArguments(policy, requested, schemaPath), { env, cwd: policy.workspace, stdin: "pipe" });
+    child = spawn(execArguments(policy, requested, schemaPath, resume), { env, cwd: policy.workspace, stdin: "pipe" });
   } catch (error) {
     if (error instanceof RunStopped) throw error;
     throw new AgentError("Cannot launch Codex.");
@@ -313,7 +329,10 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
   } finally {
     clearTimeout(timer);
   }
-  const { sessionId, usage, failure, message } = session;
+  const { usage, failure, message } = session;
+  // A resumed turn must continue the recorded session, never another one.
+  const switched = resume !== undefined && session.sessionId !== null && session.sessionId !== resume;
+  const sessionId = resume ?? session.sessionId;
   // A busy event loop can deliver a completed process before its timeout callback.
   if (options.deadline && now() >= options.deadline) timedOut = true;
 
@@ -321,6 +340,7 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
   let result: unknown = null;
   let reason: string | null = null;
   if (stop) reason = stop.message;
+  else if (switched) reason = "Codex continued a different session than the recorded one.";
   else if (child.signalCode) reason = `Codex was terminated by signal ${child.signalCode}.`;
   else if (failure !== null || status !== 0) reason = classify(`${failure ?? ""}\n${stderr}`);
   else if (message === null) reason = "Codex finished without a final response.";
@@ -337,7 +357,11 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
     usage, failure: reason, eventsFile: eventsPath, resultFile: result !== null ? join(directory, "result.json") : null,
   };
   const latest = await loadRun(runId, { home });
-  await saveRun(home, { ...latest, agent: record, lastCompletedStep: reason ? latest.lastCompletedStep : "agent returned a result" }, now);
+  if (resume !== undefined && latest.correction) {
+    await saveRun(home, { ...latest, correction: { ...latest.correction, agent: record }, lastCompletedStep: reason ? latest.lastCompletedStep : "agent returned a correction" }, now);
+  } else {
+    await saveRun(home, { ...latest, agent: record, lastCompletedStep: reason ? latest.lastCompletedStep : "agent returned a result" }, now);
+  }
   if (stop) throw stop;
   if (reason === QUOTA) {
     onQuota();
