@@ -104,8 +104,8 @@ function fakeGitHub(remote: string, options: FakeOptions = {}) {
 }
 
 /** A run whose candidate passed the factory's verification, ready to publish. */
-async function verifiedRun(dependencies: typeof eligible.snapshot.dependencies = []) {
-  const f = await preparedRun(temporary, { files: FILES });
+async function verifiedRun(dependencies: typeof eligible.snapshot.dependencies = [], files: Record<string, string> = {}) {
+  const f = await preparedRun(temporary, { files: { ...FILES, ...files } });
   if (dependencies.length) await writeFile(f.run.issue.snapshot, JSON.stringify({ ...eligible.snapshot, dependencies }));
   const fake = await installFakeCodex(f.root, { edits: EDITS, events });
   const result = await implementIssue(f.run, {
@@ -422,14 +422,31 @@ esac
   }
 });
 
-test("keeps ignored files that have never been published", async () => {
-  const f = await verifiedRun();
+test("keeps files ignored only by local exclude rules, which may be private", async () => {
+  const f = await verifiedRun([], { ".gitignore": "build/\n" });
   await writeFile(join(f.checkout, ".git/info/exclude"), "private-notes.txt\n");
-  const notes = join(f.run.workspace.path, "private-notes.txt");
+  const workspace = f.run.workspace.path;
+  const notes = join(workspace, "private-notes.txt");
   await writeFile(notes, "unpublished");
+  await mkdir(join(workspace, "build"));
+  await writeFile(join(workspace, "build", "out.txt"), "generated");
   const result = await publish(f.runId, { home: f.home, github: fakeGitHub(f.remote).github });
-  expect(result.cleanup.removed).toBe(false);
+  expect(result.cleanup).toEqual({ removed: false, detail: `retained ${workspace}: private-notes.txt is ignored only by local exclude rules and was never published` });
   expect(await readFile(notes, "utf8")).toBe("unpublished");
+}, SLOW);
+
+// Running a project's tests leaves output its .gitignore excludes, such as __pycache__ (#33).
+test("discards build output the published .gitignore excludes and removes the workspace", async () => {
+  const f = await verifiedRun([], { ".gitignore": "build/\n__pycache__/\n" });
+  const workspace = f.run.workspace.path;
+  await mkdir(join(workspace, "build"));
+  await writeFile(join(workspace, "build", "out.txt"), "generated");
+  await mkdir(join(workspace, "tests", "__pycache__"));
+  await writeFile(join(workspace, "tests", "__pycache__", "cache.pyc"), "cache");
+  const result = await publish(f.runId, { home: f.home, github: fakeGitHub(f.remote).github });
+  expect(result.cleanup).toEqual({ removed: true, detail: `removed ${workspace}, discarding ignored build output: build/, tests/__pycache__/` });
+  expect(existsSync(workspace)).toBe(false);
+  expect((await loadRun(f.runId, { home: f.home })).state === "published").toBe(true);
 }, SLOW);
 
 test("never repeats an ambiguous creation when listings lag beyond the reconciliation window", async () => {
