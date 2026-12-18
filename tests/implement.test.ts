@@ -42,7 +42,7 @@ const change = {
 const question = {
   outcome: "question", summary: "The issue allows two rounding rules.", question: "Should totals round half up or half to even?",
   change_type: null, branch: null, commit_message: null, changed_files: [], setup: [], checks: [], regression: null,
-  evidence: [{ command: "rg rounding", observed: "No rounding rule is documented." }], self_review: null, risks: [], pull_request: null,
+  evidence: [{ command: "rg rounding", observed: "No rounding rule is documented." }], self_review: null, risks: ["Rounding could affect totals."], pull_request: null,
 };
 
 const started = { type: "thread.started", thread_id: SESSION };
@@ -95,7 +95,8 @@ test("commits the agent's proposed change from a brief built from the issue, wit
   const brief = execs[0]!.stdin;
   expect(brief).toBe(await readFile(join(f.home, "runs", run.runId, "brief.md"), "utf8"));
   for (const text of ["issue #42 of example/project", "Title: A feature", "Totals must start at zero, not one.", "- fix/42-taken", "- main",
-    "Do not create branches, stage, commit, push or open pull requests", "native helper agents", "outcome \"question\""]) {
+    "Do not create branches, stage, commit, push or open pull requests", "native helper agents", "outcome \"question\"",
+    "You may include evidence and risks", "Use empty arrays for changed_files, setup and checks"]) {
     expect(brief).toContain(text);
   }
 
@@ -156,7 +157,7 @@ test("an unresolved product decision records one question and preserves the work
   const result = await implementIssue(f.run, f.options);
   expect(result).toMatchObject({
     outcome: "question", question: "Should totals round half up or half to even?", summary: "The issue allows two rounding rules.",
-    evidence: [{ command: "rg rounding", observed: "No rounding rule is documented." }], risks: [],
+    evidence: [{ command: "rg rounding", observed: "No rounding rule is documented." }], risks: ["Rounding could affect totals."],
   });
 
   const run = await loadRun(f.run.runId, { home: f.home });
@@ -317,6 +318,9 @@ test("one-piece run --verbose reports the agent's question with sanitized event 
   const result = await submit({ events: [...work, completed, message(question)] }, ["--verbose"]);
   expect(result.status).toBe(1);
   expect(result.stdout).toContain("Question for the maintainer: Should totals round half up or half to even?\n");
+  expect(result.stdout).toContain("rg rounding");
+  expect(result.stdout).toContain("No rounding rule is documented.");
+  expect(result.stdout).toContain("Rounding could affect totals.");
   expect(result.stderr).toContain("the agent needs a product decision before implementing. Nothing was committed.");
   expect(result.stderr).toContain('{"type":"item.completed","item":{"id":"item_2","type":"command_execution","status":"failed","operation":"bun test","exit_code":1}}');
   expect(result.stderr).not.toContain("PRIVATE_");

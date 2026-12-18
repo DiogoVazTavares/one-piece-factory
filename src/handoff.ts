@@ -101,7 +101,7 @@ export type ChangeHandoff = Proposal & {
 };
 /** One blocking question. Evidence and risks report what the agent inspected before asking. */
 export type QuestionHandoff = { outcome: "question"; summary: string; question: string; evidence: Evidence[]; risks: string[] };
-export type Evidence = { command: string; observed: string };
+type Evidence = { command: string; observed: string };
 export type Handoff = ChangeHandoff | QuestionHandoff;
 
 function object(value: unknown): Record<string, unknown> | null {

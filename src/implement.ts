@@ -11,7 +11,7 @@ import { BriefError, buildBrief } from "./brief";
 import { correctionPrompt, correctionRevision } from "./correction";
 import { dependencyRepository, EligibilityError, readIssueComments, type IssueComment, type IssueSnapshot } from "./eligibility";
 import { IsolationError, preparePolicy, type ExecutionPolicy, type PolicyOptions } from "./execution-policy";
-import { commitHandoff, commitRevision, HANDOFF_SCHEMA, HandoffError, parseHandoff, type ChangeHandoff, type Evidence } from "./handoff";
+import { commitHandoff, commitRevision, HANDOFF_SCHEMA, HandoffError, parseHandoff, type ChangeHandoff, type QuestionHandoff } from "./handoff";
 import { showCandidate } from "./git-view";
 import type { Progress } from "./progress";
 import {
@@ -37,7 +37,7 @@ export type ImplementationResult =
    * `correction` keeps the rejected first attempt.
    */
   | { outcome: "candidate"; run: ReadyRun | FailedRun; record: string; handoff: ChangeHandoff; verification: Verification; correction: Correction | null }
-  | { outcome: "question"; run: ClarificationRun; record: string; question: string; summary: string; evidence: Evidence[]; risks: string[] };
+  | (QuestionHandoff & { run: ClarificationRun; record: string });
 
 /** The first, rejected verification, and the handoff whose candidate it rejected. */
 export type Correction = { rejected: Verification; handoff: ChangeHandoff };
@@ -115,7 +115,7 @@ export async function implementIssue(prepared: ReadyRun, options: ImplementOptio
         ...latest, state: "needs-clarification", question: handoff.question, lastCompletedStep: "agent asked a question",
       }, now);
       checkpoint();
-      return { outcome: "question", run, record: paths.record, question: handoff.question, summary: handoff.summary, evidence: handoff.evidence, risks: handoff.risks };
+      return { ...handoff, run, record: paths.record };
     }
 
     advance("committing the candidate");
