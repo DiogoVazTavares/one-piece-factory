@@ -119,7 +119,8 @@ async function readDependencies(api: string[], endpoint: string, issueURL: strin
   return dependencies;
 }
 
-async function findActivePullRequests(api: string[], repository: Repository, number: number, issueURL: string) {
+/** Open pull requests that reference the issue, by URL. */
+async function activePullRequests(api: string[], repository: Repository, number: number, issueURL: string): Promise<string[]> {
   const prObstacle = `Cannot read associated pull requests for ${issueURL}. Check repository access and retry.`;
   const active = new Set<string>();
   for (const connectionName of ["closedByPullRequestsReferences", "timelineItems"] as const) {
@@ -157,7 +158,12 @@ async function findActivePullRequests(api: string[], repository: Repository, num
       }
     } while (cursor);
   }
-  if (active.size) throw new EligibilityError(`Active pull request already exists for ${issueURL}: ${[...active].join(", ")}. Review the existing work before resubmitting.`);
+  return [...active].sort();
+}
+
+async function findActivePullRequests(api: string[], repository: Repository, number: number, issueURL: string) {
+  const active = await activePullRequests(api, repository, number, issueURL);
+  if (active.length) throw new EligibilityError(`Active pull request already exists for ${issueURL}: ${active.join(", ")}. Review the existing work before resubmitting.`);
 }
 
 export type IssueDependency = { number: number; state: "open" | "closed"; url: string; title: string; body: string | null };
@@ -223,6 +229,21 @@ export async function checkEligibility(number: number): Promise<EligibleIssue> {
     number, url: submitted.url, title: submitted.title,
     snapshot: snapshotIssue(submitted, dependencies),
   };
+}
+
+/**
+ * Reads the issue again for a repository the factory already resolved, as publication does
+ * immediately before pushing. Throws EligibilityError if it closed, gained an open blocker or
+ * cannot be read. Open pull requests are returned rather than rejected: one may be the run's own.
+ */
+export async function recheckIssue(repository: EligibleIssue["repository"], number: number): Promise<{ snapshot: IssueSnapshot; activePullRequests: string[] }> {
+  const api = ["gh", "api", "--hostname", repository.host];
+  const endpoint = `repos/${repository.nameWithOwner}/issues/${number}`;
+  const issueURL = `${repository.url}/issues/${number}`;
+  const { submitted, dependencyCount } = await readSubmittedIssue(api, endpoint, issueURL, number);
+  const dependencies = await readDependencies(api, endpoint, issueURL, dependencyCount);
+  const resolved = { repository: repository.nameWithOwner, url: repository.url, host: repository.host };
+  return { snapshot: snapshotIssue(submitted, dependencies), activePullRequests: await activePullRequests(api, resolved, number, issueURL) };
 }
 
 export type IssueComment = { author: string | null; createdAt: string | null; body: string };

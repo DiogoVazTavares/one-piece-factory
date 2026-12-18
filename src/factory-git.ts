@@ -6,13 +6,19 @@ const prefix = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=f
 /** Only remote transport gets the caller's network credentials. Local operations
  * must never invoke a filter from the user's or repository's Git configuration. */
 export async function factoryGit(args: string[], obstacle: string, timeout: number, options: CommandOptions) {
-  const remote = args[0] === "ls-remote" || args[0] === "fetch";
+  const remote = args[0] === "ls-remote" || args[0] === "fetch" || args[0] === "push";
   const local = { ...options, localOnly: true };
   const overrides: string[] = [];
-  if (["worktree", "switch", "status", "add", "diff", "commit", "diff-tree", "read-tree", "checkout-index"].includes(args[0]!)) {
+  if (["worktree", "switch", "status", "add", "diff", "commit", "diff-tree", "read-tree", "checkout-index", "merge-tree"].includes(args[0]!)) {
     const keys = await runCommand([...prefix, "config", "--null", "--name-only", "--list"], "Cannot inspect Git settings.", timeout, local);
     const filters = new Set<string>();
     for (const key of keys.split("\0")) {
+      // A custom merge driver is a command from configuration; a failing one stops a merge as a conflict.
+      const driver = /^merge\.(.*)\.driver$/is.exec(key);
+      if (driver && args[0] === "merge-tree") {
+        if (!/^[\w.-]+$/.test(driver[1]!)) throw options.fail("Unsupported Git merge driver name.");
+        overrides.push("-c", `merge.${driver[1]}.driver=false`);
+      }
       const match = /^filter\.(.*)\.(clean|smudge|process)$/is.exec(key);
       if (!match) continue;
       if (!/^[\w.-]+$/.test(match[1]!)) throw options.fail("Unsupported Git filter name.");

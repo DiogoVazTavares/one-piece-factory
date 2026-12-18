@@ -88,6 +88,8 @@ export async function implementIssue(prepared: ReadyRun, options: ImplementOptio
       const repository = dependencyRepository(prepared.repository.host, dependency);
       dependencies.push({ ...dependency, comments: await readComments(repository, dependency.number) });
     }
+    const discussions = Object.fromEntries(dependencies.map(dependency => [dependency.url, dependency.comments]));
+    await writeFile(paths.comments, JSON.stringify({ comments, discussions }), { mode: 0o600 });
     advance("listing existing branches");
     const occupied = await existingBranches(prepared);
     const earlier = await earlierBranches(home, prepared);

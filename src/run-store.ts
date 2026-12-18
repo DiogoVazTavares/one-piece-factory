@@ -89,7 +89,24 @@ export type ClarificationRun = RunDetails & { state: "needs-clarification"; base
  */
 export type Failure = { step: string; reason: string; stoppedBy?: StopReason; uncertainRemoteEffects?: string[] };
 export type FailedRun = RunDetails & { state: "failed"; base: Base | null; failure: Failure };
-export type RunRecord = PreparingRun | ReadyRun | ClarificationRun | FailedRun;
+
+/** What the factory confirmed on GitHub after pushing the verified commit. */
+export type Publication = {
+  branch: string;
+  /** The verified commit, which the remote branch and the pull request head both point at. */
+  commit: string;
+  pullRequest: { number: number; url: string };
+  /** The base the candidate was verified against, and the default branch when it was published. */
+  testedBase: string;
+  currentBase: string;
+  attribution: boolean;
+  publishedAt: string;
+  /** Whether the factory removed the clean, fully pushed workspace afterwards. */
+  workspaceRemoved: boolean;
+};
+/** The verified commit reached GitHub as one draft pull request. */
+export type PublishedRun = RunDetails & { state: "published"; base: Base; failure: null; publication: Publication };
+export type RunRecord = PreparingRun | ReadyRun | ClarificationRun | FailedRun | PublishedRun;
 export type RunState = RunRecord["state"];
 
 const RUN_ID = /^\d{8}T\d{6}Z-[0-9a-f]{8}$/;
@@ -150,7 +167,7 @@ function restartsPath(home: string, repository: EligibleIssue["repository"], iss
 export function runPaths(home: string, runId: string) {
   if (!RUN_ID.test(runId)) throw new WorkspaceError("Invalid run ID.");
   const directory = join(home, "runs", runId);
-  return { directory, record: join(directory, "run.json"), snapshot: join(directory, "issue.json") };
+  return { directory, record: join(directory, "run.json"), snapshot: join(directory, "issue.json"), comments: join(directory, "comments.json") };
 }
 
 export function verificationFile(home: string, runId: string, attempt: number) {
@@ -230,6 +247,17 @@ function isFailure(value: unknown): value is Failure {
     && (value.uncertainRemoteEffects === undefined || (Array.isArray(value.uncertainRemoteEffects) && value.uncertainRemoteEffects.every(text)));
 }
 
+const COMMIT = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+
+function isPublication(value: unknown, candidate: unknown): value is Publication {
+  if (!object(value) || !object(candidate) || !object(value.pullRequest)) return false;
+  const { pullRequest } = value;
+  return value.branch === candidate.branch && value.commit === candidate.commit
+    && typeof pullRequest.number === "number" && Number.isSafeInteger(pullRequest.number) && pullRequest.number > 0 && text(pullRequest.url)
+    && text(value.testedBase) && COMMIT.test(value.testedBase) && text(value.currentBase) && COMMIT.test(value.currentBase)
+    && typeof value.attribution === "boolean" && text(value.publishedAt) && typeof value.workspaceRemoved === "boolean";
+}
+
 function isRun(value: unknown, home: string, runId: string): value is RunRecord {
   if (!object(value) || value.schema !== 1 || value.runId !== runId) return false;
   const { repository, issue, workspace, base, failure, state } = value;
@@ -265,6 +293,11 @@ function isRun(value: unknown, home: string, runId: string): value is RunRecord 
   if (owner !== undefined && owner !== null && (!object(owner) || typeof owner.pid !== "number" || !Number.isSafeInteger(owner.pid)
     || owner.pid <= 0 || !text(owner.startedAt) || !Number.isFinite(Date.parse(owner.startedAt)))) return false;
   if (restartOf !== undefined && restartOf !== null && (!text(restartOf) || !RUN_ID.test(restartOf) || restartOf === runId)) return false;
+  if (value.publication !== undefined && state !== "published") return false;
+  if (state === "published") {
+    return failure === null && base !== null && verification?.outcome === "verified" && isPublication(value.publication, candidate)
+      && (value.publication as Publication).testedBase === (base as Base).commit;
+  }
   if (state === "ready") return failure === null && base !== null;
   if (state === "needs-clarification") return failure === null && base !== null && workspace.branch === null && text(value.question);
   // A run can fail after its branch was created, for example when a hook rejects the commit.
@@ -305,7 +338,7 @@ export async function isActive(run: RunRecord, now: () => Date = () => new Date(
 
 /**
  * States a stopped run may be restarted from. A run that failed, asked a question or was
- * interrupted is unsuccessful. Publication will add a successful state, which is not listed.
+ * interrupted is unsuccessful. A published run is terminal.
  */
 const RESTARTABLE: ReadonlySet<RunState> = new Set(["preparing", "ready", "needs-clarification", "failed"]);
 
@@ -375,7 +408,8 @@ async function describeExistingWork(home: string, issue: Issue, now: () => Date,
     const run = await loadRun(attempts.head.runId, { home });
     const earlier = attempts.runIds.slice(0, -1);
     const history = earlier.length ? ` Earlier attempts: ${earlier.join(", ")}.` : "";
-    const waiting = run.state === "needs-clarification" ? ` The agent asked: ${printable(run.question)}` : "";
+    const waiting = run.state === "needs-clarification" ? ` The agent asked: ${printable(run.question)}`
+      : run.state === "published" ? ` Draft pull request: ${run.publication.pullRequest.url}` : "";
     const next = await isActive(run, now)
       ? (restart ? " It is still running, and a restart cannot replace an active run." : " It is still running.")
       : RESTARTABLE.has(run.state) ? " To start a fresh attempt and keep this one, resubmit with --restart." : "";
