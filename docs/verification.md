@@ -1,0 +1,64 @@
+# Independent verification
+
+**Issue [#7](https://github.com/DiogoVazTavares/one-piece-factory/issues/7) · macOS · Codex CLI 0.178.**
+
+The agent designs the checks and the regression test and explains the expected failure. The factory runs them itself and decides from what it observes whether the exact candidate commit may be published. The agent's report never counts as verification.
+
+## What the agent supplies
+
+The handoff (`HANDOFF_SCHEMA` in `src/handoff.ts`) carries the plan:
+
+| Field | Purpose |
+|---|---|
+| `setup` | Commands that prepare a fresh copy, such as `pnpm install --frozen-lockfile`. They run first in every copy, including the original code. |
+| `checks` | Each command is marked `acceptance` (shows the issue's acceptance criteria) or `repository` (the repository's own tests, linters and type checks). |
+| `regression` | For a bug fix: the test, one command that runs only that test, the test-only files, the expected failure in prose, and two exact markers. `test_marker` is printed whenever the test runs, such as its name. `failure_marker` is printed on the original code and shows the defect. |
+
+## What the factory does
+
+`verifyCandidate` in `src/verify.ts` runs after the factory commits the candidate.
+
+1. **Inspect the commit.** The branch must still point at the recorded candidate, the candidate must descend from the recorded base, and its files must match the run record and the agent's list.
+2. **Check the plan.** Each command is checked against the [execution policy](execution-policy.md). Commands that write Git metadata or contact a Git remote are rejected, along with `gh`, `ssh`, `sudo`, `codex`, absolute paths outside system locations, and any mention of the agent's workspace, the checkout or factory storage. The test-only files must be part of the commit and must not be the whole change. The failure marker must not appear in the test files themselves, since some runners print a failing test's source. A change needs at least one repository check, plus an acceptance check unless a regression test covers it. Any problem rejects the candidate before anything runs.
+3. **Build clean copies.** Each copy is built from commit objects under `runs/<run-id>/verification/<attempt>-<copy>/`, with a temporary index. Neither the agent's worktree nor its index is involved, so uncommitted files never reach a check. Each copy gets its own private home, temporary directory, Codex configuration and Git view, so nothing the agent installed or cached carries over. The isolation probes run again for every copy. They also confirm the copy cannot read or write the agent's workspace. Copies are removed afterwards.
+4. **Reproduce the defect.** For a regression test, the factory applies only the test files from the candidate to a copy of the base, runs the setup and then the test command. The test must exit nonzero, print its test marker, print the failure marker and not be reported as skipped.
+5. **Confirm the fix.** On a copy of the candidate, after setup, the same command must exit 0, print the test marker, show no skip, not report that no tests ran and not print the failure marker. Then every proposed check must exit 0.
+6. **Classify failed checks.** A check that fails on the candidate runs again on a copy of the base. If it fails there too, it is reported as pre-existing. It still blocks publication.
+
+The candidate is **verified** only if every step succeeds. Anything else rejects it with factory-written reasons. That includes a test that passes on both versions, a skipped test, a test that never ran, a setup error, a missing dependency, an ambiguous pass, a timeout and the run's deadline.
+
+| Observation | Original code with the test changes | Candidate |
+|---|---|---|
+| Exit 0 | Rejected: does not show the defect | Required |
+| Test marker missing | Rejected: the test did not run | Rejected |
+| Skip on the test's line | Rejected | Rejected |
+| Nonzero exit without the failure marker | Rejected: another failure, such as a missing dependency | Rejected |
+| Failure marker present | Required | Rejected as ambiguous |
+
+Skips are detected on lines that name the test, after removing its name: `# SKIP`, `(skip)`, `SKIPPED`, `skipped`, `todo`, `pending`, `xfail` and `ignored`. Summaries such as `# pass 0`, `collected 0 items` or `no tests ran` mean nothing ran.
+
+## Records
+
+Each attempt is written to `runs/<run-id>/verification/<attempt>.json` and never overwritten. It records:
+
+- the base and candidate commit IDs, branch and files;
+- each copy's commit and the tree it actually held;
+- every command, the copy and step it ran in, its exit status, signal, timeout and duration;
+- the last 4,000 characters of its output, with control characters replaced and private paths shown as `<copy>`, `<workspace>`, `<checkout>`, `<factory>` or `~`;
+- the markers seen, the regression and check results, any rejected commands and the reasons.
+
+The agent's summary, expected failure, evidence, self-review and risks are kept in a separate `agent` section. `run.json` points to the latest attempt with `verification: { attempt, candidate, outcome, file }`. That pointer is valid only for the commit it names.
+
+## Revisions and invalidation
+
+`commitRevision` in `src/handoff.ts` commits follow-up edits on top of the candidate, on the same branch, with the same file checks and hooks as the first commit. Before staging, it clears the run's verification pointer. The new commit becomes the candidate. Verification must then run again, against the original base and the revised commit. Earlier attempts stay on disk as history but apply to no current commit.
+
+`verifiedCommit(run)` returns the candidate only if the current attempt verified that exact commit. Publication ([#9](https://github.com/DiogoVazTavares/one-piece-factory/issues/9)) will rely on it. `verificationFeedback` turns a rejection into text for the agent: the reasons and the sanitized output of each failing command. Returning it to the recorded session for one correction is [#8](https://github.com/DiogoVazTavares/one-piece-factory/issues/8). Until then, a rejected candidate marks the run failed and keeps the workspace.
+
+## Limits
+
+- Markers are matched as plain text in stdout and stderr. A command that hides its output, or a runner that prints neither the test's name nor its failure, cannot be verified. The agent must choose a command or reporter that prints both.
+- The test files are taken from the candidate as whole files. A file that mixes test and production changes cannot be isolated this way. The reproduction then fails or proves the wrong thing, and the candidate is rejected.
+- The static command check is a first line of defence. The sandbox enforces the policy regardless, including for scripts that commands call.
+- Every copy repeats the setup, so dependencies download once per copy within the run's 60-minute deadline. Each command is limited to 15 minutes.
+- Pre-existing failures are classified only for proposed checks that fail on the candidate. A failing setup is not rerun on the original code.
