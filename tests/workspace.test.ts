@@ -180,7 +180,7 @@ test("a repeat submission reports the existing work without a second workspace",
   const f = await fixture();
   await submit(f);
   const [first] = await runs(f);
-  const repeat = await submit(f, ["run", "42", "--restart"]);
+  const repeat = await submit(f);
   expect(repeat.status).toBe(1);
   expect(repeat.stderr).toContain(`Existing work for ${url}/issues/42: run ${first!.runId} (failed`);
   expect(repeat.stderr).toContain(`workspace ${first!.workspace.path}`);

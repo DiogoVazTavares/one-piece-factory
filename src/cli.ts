@@ -1,5 +1,5 @@
 import { checkEligibility, EligibilityError } from "./eligibility";
-import { ExistingWorkError, loadRun, prepareWorkspace, WorkspaceError } from "./workspace";
+import { ExistingWorkError, loadRun, prepareWorkspace, WorkspaceError, type RunRecord } from "./workspace";
 import { version } from "../package.json";
 import { existsSync } from "node:fs";
 import { parseArguments, UsageError, type Command } from "./arguments";
@@ -36,12 +36,15 @@ This release checks eligibility, prepares an isolated worktree with a run
 record under ~/.one-piece (or ONE_PIECE_HOME) and gives the issue to one
 restricted Codex session. Progress goes to stderr. The factory commits the
 agent's proposed change locally and verifies it independently in clean copies,
-or reports the agent's one question, and keeps the workspace. Correction,
-publication, restart and attribution will arrive later.
+or reports the agent's one question, and keeps the workspace. A repeat
+submission reports existing work; --restart begins a new run and workspace once
+the latest run has stopped, leaving it untouched. Correction, publication and
+attribution will arrive later.
 `;
 
 const indent = (text: string) => printable(text).trim().split("\n").map(line => `    ${line}`).join("\n");
 const diagnostic = (text: string) => console.error(line(text));
+const where = (run: RunRecord) => `workspace ${run.workspace.path}${run.workspace.branch ? `, branch ${run.workspace.branch}` : ""}`;
 
 const observed = (execution: Execution | null) => !execution ? "not run"
   : execution.timedOut ? "timed out" : execution.signal ? `stopped by signal ${execution.signal}` : `exit ${execution.status}`;
@@ -81,7 +84,7 @@ function report(result: ImplementationResult) {
     console.log(`Agent summary:\n${indent(result.summary)}`);
     diagnostic(`Run ${run.runId} stopped: the agent needs a product decision before implementing. Nothing was committed.`
       + ` Workspace preserved: ${run.workspace.path}. Record: ${result.record}.`
-      + " Answer on the issue; until restart is available, remove this run (see the README) to resubmit.");
+      + " Answer on the issue, then resubmit with --restart for a fresh attempt; this one is kept.");
     return 1;
   }
   const { handoff } = result;
@@ -172,14 +175,19 @@ async function submit(command: Extract<Command, { kind: "run" }>, options: MainO
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
   for (const signal of signals) process.on(signal, interrupt);
   let stage = "checking issue eligibility";
+  const submittedAt = new Date();
   try {
     const result: ImplementationResult = await supervise(supervisor, async () => {
       progress.step("Checking issue eligibility");
       const issue = await checkEligibility(command.issue);
       console.log(line(`Eligible: ${issue.url} — ${issue.title}`));
       stage = "preparing the workspace";
-      progress.step("Preparing an isolated workspace");
-      const run = await prepareWorkspace(issue);
+      progress.step(command.restart ? "Preparing a fresh attempt in a new isolated workspace" : "Preparing an isolated workspace");
+      const run = await prepareWorkspace(issue, { restart: command.restart, submittedAt });
+      if (run.restartOf) {
+        const previous = await loadRun(run.restartOf).catch(() => null);
+        console.log(line(`Restarting after run ${run.restartOf}${previous ? ` (${previous.state}): ${where(previous)}` : ""}. It is kept unchanged.`));
+      }
       console.log(line(`Run ${run.runId}: workspace ${run.workspace.path}`));
       console.log(line(`Base: ${run.base.remote}/${run.base.branch} at ${run.base.commit}`));
       stage = "implementing the issue";

@@ -11,7 +11,7 @@ import { dependencyRepository, EligibilityError, readIssueComments, type IssueCo
 import { IsolationError, preparePolicy, type PolicyOptions } from "./execution-policy";
 import { commitHandoff, HANDOFF_SCHEMA, HandoffError, parseHandoff, type ChangeHandoff } from "./handoff";
 import type { Progress } from "./progress";
-import { canonical, factoryHome, loadRun, runPaths, saveRun, WorkspaceError, type ClarificationRun, type FailedRun, type ReadyRun, type RunRecord } from "./run-store";
+import { canonical, earlierBranches, factoryHome, loadRun, runPaths, saveRun, WorkspaceError, type ClarificationRun, type FailedRun, type ReadyRun, type RunRecord } from "./run-store";
 import { checkpoint, currentSupervisor, RUN_DEADLINE_MS, RunStopped, stepFailure } from "./supervisor";
 import { VerificationError, verifyCandidate, type Verification } from "./verify";
 import { existingBranches } from "./workspace";
@@ -76,8 +76,9 @@ export async function implementIssue(prepared: ReadyRun, options: ImplementOptio
     }
     advance("listing existing branches");
     const occupied = await existingBranches(prepared);
+    const earlier = await earlierBranches(home, prepared);
     advance("building the brief");
-    const prompt = buildBrief({ repository: prepared.repository.nameWithOwner, issue, comments, dependencies, occupied, deadline, now: now() });
+    const prompt = buildBrief({ repository: prepared.repository.nameWithOwner, issue, comments, dependencies, occupied, earlier, deadline, now: now() });
     await writeFile(join(paths.directory, "brief.md"), prompt, { mode: 0o600 });
 
     advance("running Codex");
