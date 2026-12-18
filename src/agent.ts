@@ -226,6 +226,7 @@ async function readEvents(stream: ReadableStream<Uint8Array>, path: string, onEv
   let usage: AgentRecord["usage"] = null;
   let message: string | null = null;
   let failure: string | null = null;
+  let commands = 0;
   try {
     for await (const line of lines(stream)) {
       let event;
@@ -237,17 +238,18 @@ async function readEvents(stream: ReadableStream<Uint8Array>, path: string, onEv
       if (safe.type === "turn.completed") usage = safe.usage ?? null;
       if (safe.type === "turn.failed") failure = String(object(event.error)?.message ?? "turn failed").slice(0, 16_384);
       if (safe.type === "item.completed" && item?.type === "agent_message" && typeof item.text === "string") message = item.text;
+      if (safe.type === "item.completed" && item?.type === "command_execution") commands++;
       await file.writeFile(JSON.stringify(safe) + "\n");
       onEvent?.(safe);
       if (safe.error === QUOTA) onQuota();
     }
-    return { sessionId, usage, message, failure };
+    return { sessionId, usage, message, failure, commands };
   } finally {
     await file.close();
   }
 }
 
-export type AgentResult = { record: AgentRecord; result: unknown };
+export type AgentResult = { record: AgentRecord & { commands: number }; result: unknown };
 
 /**
  * Runs one Codex session and records its session ID, sanitized events, process outcome and
@@ -329,7 +331,7 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
   } finally {
     clearTimeout(timer);
   }
-  const { sessionId, usage, failure, message } = session;
+  const { sessionId, usage, failure, message, commands } = session;
   // A busy event loop can deliver a completed process before its timeout callback.
   if (options.deadline && now() >= options.deadline) timedOut = true;
 
@@ -347,12 +349,12 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
   }
   if (result !== null) await writeFile(join(directory, "result.json"), `${JSON.stringify(result, null, 2)}\n`, { mode: 0o600 });
 
-  const record: AgentRecord = {
+  const record: AgentResult["record"] = {
     sessionId, codexVersion: version, requested,
     effective: sessionId ? await effectiveSettings(policy.codexHome, sessionId) : null,
     startedAt, finishedAt: now().toISOString(),
     exit: { status: child.signalCode ? null : status, signal: child.signalCode ?? null, timedOut },
-    usage, failure: reason, eventsFile: eventsPath, resultFile: result !== null ? join(directory, "result.json") : null,
+    usage, commands, failure: reason, eventsFile: eventsPath, resultFile: result !== null ? join(directory, "result.json") : null,
   };
   const latest = await loadRun(runId, { home });
   if (resume !== undefined && latest.correction) {
