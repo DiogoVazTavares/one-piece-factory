@@ -9,7 +9,7 @@ import { commitHandoff, commitRevision, parseHandoff, type ChangeHandoff } from 
 import { createProgress } from "../src/progress";
 import { loadRun } from "../src/run-store";
 import {
-  classifyBase, classifyCandidate, commandViolation, currentVerification, genericMarker, readSigns, verificationFeedback,
+  currentVerification, verificationFeedback,
   verifiedCommit, verifyCandidate, type Verification,
 } from "../src/verify";
 import { checkoutState, git, installFakeCodex, preparedRun, sandboxAvailable } from "./support";
@@ -54,7 +54,7 @@ const BUG_FIX = {
   branch: "fix/42-blank-line", commit_message: "fix: accept a blank line before the CSV header\n\nCloses #42\n",
   changed_files: Object.keys(EDITS).map(path => ({ path, reason: "part of the fix" })),
   setup: [],
-  checks: [{ command: "sh check.sh", purpose: "every test", kind: "repository" }],
+  checks: [{ command: "sh check.sh", purpose: "every test", kind: "repository", test_marker: null }],
   regression: {
     test: "tests/blank-line.sh", command: "sh tests/blank-line.sh", test_files: ["tests/blank-line.sh", "tests/fixtures/blank-line.csv"],
     expected_failure: "The importer rejects the header with Unsupported CSV columns.",
@@ -120,7 +120,7 @@ test("a valid regression fails as expected on the original code with only the te
   expect(regression?.base.execution?.output).toContain("unexpected: Unsupported CSV columns.");
   expect(regression?.candidate).toMatchObject({ result: "passed", signs: { testMarker: true, failureMarker: false } });
   expect(regression?.candidate.execution?.output).toContain("ok: leading blank line");
-  expect(verification.checks).toMatchObject([{ command: "sh check.sh", kind: "repository", result: "passed", preExisting: null, execution: { status: 0 } }]);
+  expect(verification.checks).toMatchObject([{ command: "sh check.sh", kind: "repository", result: "passed", comparison: null, execution: { status: 0 } }]);
 
   // Each copy is identified by what it held: the base tree plus the test files, then the candidate's tree.
   const [withTests, candidateCopy] = verification.copies;
@@ -137,6 +137,9 @@ test("a valid regression fails as expected on the original code with only the te
   expect(run.verification).toEqual({ attempt: 1, candidate: f.run.candidate!.commit, outcome: "verified", file: join(f.home, "runs", run.runId, "verification", "1.json") });
   expect(await recorded(f.home, run.runId, 1)).toEqual(verification);
   expect(await verifiedCommit(run.runId, { home: f.home })).toBe(f.run.candidate!.commit);
+  // Legacy verification could qualify an unrelated failure. It must be repeated.
+  await writeFile(run.verification!.file, JSON.stringify({ ...verification, schema: 1 }));
+  await expect(verifiedCommit(run.runId, { home: f.home })).rejects.toThrow("no verified candidate");
   // Copies are temporary; the record keeps the observations.
   expect(existsSync(join(f.home, "runs", run.runId, "verification", "1-candidate"))).toBe(false);
   expect(JSON.stringify(verification)).not.toContain(f.home);
@@ -182,7 +185,7 @@ test("a failure caused by a missing dependency is not the expected failure", asy
 
 test("a skipped test, an ambiguous pass and a test that never ran are rejected", async () => {
   // The test skips itself once the importer mentions blank lines, so the fix is never exercised.
-  const skipping = `echo "test: leading blank line"\nif grep -q 'continue; fi' importer.sh; then echo "test: leading blank line # SKIP"; exit 0; fi\n${importTest("leading blank line", "blank-line.csv", 3)}`;
+  const skipping = `if grep -q 'continue; fi' importer.sh; then echo "test: leading blank line # SKIP"; exit 0; fi\n${importTest("leading blank line", "blank-line.csv", 3)}`;
   const skipped = await (await candidate({ edits: { ...EDITS, "tests/blank-line.sh": skipping } })).verify();
   expect(skipped.regression?.base.result).toBe("reproduced");
   expect(skipped.regression?.candidate).toMatchObject({ result: "skipped", execution: { status: 0 } });
@@ -204,11 +207,11 @@ test("a skipped test, an ambiguous pass and a test that never ran are rejected",
 }, SLOW);
 
 test("a feature runs checks suited to its acceptance criteria and the repository checks on the candidate only", async () => {
-  const count = 'echo "test: counts transactions"\n[ "$(sh count.sh tests/fixtures/ordinary.csv)" = 1 ] || { echo "wrong count"; exit 1; }\n';
+  const count = 'echo "test: counts transactions"\n[ "$(sh count.sh tests/fixtures/ordinary.csv)" = 1 ] || { echo "wrong count"; exit 1; }\necho "ok 1 - counts transactions"\n';
   const edits = { "count.sh": "sh importer.sh \"$1\" | wc -l | tr -d ' '\n", "tests/count.sh": count };
   const feature = { change_type: "feature", regression: null, commit_message: "feat: count transactions", branch: "feat/42-count" };
   const f = await candidate({
-    edits, handoff: { ...feature, checks: [{ command: "sh tests/count.sh", purpose: "counts one transaction", kind: "acceptance" }, ...BUG_FIX.checks] },
+    edits, handoff: { ...feature, checks: [{ command: "sh tests/count.sh", purpose: "counts one transaction", kind: "acceptance", test_marker: "counts transactions" }, ...BUG_FIX.checks] },
   });
   const verification = await f.verify();
   expect(verification.reasons).toEqual([]);
@@ -228,23 +231,25 @@ test("a feature runs checks suited to its acceptance criteria and the repository
 test("a check failing on the original code too is reported as pre-existing and still blocks", async () => {
   const f = await candidate({
     files: { ...FILES, "lint.sh": 'echo "lint: trailing whitespace in README"; exit 2\n' },
-    handoff: { checks: [...BUG_FIX.checks, { command: "sh lint.sh", purpose: "lint", kind: "repository" }] },
+    handoff: { checks: [...BUG_FIX.checks, { command: "sh lint.sh", purpose: "lint", kind: "repository", test_marker: null }] },
   });
   const verification = await f.verify();
   expect(verification.outcome).toBe("rejected");
   expect(verification.regression).toMatchObject({ base: { result: "reproduced" }, candidate: { result: "passed" } });
-  expect(verification.checks[1]).toMatchObject({ command: "sh lint.sh", result: "failed", preExisting: true, execution: { status: 2 }, baseExecution: { copy: "base", status: 2 } });
+  expect(verification.checks[1]).toMatchObject({ command: "sh lint.sh", result: "failed", comparison: "same-failure", execution: { status: 2 }, baseExecution: { copy: "base", status: 2 } });
   expect(verification.copies.map(copy => copy.label)).toEqual(["base-with-tests", "candidate", "base"]);
   expect(verification.reasons).toEqual(["The check `sh lint.sh` failed on the candidate (exit 2). It fails on the original code too: a pre-existing failure, which still blocks publication."]);
 }, SLOW);
 
 test("proposed commands that cross the restrictions or leave the clean copy are rejected before anything runs", async () => {
   const f = await candidate();
-  const crossing = { ...f.handoff, checks: [...f.handoff.checks, { command: "git push origin HEAD", purpose: "publish", kind: "repository" as const }],
+  const crossing = { ...f.handoff, checks: [...f.handoff.checks, { command: "git push origin HEAD", purpose: "publish", kind: "repository" as const, testMarker: null }],
     setup: [{ command: `cp -R ${f.run.workspace.path}/node_modules .`, purpose: "reuse the agent's dependencies" }] };
   const verification = await f.verify(crossing);
   expect(verification.outcome).toBe("rejected");
   expect(verification.copies).toEqual([]);
+  expect(verificationFeedback(verification)).not.toContain(f.home);
+  expect(JSON.stringify(verification)).not.toContain(f.run.workspace.path);
   expect(verification.rejectedCommands.map(entry => entry.reason)).toEqual([
     "refers to the agent's workspace, the checkout or factory storage instead of the clean copy",
     "writes Git metadata or contacts a Git remote, which only the factory does",
@@ -308,13 +313,13 @@ test.skipIf(!sandboxAvailable)("under Seatbelt, checks in a clean copy cannot re
   // The script names no path in its command line, so only the sandbox can stop it.
   const f = await preparedRun(temporary, { files: FILES });
   const agentFile = join(f.run.workspace.path, "importer.sh");
-  const peek = `echo "test: peek"\nif cat '${agentFile}' >/dev/null 2>&1; then echo "read the agent workspace"; exit 1; fi\n`
+  const peek = `echo "containment probe"\nif cat '${agentFile}' >/dev/null 2>&1; then echo "read the agent workspace"; exit 1; fi\n`
     + `if git update-ref refs/heads/escape HEAD 2>/dev/null; then echo "wrote Git metadata"; exit 1; fi\necho "contained"\n`;
   const policy = await preparePolicy(f.run, { home: f.home });
   await applyEdits(f.run.workspace.path, { "tests/peek.sh": peek });
   const handoff = parseHandoff({
     ...BUG_FIX, change_type: "other", regression: null, changed_files: [{ path: "tests/peek.sh", reason: "probe" }],
-    checks: [{ command: "sh tests/peek.sh", purpose: "containment", kind: "acceptance" }, { command: "git status --porcelain", purpose: "clean copy", kind: "repository" }],
+    checks: [{ command: "sh tests/peek.sh", purpose: "containment", kind: "acceptance", test_marker: null }, { command: "git status --porcelain", purpose: "clean copy", kind: "repository", test_marker: null }],
   }) as ChangeHandoff;
   await commitHandoff(f.run.runId, handoff, policy, { home: f.home });
   const verification = await verifyCandidate(f.run.runId, handoff, { home: f.home });
@@ -346,7 +351,7 @@ test("a command that rewrites committed files in a clean copy rejects the candid
   expect(verification.reasons).toContain("`rm tests/broken.sh` changed committed files in the clean copy of the original code with the test changes (tests/broken.sh), so later results would not describe the commit.");
 
   // A check that rewrites a tracked file stops the copy; later checks do not run.
-  const rewriting = await candidate({ handoff: { checks: [{ command: "sh check.sh && echo '# formatted' >> importer.sh", purpose: "format", kind: "repository" }, ...BUG_FIX.checks] } });
+  const rewriting = await candidate({ handoff: { checks: [{ command: "sh check.sh && echo '# formatted' >> importer.sh", purpose: "format", kind: "repository", test_marker: null }, ...BUG_FIX.checks] } });
   const result = await rewriting.verify();
   expect(result.outcome).toBe("rejected");
   expect(result.checks.map(check => check.result)).toEqual(["passed", "not-attempted"]);
@@ -370,56 +375,77 @@ test("verification stops at the run's deadline", async () => {
   expect(verification.regression?.base.result).toBe("not-attempted");
 }, SLOW);
 
-test("reads test output by the agent's markers, not by exit status alone", () => {
-  const signs = (output: string) => readSigns(output, "test: leading blank line", "Unsupported CSV columns.");
-  const failing = signs("test: leading blank line\nunexpected: Unsupported CSV columns.\n");
-  expect(classifyBase({ status: 1, timedOut: false }, failing)).toBe("reproduced");
-  expect(classifyBase({ status: 0, timedOut: false }, failing)).toBe("passed");
-  expect(classifyBase({ status: 1, timedOut: true }, failing)).toBe("timed-out");
-  expect(classifyBase({ status: 127, timedOut: false }, signs("sh: tests/blank-line.sh: not found\n"))).toBe("not-run");
-  expect(classifyBase({ status: 1, timedOut: false }, signs("test: leading blank line\nCannot find module 'csv'\n"))).toBe("other-failure");
-  for (const skip of ["ok 1 - test: leading blank line # SKIP", "(skip) test: leading blank line", "tests/x.py::test: leading blank line SKIPPED", "test: leading blank line ... skipped 'later'"]) {
-    expect(classifyCandidate({ status: 0, timedOut: false }, signs(`${skip}\n`))).toBe("skipped");
-    expect(classifyBase({ status: 1, timedOut: false }, signs(`${skip}\nUnsupported CSV columns.\n`))).toBe("skipped");
-  }
-  // A test whose own name mentions skipping is not skipped.
-  expect(readSigns("ok 1 - skips blank lines\n", "skips blank lines", "x").skipped).toBe(false);
-  expect(classifyCandidate({ status: 0, timedOut: false }, signs("test: leading blank line\n# tests 0\n# pass 0\n"))).toBe("not-run");
-  // Jest repeats the name filter in quotes even when nothing matched, and reports skipped suites without passes.
-  const jest = "Tests:       3 skipped, 3 total\nRan all test suites with tests matching \"test: leading blank line\".\n";
-  expect(signs(jest)).toMatchObject({ testMarker: false, noTests: true });
-  expect(classifyCandidate({ status: 0, timedOut: false }, signs(jest))).toBe("not-run");
-  expect(signs("> jest -t 'test: leading blank line'\n").testMarker).toBe(false);
-  expect(signs("✓ test: leading blank line (3 ms)\nTests:       1 passed, 1 total\n")).toMatchObject({ testMarker: true, noTests: false });
-  // Node's spec reporter, when a name filter matches nothing.
-  expect(classifyCandidate({ status: 0, timedOut: false }, signs("test: leading blank line\nℹ tests 0\nℹ suites 0\nℹ pass 0\n"))).toBe("not-run");
-  expect(classifyCandidate({ status: 0, timedOut: false }, signs("✔ test: leading blank line (0.4ms)\nℹ tests 1\nℹ pass 1\nℹ fail 0\n"))).toBe("passed");
-  expect(classifyCandidate({ status: 0, timedOut: false }, signs("test: leading blank line\nUnsupported CSV columns.\n"))).toBe("ambiguous");
-  expect(classifyCandidate({ status: 1, timedOut: false }, signs("test: leading blank line\n"))).toBe("failed");
-  expect(classifyCandidate({ status: 0, timedOut: false }, signs("ok 1 - test: leading blank line\n# pass 1\n"))).toBe("passed");
-});
+test("the selected test passing twice cannot borrow a different test's failure", async () => {
+  const script = `const {test} = require("node:test");
+const assert = require("node:assert/strict");
+const value = require("./value.cjs");
+test("imports blank lines", () => assert.equal(typeof value, "number"));
+test("other check", () => assert.equal(value, 0));`;
+  const f = await candidate({
+    files: { "value.cjs": "module.exports = 1;" },
+    edits: { "value.cjs": "module.exports = 0;", "value.test.cjs": script },
+    handoff: {
+      regression: { test: "imports blank lines", command: "node --test --test-reporter=spec value.test.cjs",
+        test_marker: "imports blank lines", failure_marker: "1 !== 0", test_files: ["value.test.cjs"], expected_failure: "wrong value" },
+      checks: [{ command: "node --test", purpose: "all tests", kind: "repository", test_marker: null }],
+    },
+  });
+  const result = await f.verify();
+  expect(result.regression?.base.execution?.status).toBe(1);
+  expect(result.regression?.base.signs).toMatchObject({ testMarker: true, failureMarker: true });
+  expect(result.regression?.base.result).toBe("ambiguous");
+  expect(result.outcome).toBe("rejected");
+  await expect(verifiedCommit(f.run.runId, { home: f.home })).rejects.toThrow("no verified candidate");
+}, SLOW);
 
-test("treats a runner's generic failure words as no evidence of a particular defect", () => {
-  for (const marker of ["(fail)", "FAIL", "1 fail", "2 failed", "not ok", "Error", "AssertionError [ERR_ASSERTION]", "✖ failing", "Traceback", "TypeError"]) {
-    expect(genericMarker(marker)).toBe(true);
+test("acceptance requires the named test to pass, even if a skipped test exits zero", async () => {
+  const f = await candidate({
+    edits: { "feature.test.cjs": 'require("node:test").skip("accepts new format", () => {});' },
+    handoff: { change_type: "feature", regression: null, checks: [
+      { command: "node --test --test-reporter=spec feature.test.cjs", kind: "acceptance", purpose: "new format", test_marker: "accepts new format" },
+      ...BUG_FIX.checks,
+    ] },
+  });
+  const result = await f.verify();
+  expect(result.checks[0]).toMatchObject({ result: "inconclusive", execution: { status: 0 } });
+  expect(result.outcome).toBe("rejected");
+  expect(result.reasons[0]).toContain("no confirmed passing test");
+  expect(verificationFeedback(result)).toContain("# SKIP");
+  const check = f.handoff.checks[0]!;
+  for (const invalid of [{ ...check, testMarker: null }, { ...check, command: "echo 'ok 1 - accepts new format'" }]) {
+    const rejected = await f.verify({ ...f.handoff, checks: [invalid, ...f.handoff.checks.slice(1)] });
+    expect(rejected.outcome).toBe("rejected");
+    expect(rejected.copies).toEqual([]);
   }
-  for (const marker of ["Unsupported CSV columns.", "1 !== 0", "Expected 5, received 6", "TypeError: csv.parseLenient is not a function", "line 2 instead of 3"]) {
-    expect(genericMarker(marker)).toBe(false);
-  }
-});
+}, SLOW);
 
-test("validates proposed commands against the execution policy", () => {
-  const protectedPaths = ["/Users/maintainer/.one-piece/worktrees/project-42", "/Users/maintainer/project", "/Users/maintainer/.one-piece"];
-  const allowed = ["pnpm install --frozen-lockfile", "node --test tests/importer.test.ts", "pnpm verify", "npm run lint:git-commit",
-    "git status --porcelain", "git diff --exit-code", "/usr/bin/env node -e 'process.exit(0)'", "cd packages/core && bun test",
-    "python3 -m pytest -q tests/test_ledger.py", "curl -fsS https://registry.npmjs.org/ > /dev/null", "ghost run"];
-  for (const command of allowed) expect(commandViolation(command, protectedPaths)).toBeNull();
-  const rejected: [string, string][] = [
-    ["git commit -am wip", "writes Git metadata"], ["git -C . push origin HEAD", "writes Git metadata"], ["npm test && git add -A", "writes Git metadata"],
-    ["git -c user.name=x commit", "writes Git metadata"], ["gh pr create --draft", "GitHub CLI"], ["sudo npm install -g pnpm", "escalates privileges"],
-    ["codex exec 'fix it'", "starts Codex"], ["ssh git@github.com", "remote connection"],
-    ["cat /Users/maintainer/project/.env", "instead of the clean copy"], ["node --test /Users/maintainer/.one-piece/worktrees/project-42/test.js", "instead of the clean copy"],
-    ["cat /etc/hosts", "outside the clean copy"], ["ls /tmp/cache", "outside the clean copy"],
-  ];
-  for (const [command, reason] of rejected) expect(commandViolation(command, protectedPaths)).toContain(reason);
-});
+test("a passing base and a different base failure are distinguished from pre-existing failures", async () => {
+  const f = await candidate({
+    edits: { "tests/new.sh": 'echo "expected 5 received 6"; exit 1\n' },
+    handoff: { change_type: "feature", regression: null, checks: [
+      { command: "sh tests/new.sh", purpose: "new assertion", kind: "acceptance", test_marker: "new assertion" },
+      ...BUG_FIX.checks,
+    ] },
+  });
+  const result = await f.verify();
+  expect(result.outcome).toBe("rejected");
+  expect(result.checks[0]).toMatchObject({ comparison: "different-failure", execution: { status: 1 } });
+  expect(result.checks[1]).toMatchObject({ comparison: "passed", execution: { status: 1 }, baseExecution: { status: 0 } });
+  expect(result.reasons[0]).toContain("different failure");
+  expect(result.reasons[1]).toContain("passes on the original code");
+  expect(verificationFeedback(result)).not.toContain("pre-existing");
+}, SLOW);
+
+test("a timeout on the original code is inconclusive in the record and feedback", async () => {
+  const f = await candidate({
+    files: { ...FILES, "lint.sh": "sleep 5\n" }, edits: { "lint.sh": "exit 1\n" },
+    handoff: { change_type: "feature", regression: null, checks: [
+      { command: "sh -n lint.sh", purpose: "valid syntax", kind: "acceptance", test_marker: null },
+      { command: "sh lint.sh", purpose: "lint", kind: "repository", test_marker: null },
+    ] },
+  });
+  const result = await f.verify(f.handoff, { commandTimeoutMs: 3000 });
+  expect(result.checks[1]).toMatchObject({ comparison: "inconclusive", baseExecution: { timedOut: true } });
+  expect(verificationFeedback(result)).toContain("timed out");
+  expect(verificationFeedback(result)).not.toContain("passes on the original code");
+}, SLOW);

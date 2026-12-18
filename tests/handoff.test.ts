@@ -36,7 +36,7 @@ const valid = {
   outcome: "change", summary: "Done.", question: null, change_type: "bug_fix", branch: "fix/42-x", commit_message: "fix: x",
   changed_files: [{ path: "src/a.ts", reason: "fix" }, { path: "tests/a.test.ts", reason: "regression test" }],
   setup: [{ command: "bun install --frozen-lockfile", purpose: "dependencies" }],
-  checks: [{ command: "bun test tests/a.test.ts", purpose: "regression", kind: "acceptance" as const }, { command: "bun run check", purpose: "repository checks", kind: "repository" as const }],
+  checks: [{ command: "bun test tests/a.test.ts", purpose: "regression", kind: "acceptance" as const, test_marker: "totals start at zero" }, { command: "bun run check", purpose: "repository checks", kind: "repository" as const, test_marker: null }],
   regression: {
     test: "tests/a.test.ts > totals start at zero", command: "bun test tests/a.test.ts", test_files: ["tests/a.test.ts"], expected_failure: "Expected 5, received 6",
     test_marker: "totals start at zero", failure_marker: "Received: 6",
@@ -48,7 +48,7 @@ const valid = {
 test("parses the agent's handoff and rejects malformed proposals", () => {
   expect(parseHandoff(valid)).toEqual({
     outcome: "change", summary: "Done.", changeType: "bug_fix", branch: "fix/42-x", commitMessage: "fix: x",
-    files: valid.changed_files, setup: valid.setup, checks: valid.checks,
+    files: valid.changed_files, setup: valid.setup, checks: valid.checks.map(({ test_marker, ...check }) => ({ ...check, testMarker: test_marker })),
     regression: {
       test: "tests/a.test.ts > totals start at zero", command: "bun test tests/a.test.ts", testFiles: ["tests/a.test.ts"], expectedFailure: "Expected 5, received 6",
       testMarker: "totals start at zero", failureMarker: "Received: 6",
@@ -84,6 +84,8 @@ test("requires checks, evidence, a self-review, pull request content and, for a 
     [{ checks: [{ command: "bun test" }] }, "invalid proposed check"],
     [{ checks: [{ command: "bun test", purpose: "x" }] }, "invalid proposed check"],
     [{ checks: [{ command: "bun test", purpose: "x", kind: "lint" }] }, "invalid proposed check"],
+    [{ checks: [{ ...valid.checks[0], test_marker: "" }] }, "invalid check test marker"],
+    [{ checks: [{ ...valid.checks[1], test_marker: "unexpected" }] }, "invalid repository check test marker"],
     [{ setup: null }, "invalid setup command"],
     [{ setup: [{ command: "bun install\nrm -rf /", purpose: "x" }] }, "invalid setup command"],
     [{ regression: { ...valid.regression, test_marker: "" } }, "invalid test marker"],

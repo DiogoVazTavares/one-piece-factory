@@ -5,6 +5,7 @@ import { parseArguments, UsageError } from "./arguments";
 import { printable, printableLine as line } from "./printable";
 import { ImplementationError, implementIssue, type ImplementationResult } from "./implement";
 import { createProgress, progressMode } from "./progress";
+import { comparisonText } from "./verification-evidence";
 import type { Execution, TestRun, Verification } from "./verify";
 
 export const HELP = `One Piece Factory — turn one GitHub issue into a draft pull request.
@@ -56,7 +57,7 @@ function verificationReport(verification: Verification) {
     console.log(`    Candidate: ${testRun(regression.candidate)}`);
   }
   for (const check of verification.checks) {
-    const base = check.preExisting === null ? "" : check.preExisting ? " · also fails on the original code (pre-existing)" : " · passes on the original code";
+    const base = check.comparison ? ` · original code: ${observed(check.baseExecution)} · ${comparisonText[check.comparison]}` : "";
     console.log(`  ${check.result === "passed" ? "Passed" : "Not passed"} [${check.kind}] ${line(check.command)}: ${observed(check.execution)}${base}`);
   }
   for (const rejected of verification.rejectedCommands) console.log(`  Rejected before running: ${line(rejected.command)} (${rejected.reason})`);
@@ -65,7 +66,7 @@ function verificationReport(verification: Verification) {
   } else {
     console.log(`  Result: rejected.\n${verification.reasons.map(reason => `  - ${line(reason)}`).join("\n")}`);
   }
-  console.log(`  Not independently verified: the agent's evidence, self-review and risks below, and any behavior the checks above do not exercise.`);
+  console.log(`  Not independently verified: the agent's evidence, self-review and risks above, and any behavior the checks above do not exercise.`);
 }
 
 /** The agent's account stays separate from anything the factory established itself. */
@@ -84,10 +85,11 @@ function report(result: ImplementationResult) {
   console.log(`Candidate: ${candidate.commit} on branch ${line(candidate.branch)} (committed locally by the factory)`);
   console.log(`Files (${candidate.files.length}): ${line(candidate.files.join(", "))}`);
   console.log(`Change type: ${handoff.changeType.replace("_", " ")}`);
-  if (handoff.setup.length) console.log(`Proposed setup for each clean copy:\n${handoff.setup.map(entry => `  - ${line(entry.command)}\n${indent(entry.purpose)}`).join("\n")}`);
-  console.log(`Proposed checks for independent verification:\n${handoff.checks.map(check => `  - [${check.kind}] ${line(check.command)}\n${indent(check.purpose)}`).join("\n")}`);
-  if (handoff.regression) {
-    const { test, command, testFiles, expectedFailure, testMarker, failureMarker } = handoff.regression;
+  if (handoff.setup.length) console.log(`Proposed setup for each clean copy:\n${result.verification.setup.map(entry => `  - ${line(entry.command)}\n${indent(entry.purpose)}`).join("\n")}`);
+  console.log(`Proposed checks for independent verification:\n${result.verification.checks.map(check => `  - [${check.kind}] ${line(check.command)}\n${indent(check.purpose)}`).join("\n")}`);
+  if (result.verification.regression) {
+    const { test, command, testFiles, testMarker, failureMarker } = result.verification.regression;
+    const expectedFailure = result.verification.agent.expectedFailure ?? "";
     console.log(`Regression test: ${line(test)}\n  Command: ${line(command)}\n  Test-only files: ${line(testFiles.join(", "))}`
       + `\n  Shows it ran: ${line(testMarker)}\n  Shows the defect: ${line(failureMarker)}\n  Expected failure on the base:\n${indent(expectedFailure)}`);
   }

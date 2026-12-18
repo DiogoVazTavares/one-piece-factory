@@ -49,6 +49,7 @@ export const HANDOFF_SCHEMA = strict({
     items: strict({
       command: string("One shell command line."),
       purpose: string("What a pass demonstrates."),
+      test_marker: { type: ["string", "null"], description: "For a test-based acceptance check, the unique test name on its passing result line. Null for non-test checks and repository commands." },
       kind: { type: "string", enum: ["acceptance", "repository"], description: "acceptance: demonstrates the issue's acceptance criteria. repository: one of the repository's own checks, such as its test suite, linter or type checker." },
     }),
   },
@@ -78,7 +79,7 @@ export type CheckKind = typeof CHECK_KINDS[number];
 
 export type ChangedFile = { path: string; reason: string };
 export type SetupCommand = { command: string; purpose: string };
-export type Check = SetupCommand & { kind: CheckKind };
+export type Check = SetupCommand & { kind: CheckKind; testMarker: string | null };
 export type Regression = {
   test: string; command: string; testFiles: string[]; expectedFailure: string;
   /** Printed whenever the test runs, and printed with the defect on the original code. */
@@ -133,9 +134,14 @@ function parseCommand(value: unknown, field: string): SetupCommand {
 }
 
 function parseCheck(value: unknown): Check {
-  const kind = object(value)?.kind;
+  const entry = object(value);
+  if (!entry) invalid("proposed check");
+  const kind = entry.kind;
   if (typeof kind !== "string" || !(CHECK_KINDS as readonly string[]).includes(kind)) invalid("proposed check");
-  return { ...parseCommand(value, "proposed check"), kind: kind as CheckKind };
+  const command = parseCommand(entry, "proposed check");
+  const testMarker = entry.test_marker === null ? null : text(entry.test_marker, "check test marker", LIMITS.line, true);
+  if (kind === "repository" && testMarker) invalid("repository check test marker");
+  return { ...command, kind: kind as CheckKind, testMarker };
 }
 
 function parseEvidence(value: unknown) {

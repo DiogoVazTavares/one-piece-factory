@@ -6,6 +6,11 @@
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { commandViolation, printsMarker, runsTests } from "./verification-commands";
+import {
+  BASE_REASONS, CANDIDATE_REASONS, captureOutput, classifyBase, classifyCandidate, classifyCheck,
+  compareFailure, comparisonText, genericMarker, observeTests, type CheckResult, type Comparison, type Signs, type TestResult,
+} from "./verification-evidence";
 import { factoryGit } from "./factory-git";
 import { preparePolicy, runRestricted, type ExecutionPolicy, type PolicyOptions } from "./execution-policy";
 import { candidateFiles, type ChangeHandoff, type Check, type SetupCommand } from "./handoff";
@@ -52,24 +57,6 @@ export type CopyRecord = {
   modified: { command: string; files: string[] } | null;
 };
 
-export type TestResult =
-  /** On the original code: the test ran and failed showing the defect. */
-  | "reproduced"
-  | "passed"
-  | "failed"
-  /** Failed without the expected failure, for example a missing dependency or setup error. */
-  | "other-failure"
-  | "skipped"
-  /** The test marker never appeared: the test did not run. */
-  | "not-run"
-  /** Passed while still printing the failure marker. */
-  | "ambiguous"
-  | "timed-out"
-  | "not-attempted";
-
-/** What the output showed, matched against the agent's markers. */
-export type Signs = { testMarker: boolean; failureMarker: boolean; skipped: boolean; noTests: boolean };
-
 export type TestRun = { result: TestResult; signs: Signs | null; execution: Execution | null };
 
 export type RegressionRecord = {
@@ -83,15 +70,17 @@ export type RegressionRecord = {
 };
 
 export type CheckRecord = Check & {
-  result: "passed" | "failed" | "timed-out" | "not-attempted";
+  result: CheckResult;
   execution: Execution | null;
-  /** For a check that failed on the candidate: whether it also fails on the original code. */
-  preExisting: boolean | null;
+  comparison: Comparison | null;
   baseExecution: Execution | null;
 };
 
+// Earlier records allowed unrelated failures and skipped acceptance tests to qualify.
+const VERIFICATION_SCHEMA = 2;
+
 export type Verification = {
-  schema: 1;
+  schema: typeof VERIFICATION_SCHEMA;
   runId: string;
   attempt: number;
   startedAt: string;
@@ -133,111 +122,6 @@ export type VerifyOptions = {
 const COMMAND_TIMEOUT_MS = 15 * 60_000;
 const OUTPUT_TAIL = 4_000;
 
-// ---------------------------------------------------------------------------------------------
-// Command restrictions
-
-/** System locations a command may name. Anything else absolute lies outside the clean copy. */
-const SYSTEM_PATH = /^\/(?:bin|sbin|usr|dev|opt\/homebrew|System|Library\/Developer)(?:\/|$)/;
-const WORD_END = "(?=$|[\\s;&|()`'\"])";
-const WORD_START = "(?:^|[\\s;&|()`'\"=])";
-const GIT_WRITES = ["add", "am", "apply", "branch", "checkout", "cherry-pick", "clean", "clone", "commit", "config", "fetch", "gc",
-  "init", "merge", "mv", "notes", "pull", "push", "rebase", "remote", "replace", "reset", "restore", "revert", "rm", "stash",
-  "submodule", "switch", "tag", "update-index", "update-ref", "worktree"];
-const RESTRICTED: [RegExp, string][] = [
-  [new RegExp(`${WORD_START}(?:sudo|doas|su)${WORD_END}`), "escalates privileges"],
-  [new RegExp(`${WORD_START}gh${WORD_END}`), "uses the GitHub CLI, which holds the maintainer's publishing credentials"],
-  [new RegExp(`${WORD_START}codex${WORD_END}`), "starts Codex"],
-  [new RegExp(`${WORD_START}(?:ssh|scp|sftp)${WORD_END}`), "opens a remote connection with the maintainer's keys"],
-  [new RegExp(`${WORD_START}git(?:\\s+(?:-[Cc]\\s+\\S+|--?[\\w-]+(?:=\\S*)?))*\\s+(?:${GIT_WRITES.join("|")})${WORD_END}`), "writes Git metadata or contacts a Git remote, which only the factory does"],
-];
-
-/**
- * Checks a proposed command against the execution policy before anything runs. The sandbox
- * enforces the policy regardless; this rejects commands that could only work by crossing it, or
- * that would depend on files outside the clean copy, such as the agent's uncommitted edits.
- */
-export function commandViolation(command: string, protectedPaths: string[]): string | null {
-  if (protectedPaths.some(path => command.includes(path))) return "refers to the agent's workspace, the checkout or factory storage instead of the clean copy";
-  for (const [pattern, reason] of RESTRICTED) if (pattern.test(command)) return reason;
-  for (const match of command.matchAll(/(?:^|[\s=('"`<>])(\/[^\s'"`;|&()<>]*)/g)) {
-    if (match[1] !== "/" && !SYSTEM_PATH.test(match[1]!)) return "refers to files outside the clean copy";
-  }
-  return null;
-}
-
-// ---------------------------------------------------------------------------------------------
-// Reading test output
-
-const SKIP = /(?:^|[^a-z])(?:skip|skipped|todo|pending|xfail|xfailed|ignored)(?:[^a-z]|$)|#\s*(?:SKIP|TODO)\b/i;
-const NO_TESTS = /\bno tests? (?:were )?(?:ran|run|found|collected|executed|matched)\b|\bcollected 0 items\b|^[^\w\n]*(?:tests|pass)\s+0\s*$|\bRan 0 tests\b|^\s*0 pass(?:ed|ing)?\s*$|\bTests:\s+0 passed\b|^\s*Tests:(?![^\n]*\bpassed\b)[^\n]*\btotal\b/im;
-const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/**
- * Matches the agent's markers in a test's output. A skip shows on a line naming the test. A
- * quoted marker is a runner or package manager repeating the command's filter, such as Jest's
- * `Ran all test suites with tests matching "name"`, not a sign that the test ran.
- */
-export function readSigns(output: string, testMarker: string, failureMarker: string): Signs {
-  const quoted = new RegExp(`(["'\`/])${escape(testMarker)}\\1`, "g");
-  const lines = output.split("\n").filter(line => line.replace(quoted, "").includes(testMarker));
-  return {
-    testMarker: lines.length > 0,
-    failureMarker: output.includes(failureMarker),
-    skipped: lines.some(line => SKIP.test(line.split(testMarker).join(" "))),
-    noTests: NO_TESTS.test(output),
-  };
-}
-
-type Outcome = { status: number | null; timedOut: boolean };
-
-/** On the original code the test must run and fail, showing the defect. */
-export function classifyBase(outcome: Outcome, signs: Signs): TestResult {
-  if (outcome.timedOut) return "timed-out";
-  if (outcome.status === 0) return "passed";
-  if (signs.skipped) return "skipped";
-  if (!signs.testMarker) return "not-run";
-  return signs.failureMarker ? "reproduced" : "other-failure";
-}
-
-/** On the candidate the same test must run and pass, without the defect's failure. */
-export function classifyCandidate(outcome: Outcome, signs: Signs): TestResult {
-  if (outcome.timedOut) return "timed-out";
-  if (outcome.status !== 0) return "failed";
-  if (signs.skipped) return "skipped";
-  if (!signs.testMarker || signs.noTests) return "not-run";
-  return signs.failureMarker ? "ambiguous" : "passed";
-}
-
-const BASE_REASONS: Partial<Record<TestResult, string>> = {
-  passed: "passed on the original code, so it does not demonstrate the defect",
-  skipped: "was skipped on the original code",
-  "not-run": "did not run on the original code: its marker never appeared, which suggests a setup or collection error",
-  "other-failure": "failed on the original code without the expected failure text, for example because of a missing dependency or setup error",
-  "timed-out": "timed out on the original code",
-  "not-attempted": "could not run on the original code",
-};
-const CANDIDATE_REASONS: Partial<Record<TestResult, string>> = {
-  failed: "failed on the candidate",
-  skipped: "was skipped on the candidate",
-  "not-run": "did not run on the candidate: its marker never appeared or no tests ran",
-  ambiguous: "passed on the candidate while still printing the expected failure text, so the result is ambiguous",
-  "timed-out": "timed out on the candidate",
-  "not-attempted": "could not run on the candidate",
-};
-
-/** Words every runner prints for any failure. A marker made only of these shows no particular defect. */
-const GENERIC = new Set(["fail", "failed", "failing", "failure", "failures", "error", "errors", "err", "err_assertion", "assert", "assertion",
-  "assertionerror", "exception", "traceback", "panic", "fatal", "not", "ok", "expected", "received", "actual", "test", "tests",
-  "typeerror", "referenceerror"]);
-
-/** True for failure text a test runner prints whatever went wrong, such as `(fail)`, `FAIL` or `1 failed`. */
-export function genericMarker(marker: string) {
-  if (/^\d+\s+(?:fail|failed|failing|failures?|errors?|tests? failed)$/i.test(marker.trim())) return true;
-  const words = marker.toLowerCase().split(/\s+/).map(word => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}_]+$/gu, "")).filter(Boolean);
-  return words.length === 0 || words.every(word => GENERIC.has(word));
-}
-
-// ---------------------------------------------------------------------------------------------
 // Clean copies
 
 function git(cwd: string, args: string[], obstacle: string, env: Record<string, string> = {}) {
@@ -299,7 +183,7 @@ async function buildCopy(label: CopyLabel, path: string, env: Record<string, str
   return (await git(path, ["write-tree"], obstacle, env)).trim();
 }
 
-/** Seconds left before the deadline, capped per command; null once it has passed. */
+/** Milliseconds left before the deadline, capped per command; null once it has passed. */
 function commandTimeout(ctx: Context) {
   const remaining = ctx.deadline ? ctx.deadline.getTime() - ctx.now().getTime() : Infinity;
   if (!(remaining > 0)) {
@@ -309,29 +193,29 @@ function commandTimeout(ctx: Context) {
   return Math.min(remaining, ctx.commandTimeoutMs);
 }
 
-function sanitize(ctx: Context, policy: ExecutionPolicy, stdout: string, stderr: string) {
-  let text = stderr.trim() ? `${stdout}${stdout.endsWith("\n") || !stdout ? "" : "\n"}[stderr]\n${stderr}` : stdout;
-  const replacements: [string, string][] = [[policy.workspace, "<copy>"], [policy.home, "<private-home>"], [policy.tmp, "<private-tmp>"], ...ctx.replacements];
+function redact(text: string, replacements: [string, string][]) {
   for (const [from, to] of replacements) text = text.split(from).join(to);
-  text = printable(text);
+  return printable(text);
+}
+
+function sanitize(ctx: Context, policy: ExecutionPolicy, stdout: string, stderr: string) {
+  const combined = stderr.trim() ? `${stdout}${stdout.endsWith("\n") || !stdout ? "" : "\n"}[stderr]\n${stderr}` : stdout;
+  const replacements: [string, string][] = [[policy.workspace, "<copy>"], [policy.home, "<private-home>"], [policy.tmp, "<private-tmp>"], ...ctx.replacements];
+  const text = redact(combined, replacements);
   return text.length > OUTPUT_TAIL ? `…${text.slice(-OUTPUT_TAIL)}` : text;
 }
 
-type Raw = { execution: Execution; stdout: string; stderr: string };
-
-async function execute(ctx: Context, policy: ExecutionPolicy, copy: CopyLabel, step: Execution["step"], command: string): Promise<Raw | null> {
+async function execute(ctx: Context, policy: ExecutionPolicy, copy: CopyLabel, step: Execution["step"], command: string,
+  observer?: ReturnType<typeof observeTests>): Promise<Execution | null> {
   const timeoutMs = commandTimeout(ctx);
   if (timeoutMs === null) return null;
   const started = ctx.now();
-  const outcome = await runRestricted(policy, ["/bin/sh", "-c", command], { timeoutMs });
+  const outcome = await runRestricted(policy, ["/bin/sh", "-c", command], { timeoutMs, readOutput: captureOutput(observer) });
   // The deadline may pass during a command that was cut short by it.
   if (outcome.timedOut && ctx.deadline && ctx.now() >= ctx.deadline) ctx.deadlinePassed = true;
   return {
-    execution: {
-      copy, step, command, status: outcome.status, signal: outcome.signal, timedOut: outcome.timedOut,
-      durationMs: Math.max(0, ctx.now().getTime() - started.getTime()), output: sanitize(ctx, policy, outcome.stdout, outcome.stderr),
-    },
-    stdout: outcome.stdout, stderr: outcome.stderr,
+    copy, step, command: redact(command, ctx.replacements), status: outcome.status, signal: outcome.signal, timedOut: outcome.timedOut,
+    durationMs: Math.max(0, ctx.now().getTime() - started.getTime()), output: sanitize(ctx, policy, outcome.stdout, outcome.stderr),
   };
 }
 
@@ -378,14 +262,14 @@ async function withCopy(ctx: Context, label: CopyLabel, commit: string, testFile
     };
     for (const [index, command] of setup.entries()) {
       ctx.progress?.step(`${name}: setup ${index + 1} of ${setup.length}`);
-      const raw = await execute(ctx, policy, label, "setup", command.command);
-      if (!raw) return record;
-      record.setup.push(raw.execution);
-      if (!passed(raw.execution)) {
-        ctx.progress?.step(`${name}: setup ${index + 1} of ${setup.length} ${raw.execution.timedOut ? "timed out" : `exited with status ${raw.execution.status ?? raw.execution.signal}`}`);
+      const execution = await execute(ctx, policy, label, "setup", command.command);
+      if (!execution) return record;
+      record.setup.push(execution);
+      if (!passed(execution)) {
+        ctx.progress?.step(`${name}: setup ${index + 1} of ${setup.length} ${execution.timedOut ? "timed out" : `exited with status ${execution.status ?? execution.signal}`}`);
         return record;
       }
-      if (!await unchanged(raw.execution)) return record;
+      if (!await unchanged(execution)) return record;
     }
     record.setupPassed = true;
     await work(policy, unchanged);
@@ -452,7 +336,7 @@ async function plan(run: ReadyRun, handoff: ChangeHandoff, files: string[], home
     if (regression.testMarker === regression.failureMarker) reasons.push("The regression test's marker and failure text are identical, so a pass and a failure cannot be told apart.");
     // Markers must come from the test runner. A command that prints them itself proves nothing.
     if (regression.command.includes(regression.failureMarker)) reasons.push("The regression command contains the expected failure text, so it could print it without the defect.");
-    if (regression.command.includes(regression.testMarker) && /(?:^|[\s;&|(`])(?:echo|printf)(?=\s)/.test(regression.command)) {
+    if (printsMarker(regression.command, regression.testMarker)) {
       reasons.push("The regression command prints its own test marker, so the marker cannot show that the test ran.");
     }
   } else if (handoff.changeType === "bug_fix") {
@@ -463,6 +347,11 @@ async function plan(run: ReadyRun, handoff: ChangeHandoff, files: string[], home
     reasons.push("The agent proposed no check of the acceptance criteria, so required evidence is missing.");
   }
 
+  for (const check of handoff.checks) {
+    if (check.kind !== "acceptance") continue;
+    if (!check.testMarker && runsTests(check.command)) reasons.push("A test-based acceptance check needs a test marker.");
+    if (check.testMarker && printsMarker(check.command, check.testMarker)) reasons.push("An acceptance command prints its own test marker.");
+  }
   const protectedPaths = [run.workspace.path, run.checkout, home];
   const rejectedCommands: { command: string; reason: string }[] = [];
   const commands = [...handoff.setup.map(entry => entry.command), ...handoff.checks.map(check => check.command), ...(regression ? [regression.command] : [])];
@@ -498,9 +387,12 @@ function judge(ctx: Context, regression: RegressionRecord | null, checks: CheckR
       reasons.push(`The check ${quote(check.command)} could not run.`);
       continue;
     }
-    const preExisting = check.preExisting === true ? " It fails on the original code too: a pre-existing failure, which still blocks publication."
-      : check.preExisting === false ? " It passes on the original code." : "";
-    reasons.push(`The check ${quote(check.command)} failed on the candidate (${status(check.execution!)}).${preExisting}`);
+    if (check.result === "inconclusive") {
+      reasons.push(`The acceptance check ${quote(check.command)} gave no confirmed passing test on the candidate.`);
+      continue;
+    }
+    const comparison = check.comparison ? " " + comparisonText[check.comparison] : "";
+    reasons.push(`The check ${quote(check.command)} failed on the candidate (${status(check.execution!)}).${comparison}`);
   }
   if (ctx.deadlinePassed) reasons.unshift("The run's deadline passed during verification.");
   return reasons;
@@ -544,42 +436,44 @@ export async function verifyCandidate(runId: string, handoff: ChangeHandoff, opt
     test: spec.test, command: spec.command, testFiles: spec.testFiles, testMarker: spec.testMarker, failureMarker: spec.failureMarker,
     base: notAttempted, candidate: notAttempted,
   } : null;
-  const checks: CheckRecord[] = handoff.checks.map(check => ({ ...check, result: "not-attempted", execution: null, preExisting: null, baseExecution: null }));
+  const checks: CheckRecord[] = handoff.checks.map(check => ({ ...check, result: "not-attempted", execution: null, comparison: null, baseExecution: null }));
 
   // Anything wrong with the plan blocks every run: a rejected command must never execute.
   if (blocking.length === 0) {
-    const test = async (policy: ExecutionPolicy, label: CopyLabel, classify: typeof classifyBase, unchanged: Guard) => {
-      const raw = await execute(ctx, policy, label, "regression", spec!.command);
-      if (!raw) return { run: notAttempted, unchanged: true };
-      const signs = readSigns(`${raw.stdout}\n${raw.stderr}`, spec!.testMarker, spec!.failureMarker);
-      const result = classify(raw.execution, signs);
+    const test = async (policy: ExecutionPolicy, label: CopyLabel, selected: RegressionRecord, classify: typeof classifyBase, unchanged: Guard) => {
+      const observer = observeTests(selected.testMarker, selected.failureMarker);
+      const execution = await execute(ctx, policy, label, "regression", selected.command, observer);
+      if (!execution) return { run: notAttempted, unchanged: true };
+      const { signs } = observer;
+      const result = classify(execution, signs);
       progress?.step(`${COPY_NAMES[label]}: the regression test ${result === "reproduced" ? "failed as expected" : result === "passed" ? "passed" : `gave ${result.replace("-", " ")}`}`);
-      return { run: { result, signs, execution: raw.execution }, unchanged: await unchanged(raw.execution) };
+      return { run: { result, signs, execution }, unchanged: await unchanged(execution) };
     };
 
     const keep = (copy: CopyRecord | null) => { if (copy) copies.push(copy); };
     // 1. The original code with only the test changes must show the defect.
     if (regression) {
-      keep(await withCopy(ctx, "base-with-tests", run.base.commit, spec!.testFiles, handoff.setup, async (policy, unchanged) => {
-        regression.base = (await test(policy, "base-with-tests", classifyBase, unchanged)).run;
+      keep(await withCopy(ctx, "base-with-tests", run.base.commit, regression.testFiles, handoff.setup, async (policy, unchanged) => {
+        regression.base = (await test(policy, "base-with-tests", regression, classifyBase, unchanged)).run;
       }));
     }
     // 2. The candidate must pass the same test and every proposed check.
     if (!ctx.deadlinePassed) {
       keep(await withCopy(ctx, "candidate", candidate.commit, [], handoff.setup, async (policy, unchanged) => {
         if (regression) {
-          const outcome = await test(policy, "candidate", classifyCandidate, unchanged);
+          const outcome = await test(policy, "candidate", regression, classifyCandidate, unchanged);
           regression.candidate = outcome.run;
           if (!outcome.unchanged) return;
         }
         for (const [index, check] of checks.entries()) {
           progress?.step(`Candidate: check ${index + 1} of ${checks.length}`);
-          const raw = await execute(ctx, policy, "candidate", "check", check.command);
-          if (!raw) break;
-          check.execution = raw.execution;
-          check.result = raw.execution.timedOut ? "timed-out" : passed(raw.execution) ? "passed" : "failed";
-          if (check.result !== "passed") progress?.step(`Candidate: check ${index + 1} of ${checks.length} ${raw.execution.timedOut ? "timed out" : `exited with status ${raw.execution.status ?? raw.execution.signal}`}`);
-          if (!await unchanged(raw.execution)) break;
+          const observer = observeTests(check.testMarker);
+          const execution = await execute(ctx, policy, "candidate", "check", check.command, observer);
+          if (!execution) break;
+          check.execution = execution;
+          check.result = classifyCheck(check, execution, observer.signs);
+          if (check.result !== "passed") progress?.step(`Candidate: check ${index + 1} of ${checks.length} ${check.result.replace("-", " ")}`);
+          if (!await unchanged(execution)) break;
         }
       }));
     }
@@ -588,22 +482,30 @@ export async function verifyCandidate(runId: string, handoff: ChangeHandoff, opt
     if (failed.length > 0 && !ctx.deadlinePassed) {
       keep(await withCopy(ctx, "base", run.base.commit, [], handoff.setup, async (policy, unchanged) => {
         for (const check of failed) {
-          const raw = await execute(ctx, policy, "base", "check", check.command);
-          if (!raw) break;
-          check.baseExecution = raw.execution;
-          check.preExisting = !passed(raw.execution) && !raw.execution.timedOut;
-          if (!await unchanged(raw.execution)) break;
+          const observer = observeTests(check.testMarker);
+          const execution = await execute(ctx, policy, "base", "check", check.command, observer);
+          if (!execution) break;
+          check.baseExecution = execution;
+          if (!await unchanged(execution)) {
+            check.comparison = "inconclusive";
+            break;
+          }
+          check.comparison = compareFailure(check.execution!, execution, classifyCheck(check, execution, observer.signs));
         }
       }));
     }
   }
 
-  const reasons = [...blocking, ...(blocking.length ? [] : judge(ctx, regression, checks, copies))];
+  const clean = (text: string) => redact(text, ctx.replacements);
+  const reasons = (blocking.length ? blocking : judge(ctx, regression, checks, copies)).map(clean);
+  // A rejected command can itself contain a private path. Keep it out of the report and feedback.
+  for (const entry of [...checks, ...rejectedCommands]) entry.command = clean(entry.command);
+  if (regression) regression.command = clean(regression.command);
   const verification: Verification = {
-    schema: 1, runId, attempt: ctx.attempt, startedAt, finishedAt: now().toISOString(),
+    schema: VERIFICATION_SCHEMA, runId, attempt: ctx.attempt, startedAt, finishedAt: now().toISOString(),
     base: run.base.commit, candidate: candidate.commit, branch: candidate.branch, files,
     outcome: reasons.length === 0 ? "verified" : "rejected", reasons, rejectedCommands,
-    setup: handoff.setup, copies, regression, checks,
+    setup: handoff.setup.map(entry => ({ ...entry, command: clean(entry.command) })), copies, regression, checks,
     agent: { summary: handoff.summary, expectedFailure: spec?.expectedFailure ?? null, evidence: handoff.evidence, selfReview: handoff.selfReview, risks: handoff.risks },
   };
   const file = verificationFile(home, runId, ctx.attempt);
@@ -628,7 +530,7 @@ export async function currentVerification(run: RunRecord, options: { home?: stri
   if (run.verification.file !== verificationFile(home, run.runId, run.verification.attempt)) return null;
   try {
     const data = JSON.parse(await readFile(run.verification.file, "utf8")) as Verification;
-    return data?.schema === 1 && data.runId === run.runId && data.candidate === run.candidate.commit
+    return data?.schema === VERIFICATION_SCHEMA && data.runId === run.runId && data.candidate === run.candidate.commit
       && data.attempt === run.verification.attempt && data.outcome === run.verification.outcome ? data : null;
   } catch {
     return null;
@@ -659,14 +561,15 @@ export function verificationFeedback(verification: Verification): string {
     ...verification.copies.flatMap(copy => copy.setup.filter(execution => !passed(execution))),
     ...(verification.regression ? [verification.regression.base, verification.regression.candidate]
       .filter(run => run.execution && !["reproduced", "passed"].includes(run.result)).map(run => run.execution!) : []),
-    ...verification.checks.flatMap(check => [check.execution, check.baseExecution]).filter((execution): execution is Execution => !!execution && !passed(execution)),
+    ...verification.checks.filter(check => check.result !== "passed")
+      .flatMap(check => [check.execution, check.baseExecution]).filter((execution): execution is Execution => !!execution),
   ];
   const observed = executions.map(execution =>
     `$ ${printableLine(execution.command)}\n(${COPY_NAMES[execution.copy].toLowerCase()}, ${execution.step}, ${status(execution)})\n${execution.output.trimEnd() || "(no output)"}`);
   return [
     `The factory's independent verification of commit ${verification.candidate} (base ${verification.base}) rejected it:`,
     ...verification.reasons.map(reason => `- ${reason}`),
-    ...(observed.length ? ["", "Observed output (end of each failing command):", ...observed] : []),
+    ...(observed.length ? ["", "Observed output (end of each relevant command):", ...observed] : []),
     "",
     "Only a new commit that passes every check again can be published. An explanation cannot replace a failed check.",
   ].join("\n");

@@ -28,7 +28,7 @@ const change = {
   branch: "fix/42-zero-total", commit_message: "fix: start totals at zero\n\nCloses #42\n",
   changed_files: [{ path: "total.sh", reason: "start the sum at zero" }, { path: "tests/zero.sh", reason: "regression test" }],
   setup: [],
-  checks: [{ command: "sh check.sh", purpose: "full test suite", kind: "repository" }],
+  checks: [{ command: "sh check.sh", purpose: "full test suite", kind: "repository", test_marker: null }],
   regression: {
     test: "tests/zero.sh", command: "sh tests/zero.sh", test_files: ["tests/zero.sh"], expected_failure: "Expected 5, received 6",
     test_marker: "test: totals start at zero", failure_marker: "Expected 5, received 6",
@@ -229,7 +229,7 @@ test("one-piece run reports a locally committed candidate with the agent's evide
     "Regression test: tests/zero.sh", "Shows the defect: Expected 5, received 6", "Expected failure on the base:\n    Expected 5, received 6",
     `Independent verification (run by the factory) of ${commit} against base `,
     "    Original code with the test changes: reproduced (exit 1)", "    Candidate: passed (exit 0)",
-    "  Passed [repository] sh check.sh: exit 0", "  Result: verified. Only this exact commit is eligible for publication.",
+    "  Passed [repository] sh check.sh: exit 0", "  Result: verified. Only this exact commit is eligible for publication.", "risks above",
     "Agent's report (its own account, separate from the factory's verification):", "  - Callers relying on the old offset change behavior.", "Suggested pull request: fix: start totals at zero"]) {
     expect(result.stdout).toContain(text);
   }

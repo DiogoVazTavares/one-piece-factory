@@ -183,6 +183,8 @@ export type RestrictedResult = {
 };
 
 export type RestrictedOptions = {
+  /** Called separately for stdout and stderr. Must drain each stream to completion. */
+  readOutput?: (stream: ReadableStream<Uint8Array>) => Promise<string>;
   timeoutMs?: number;
   /** Working directory inside the workspace; defaults to the workspace. */
   cwd?: string;
@@ -218,8 +220,9 @@ export async function runRestricted(policy: ExecutionPolicy, command: string[], 
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, options.timeoutMs ?? 120_000);
   try {
+    const read = options.readOutput ?? ((stream: ReadableStream<Uint8Array>) => new Response(stream).text());
     const [stdout, stderr, status] = await Promise.all([
-      new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
+      read(child.stdout), read(child.stderr), child.exited,
     ]);
     return { status: child.signalCode ? null : status, signal: child.signalCode ?? null, timedOut, stdout, stderr };
   } finally {
