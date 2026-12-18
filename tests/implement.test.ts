@@ -165,7 +165,7 @@ test("stops and records the step when the issue cannot be read, the deadline pas
   expect(existsSync(run.workspace.path)).toBe(true);
 }, SLOW);
 
-/** A stateless GitHub CLI stand-in for an eligible issue with one maintainer comment. */
+/** A stateless GitHub CLI stand-in for an eligible issue with a resolved dependency. */
 async function fakeGitHub(directory: string) {
   await mkdir(directory);
   const gh = join(directory, "gh");
@@ -175,9 +175,10 @@ const connection = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null 
 let reply;
 if (args[0] === 'repo') reply = { nameWithOwner: 'example/project', url: ${JSON.stringify(url)} };
 else if (args.includes('graphql')) reply = { data: { repository: { issue: args.some(a => a.includes('timelineItems(')) ? { timelineItems: connection } : { closedByPullRequestsReferences: connection } } } };
-else if (args.some(a => a.includes('/dependencies/'))) reply = [[]];
+else if (args.some(a => a.includes('/dependencies/'))) reply = [[{ number: 41, title: 'Choose initial value', body: 'Settle this before implementing.', html_url: ${JSON.stringify(`${url}/issues/41`)}, state: 'closed' }]];
+else if (args.some(a => a.includes('/issues/41/comments'))) reply = [[{ user: { login: 'maintainer' }, body: 'Use zero as the initial value.' }]];
 else if (args.some(a => a.includes('/comments'))) reply = [[{ user: { login: 'maintainer' }, created_at: '2026-12-18T00:00:00Z', body: 'Totals must start at zero.' }]];
-else reply = { number: 42, title: 'Totals are off by one', body: 'The total of 2 and 3 is 6.', html_url: ${JSON.stringify(`${url}/issues/42`)}, state: 'open', labels: [], user: { login: 'maintainer' }, issue_dependencies_summary: { total_blocked_by: 0 } };
+else reply = { number: 42, title: 'Totals are off by one', body: 'The total of 2 and 3 is 6.', html_url: ${JSON.stringify(`${url}/issues/42`)}, state: 'open', labels: [], user: { login: 'maintainer' }, issue_dependencies_summary: { total_blocked_by: 1 } };
 console.log(JSON.stringify(reply));
 `);
   await chmod(gh, 0o755);
@@ -193,7 +194,7 @@ async function submit(scenario: Record<string, unknown>, args: string[] = []) {
     env: { ...process.env, PATH: `${fake.bin}:${join(f.root, "gh-bin")}:${process.env.PATH}`, ONE_PIECE_HOME: f.home, CODEX_HOME: fake.codexHome },
   });
   const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-  return { ...f, status, stdout, stderr, before };
+  return { ...f, status, stdout, stderr, before, calls: fake.calls };
 }
 
 test("one-piece run reports a locally committed candidate with the agent's evidence kept apart", async () => {
@@ -201,6 +202,9 @@ test("one-piece run reports a locally committed candidate with the agent's evide
   expect(result.status).toBe(1);
   const commit = /^Candidate: ([0-9a-f]{40}) on branch fix\/42-zero-total \(committed locally by the factory\)$/m.exec(result.stdout)?.[1];
   expect(commit).toBeDefined();
+  const brief = (await result.calls()).find(call => call.args[0] === "exec")!.stdin;
+  expect(brief).toContain("Choose initial value");
+  expect(brief).toContain("Use zero as the initial value.");
   for (const text of ["Files (2): total.js, total.test.js", "Change type: bug fix", "  - npm test\n    full test suite",
     "Regression test: total.test.js > totals start at zero", "Expected failure on the base:\n    Expected 5, received 6",
     "Agent's report (not yet independently verified):", "  - Callers relying on the old offset change behavior.", "Suggested pull request: fix: start totals at zero"]) {
@@ -274,4 +278,28 @@ test("a result that expires during validation cannot create a branch or commit",
   expect(run.workspace.branch).toBeNull();
   expect(await git(run.workspace.path, "rev-parse", "HEAD")).toBe(run.base!.commit);
   expect(await readFile(join(run.workspace.path, "total.js"), "utf8")).toBe(FIXED);
+}, SLOW);
+
+test("the CSV brief includes the decision on the closed blocker, even in another repository", async () => {
+  const f = await fixture({ events: [started, completed, message(question)] });
+  const blocker = { number: 41, state: "closed", url: "https://github.com/example/spec/issues/41", title: "Choose CSV columns", body: "Choose the order." };
+  await writeFile(f.run.issue.snapshot, JSON.stringify({
+    ...eligible.snapshot, title: "Export orders as CSV", body: "Use the columns from the blocker.", dependencies: [blocker],
+  }));
+  await implementIssue(f.run, { ...f.options, readComments: async (repo, number) => {
+    if (number === 42) return [];
+    expect(repo.nameWithOwner).toBe("example/spec");
+    expect(number).toBe(41);
+    return [{ author: "maintainer", createdAt: null, body: "Use sku,quantity." }];
+  } });
+  const brief = (await f.calls()).find(call => call.args[0] === "exec")!.stdin;
+  for (const text of [blocker.url, blocker.title, blocker.body, "Use sku,quantity."]) expect(brief).toContain(text);
+}, SLOW);
+
+test("oversized discussion stops before Codex and records an actionable reason", async () => {
+  const f = await fixture({});
+  const readComments = async () => [{ author: "maintainer", createdAt: null, body: "x".repeat(60_001) }];
+  await expect(implementIssue(f.run, { ...f.options, readComments })).rejects.toThrow("discussion exceeds");
+  expect(await f.calls()).toEqual([]);
+  expect((await loadRun(f.run.runId, { home: f.home })).failure?.reason).toContain("Shorten");
 }, SLOW);

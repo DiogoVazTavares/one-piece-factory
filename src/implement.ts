@@ -5,8 +5,8 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AgentError, runAgent, type Preferences } from "./agent";
-import { buildBrief } from "./brief";
-import { EligibilityError, readIssueComments, type IssueComment, type IssueSnapshot } from "./eligibility";
+import { BriefError, buildBrief } from "./brief";
+import { dependencyRepository, EligibilityError, readIssueComments, type IssueComment, type IssueSnapshot } from "./eligibility";
 import { IsolationError, preparePolicy, type PolicyOptions } from "./execution-policy";
 import { commitHandoff, HANDOFF_SCHEMA, HandoffError, parseHandoff, type ChangeHandoff } from "./handoff";
 import type { Progress } from "./progress";
@@ -39,11 +39,11 @@ export type ImplementOptions = {
   readComments?: (repository: ReadyRun["repository"], issue: number) => Promise<IssueComment[]>;
 };
 
-const KNOWN = [AgentError, IsolationError, HandoffError, WorkspaceError, EligibilityError];
+const KNOWN = [AgentError, BriefError, IsolationError, HandoffError, WorkspaceError, EligibilityError];
 
 async function readSnapshot(path: string): Promise<IssueSnapshot> {
   const data = JSON.parse(await readFile(path, "utf8")) as IssueSnapshot;
-  if (typeof data?.title !== "string" || typeof data.url !== "string" || !Array.isArray(data.labels)
+  if (typeof data?.title !== "string" || typeof data.url !== "string" || !Array.isArray(data.labels) || !Array.isArray(data.dependencies)
     || (data.body !== null && typeof data.body !== "string")) throw new WorkspaceError("The run's issue snapshot is invalid.");
   return data;
 }
@@ -62,10 +62,17 @@ export async function implementIssue(prepared: ReadyRun, options: ImplementOptio
 
     step = "reading the issue";
     const issue = await readSnapshot(prepared.issue.snapshot);
-    const comments = await (options.readComments ?? readIssueComments)(prepared.repository, prepared.issue.number);
+    const readComments = options.readComments ?? readIssueComments;
+    const comments = await readComments(prepared.repository, prepared.issue.number);
+    const dependencies = [];
+    for (const dependency of issue.dependencies) {
+      const repository = dependencyRepository(prepared.repository.host, dependency);
+      dependencies.push({ ...dependency, comments: await readComments(repository, dependency.number) });
+    }
     step = "listing existing branches";
     const occupied = await existingBranches(prepared);
-    const prompt = buildBrief({ repository: prepared.repository.nameWithOwner, issue, comments, occupied, deadline, now: now() });
+    step = "building the brief";
+    const prompt = buildBrief({ repository: prepared.repository.nameWithOwner, issue, comments, dependencies, occupied, deadline, now: now() });
     await writeFile(join(paths.directory, "brief.md"), prompt, { mode: 0o600 });
 
     step = "running Codex";

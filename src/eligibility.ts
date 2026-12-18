@@ -160,6 +160,8 @@ async function findActivePullRequests(api: string[], repository: Repository, num
   if (active.size) throw new EligibilityError(`Active pull request already exists for ${issueURL}: ${[...active].join(", ")}. Review the existing work before resubmitting.`);
 }
 
+export type IssueDependency = { number: number; state: "open" | "closed"; url: string; title: string; body: string | null };
+
 /** What the factory read about the issue when it accepted the submission. */
 export type IssueSnapshot = {
   number: number;
@@ -171,7 +173,7 @@ export type IssueSnapshot = {
   author: string | null;
   createdAt: string | null;
   updatedAt: string | null;
-  dependencies: { number: number; state: "open" | "closed"; url: string }[];
+  dependencies: IssueDependency[];
   readAt: string;
 };
 
@@ -203,7 +205,7 @@ function snapshotIssue(submitted: ReturnType<typeof parseIssue>, dependencies: R
     author: optionalText((data.user as ObjectValue | null | undefined)?.login),
     createdAt: optionalText(data.created_at),
     updatedAt: optionalText(data.updated_at),
-    dependencies: dependencies.map(item => ({ number: item.number, state: item.state, url: item.url })),
+    dependencies: dependencies.map(({ number, state, url, title, data }) => ({ number, state, url, title, body: optionalText(data.body) })),
     readAt: new Date().toISOString(),
   };
 }
@@ -226,7 +228,7 @@ export async function checkEligibility(number: number): Promise<EligibleIssue> {
 export type IssueComment = { author: string | null; createdAt: string | null; body: string };
 
 /**
- * Reads every comment on the submitted issue for the agent's brief. Maintainers record decisions
+ * Reads every comment on an issue for the agent's brief. Maintainers record decisions
  * there, so an incomplete or unreadable response stops the run rather than omitting them.
  */
 export async function readIssueComments(repository: EligibleIssue["repository"], number: number): Promise<IssueComment[]> {
@@ -234,6 +236,7 @@ export async function readIssueComments(repository: EligibleIssue["repository"],
   const obstacle = `Cannot read the comments on ${issueURL}. Check repository access and retry.`;
   try {
     const pages = array(await json(["gh", "api", "--hostname", repository.host, `repos/${repository.nameWithOwner}/issues/${number}/comments?per_page=100`, "--paginate", "--slurp"], obstacle));
+    if (!pages.length) throw new Error("Missing comment page");
     return pages.flatMap(page => array(page).map(entry => {
       const data = object(entry);
       if (typeof data.body !== "string") throw new Error("Expected a comment body");
@@ -243,4 +246,15 @@ export async function readIssueComments(repository: EligibleIssue["repository"],
     if (error instanceof EligibilityError) throw error;
     throw new EligibilityError(obstacle);
   }
+}
+
+/** A dependency can belong to another repository. Never send credentials to a host from the snapshot. */
+export function dependencyRepository(host: string, dependency: IssueDependency): EligibleIssue["repository"] {
+  const match = /^https:\/\/([^/]+)\/([\w.-]+\/[\w.-]+)\/issues\/([1-9]\d*)$/.exec(dependency.url);
+  const nameWithOwner = match?.[2];
+  if (!nameWithOwner || match?.[1]?.toLowerCase() !== host || !Number.isSafeInteger(dependency.number) || Number(match[3]) !== dependency.number
+    || nameWithOwner.split("/").some(part => part === "." || part === "..") || dependency.state !== "closed") {
+    throw new EligibilityError("Cannot identify a resolved dependency in the issue snapshot. Check its GitHub URL and state.");
+  }
+  return { host, nameWithOwner, url: "https://" + host + "/" + nameWithOwner };
 }
