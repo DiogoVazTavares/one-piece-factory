@@ -1,12 +1,12 @@
 import { afterAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { preparePolicy, runRestricted } from "../src/execution-policy";
 import { commitHandoff, HandoffError, parseHandoff, type Handoff } from "../src/handoff";
 import { BranchCollisionError, loadRun } from "../src/workspace";
-import { checkoutState, git, preparedRun, sandboxAvailable, type FixtureOptions } from "./support";
+import { checkoutState, commit, git, preparedRun, sandboxAvailable, type FixtureOptions } from "./support";
 
 const temporary = await realpath(await mkdtemp(join(tmpdir(), "one-piece-handoff-")));
 afterAll(() => rm(temporary, { recursive: true, force: true }));
@@ -112,7 +112,7 @@ const CONVENTIONS = {
   files: {
     "app.txt": "version 1\n",
     ".githooks/commit-msg": '#!/bin/sh\nhead -1 "$1" | grep -Eq "^(feat|fix|docs)(\\([a-z]+\\))?: .+" || { echo "not a conventional commit" >&2; exit 1; }\n',
-    ".githooks/pre-commit": '#!/bin/sh\nbranch=$(git symbolic-ref --short HEAD) || exit 1\ncase $branch in main) exit 1;; esac\necho checked > "$TMPDIR/pre-commit-ran"\n',
+    ".githooks/pre-commit": '#!/bin/sh\nbranch=$(git symbolic-ref --short HEAD) || exit 1\n[ "$branch" = feat/42-total ] || exit 1\n[ "$(git diff --cached --name-only)" = app.txt ] || exit 1\necho checked > "$TMPDIR/pre-commit-ran"\n',
   },
   executables: [".githooks/commit-msg", ".githooks/pre-commit"],
   config: { "core.hooksPath": ".githooks" },
@@ -165,4 +165,50 @@ test.skipIf(!sandboxAvailable)("repository hooks launched by the factory run und
   expect(existsSync(join(temporary, "escaped"))).toBe(false);
   expect(await git(f.workspace, "for-each-ref", "refs/heads/escaped")).toBe("");
   expect(await checkoutState(f.checkout, ["feat/42-total"])).toEqual(f.before);
+}, SLOW);
+
+for (const state of ["attached at the base", "detached at another commit"]) {
+  test(`rejects HEAD ${state} before selecting a branch or staging`, async () => {
+    const f = await fixture();
+    if (state === "attached at the base") await git(f.workspace, "switch", "-c", "other");
+    else await commit(f.workspace, "extra", "another base", "test: move the base");
+    await writeFile(join(f.workspace, "app.txt"), "edit");
+    const head = await git(f.workspace, "rev-parse", "HEAD");
+    await expect(commitHandoff(f.run.runId, change(["app.txt"]), f.policy, { home: f.home })).rejects.toThrow("HEAD moved");
+    expect(await git(f.workspace, "rev-parse", "HEAD")).toBe(head);
+    expect(await git(f.workspace, "for-each-ref", "refs/heads/feat/42-total")).toBe("");
+    expect(await git(f.workspace, "diff", "--cached", "--name-only")).toBe("");
+    expect((await loadRun(f.run.runId, { home: f.home })).workspace.branch).toBeNull();
+  }, SLOW);
+}
+
+test("refuses a pre-existing hook message link without modifying its target", async () => {
+  const f = await fixture();
+  await writeFile(join(f.workspace, "app.txt"), "edit");
+  await symlink(join(f.checkout, "untracked.txt"), join(f.policy.tmp, "COMMIT_EDITMSG"));
+  await expect(commitHandoff(f.run.runId, change(["app.txt"]), f.policy, { home: f.home })).rejects.toThrow("safely create");
+  expect(await readFile(join(f.checkout, "untracked.txt"), "utf8")).toBe("keep me\n");
+  expect(await git(f.workspace, "rev-parse", "HEAD")).toBe(f.run.base.commit);
+}, SLOW);
+
+test.skipIf(!sandboxAvailable)("rejects replacement of the message by a hook", async () => {
+  const f = await fixture({
+    ...CONVENTIONS,
+    files: { ...CONVENTIONS.files, ".githooks/commit-msg": '#!/bin/sh\nrm "$1" && echo replacement > "$1"\n' },
+  });
+  await writeFile(join(f.workspace, "app.txt"), "edit");
+  await expect(commitHandoff(f.run.runId, change(["app.txt"]), f.policy, { home: f.home })).rejects.toThrow("replaced");
+  expect(await git(f.workspace, "rev-parse", "HEAD")).toBe(f.run.base.commit);
+}, SLOW);
+
+test("factory Git disables external filesystem monitors and fails closed on filtered content", async () => {
+  const f = await fixture();
+  const marker = join(f.root, "helper-ran");
+  await git(f.checkout, "config", "filter.fixture.clean", `touch "${marker}"; cat`);
+  await git(f.checkout, "config", "core.fsmonitor", `touch "${marker}"`);
+  await writeFile(join(f.workspace, ".gitattributes"), "filtered.txt filter=fixture\n");
+  await writeFile(join(f.workspace, "filtered.txt"), "new\n");
+  await expect(commitHandoff(f.run.runId, change([".gitattributes", "filtered.txt"]), f.policy, { home: f.home })).rejects.toBeInstanceOf(HandoffError);
+  expect(existsSync(marker)).toBe(false);
+  expect(await git(f.workspace, "rev-parse", "HEAD")).toBe(f.run.base.commit);
 }, SLOW);

@@ -3,7 +3,7 @@
 // stages exactly those files, runs the repository's commit hooks under the execution policy and
 // creates the commit. Only the factory writes Git metadata.
 import { constants } from "node:fs";
-import { access, readFile, rm, writeFile } from "node:fs/promises";
+import { access, lstat, open, rm, writeFile } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { runCommand } from "./command";
 import { runRestricted, type ExecutionPolicy } from "./execution-policy";
@@ -95,7 +95,7 @@ const describe = (paths: string[]) => paths.slice(0, 5).join(", ") + (paths.leng
 async function checkProposal(run: ReadyRun, handoff: Extract<Handoff, { outcome: "change" }>) {
   const workspace = run.workspace.path;
   const head = (await git(workspace, ["rev-parse", "--verify", "HEAD"], "Cannot read the workspace HEAD.")).trim();
-  const symbolic = await git(workspace, ["symbolic-ref", "-q", "HEAD"], "").then(() => true, () => false);
+  const symbolic = (await git(workspace, ["rev-parse", "--symbolic-full-name", "HEAD"], "Cannot inspect the workspace branch.")).trim() !== "HEAD";
   if (head !== run.base.commit || symbolic) throw new HandoffError("The workspace HEAD moved away from the recorded base commit. Inspect it before retrying.");
   const changes = await workspaceChanges(workspace);
   if (changes.some(change => change.index !== " " && change.index !== "?")) {
@@ -125,17 +125,33 @@ async function runHooks(run: ReadyRun, policy: ExecutionPolicy, message: string)
     cwd: workspace, localOnly: true, env: { LC_ALL: "C" }, fail: message => new HandoffError(message), classify: () => undefined,
   })).trim();
   const messageFile = join(policy.tmp, "COMMIT_EDITMSG");
-  await writeFile(messageFile, message, { mode: 0o600 });
+  // This directory is writable by the agent. Create exclusively and never
+  // reopen by name, even after a hook reports success.
+  const file = await open(messageFile, "wx+", 0o600).catch(() => {
+    throw new HandoffError("Cannot safely create the hook message. Nothing was committed.");
+  });
   try {
+    await file.writeFile(message);
+    const original = await file.stat();
     for (const [name, args] of [["pre-commit", []], ["commit-msg", [messageFile]]] as const) {
       const hook = join(hooks, name);
       if (!await executable(hook)) continue;
       const outcome = await runRestricted(policy, [hook, ...args], { timeoutMs: 5 * 60_000, env: { GIT_EDITOR: ":" } });
       if (outcome.timedOut) throw new HandoffError(`The repository's ${name} hook timed out. Nothing was committed.`);
       if (outcome.status !== 0) throw new HandoffError(`The repository's ${name} hook rejected the commit (exit ${outcome.status ?? outcome.signal}). Nothing was committed.`);
+      const current = await lstat(messageFile).catch(() => null);
+      if (!current?.isFile() || original.dev !== current.dev || original.ino !== current.ino || current.nlink !== 1) {
+        throw new HandoffError("A hook replaced the commit message file. Nothing was committed.");
+      }
     }
-    return await readFile(messageFile, "utf8");
+    const { size } = await file.stat();
+    if (size > 1024 * 1024) throw new HandoffError("The commit message exceeds 1 MiB.");
+    const buffer = Buffer.alloc(size);
+    const { bytesRead } = await file.read(buffer, 0, size, 0);
+    if (bytesRead !== size) throw new HandoffError("The commit message changed while being read.");
+    return buffer.toString("utf8");
   } finally {
+    await file.close();
     await rm(messageFile, { force: true });
   }
 }
