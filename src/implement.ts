@@ -1,0 +1,112 @@
+// Hands one prepared run to a single Codex session and turns its answer into either a committed
+// candidate or one recorded question. The agent engineers the change; the factory supplies the
+// brief, enforces the restrictions and deadline, validates the result and owns every Git write.
+// Any stop keeps the workspace and records the step and a factory-written reason.
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { AgentError, runAgent, type Preferences } from "./agent";
+import { BriefError, buildBrief } from "./brief";
+import { dependencyRepository, EligibilityError, readIssueComments, type IssueComment, type IssueSnapshot } from "./eligibility";
+import { IsolationError, preparePolicy, type PolicyOptions } from "./execution-policy";
+import { commitHandoff, HANDOFF_SCHEMA, HandoffError, parseHandoff, type ChangeHandoff } from "./handoff";
+import type { Progress } from "./progress";
+import { canonical, factoryHome, loadRun, runPaths, saveRun, WorkspaceError, type ClarificationRun, type ReadyRun, type RunRecord } from "./run-store";
+import { existingBranches } from "./workspace";
+
+/** One deadline covers the whole run, measured from its creation. */
+export const RUN_DEADLINE_MS = 60 * 60_000;
+
+export class ImplementationError extends Error {
+  constructor(message: string, readonly runId: string, readonly recordPath: string, readonly step: string,
+    readonly lastCompletedStep: string, readonly workspace: string, options?: ErrorOptions) {
+    super(message, options);
+  }
+}
+
+export type ImplementationResult =
+  | { outcome: "candidate"; run: ReadyRun; record: string; handoff: ChangeHandoff }
+  | { outcome: "question"; run: ClarificationRun; record: string; question: string; summary: string };
+
+export type ImplementOptions = {
+  home?: string;
+  now?: () => Date;
+  progress?: Progress;
+  /** Where to find Codex and the caller's toolchains. */
+  policy?: Omit<PolicyOptions, "home">;
+  preferences?: Partial<Preferences>;
+  /** Defaults to RUN_DEADLINE_MS after the run was created. */
+  deadline?: Date;
+  readComments?: (repository: ReadyRun["repository"], issue: number) => Promise<IssueComment[]>;
+};
+
+const KNOWN = [AgentError, BriefError, IsolationError, HandoffError, WorkspaceError, EligibilityError];
+
+async function readSnapshot(path: string): Promise<IssueSnapshot> {
+  const data = JSON.parse(await readFile(path, "utf8")) as IssueSnapshot;
+  if (typeof data?.title !== "string" || typeof data.url !== "string" || !Array.isArray(data.labels) || !Array.isArray(data.dependencies)
+    || (data.body !== null && typeof data.body !== "string")) throw new WorkspaceError("The run's issue snapshot is invalid.");
+  return data;
+}
+
+export async function implementIssue(prepared: ReadyRun, options: ImplementOptions = {}): Promise<ImplementationResult> {
+  const now = options.now ?? (() => new Date());
+  const progress = options.progress;
+  const home = await canonical(options.home ?? factoryHome());
+  const { runId } = prepared;
+  const paths = runPaths(home, runId);
+  const deadline = options.deadline ?? new Date(Date.parse(prepared.createdAt) + RUN_DEADLINE_MS);
+  let step = "preparing the restrictions";
+  try {
+    progress?.step("Preparing the restricted environment");
+    const policy = await preparePolicy(prepared, { ...options.policy, home });
+
+    step = "reading the issue";
+    const issue = await readSnapshot(prepared.issue.snapshot);
+    const readComments = options.readComments ?? readIssueComments;
+    const comments = await readComments(prepared.repository, prepared.issue.number);
+    const dependencies = [];
+    for (const dependency of issue.dependencies) {
+      const repository = dependencyRepository(prepared.repository.host, dependency);
+      dependencies.push({ ...dependency, comments: await readComments(repository, dependency.number) });
+    }
+    step = "listing existing branches";
+    const occupied = await existingBranches(prepared);
+    step = "building the brief";
+    const prompt = buildBrief({ repository: prepared.repository.nameWithOwner, issue, comments, dependencies, occupied, deadline, now: now() });
+    await writeFile(join(paths.directory, "brief.md"), prompt, { mode: 0o600 });
+
+    step = "running Codex";
+    progress?.step("Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex");
+    const { result } = await runAgent(runId, policy, {
+      prompt, schema: HANDOFF_SCHEMA, home, now, deadline, ...(options.preferences ? { preferences: options.preferences } : {}),
+      onEvent: event => progress?.event(event),
+    });
+
+    step = "validating the agent's result";
+    progress?.step("Validating the agent's result");
+    const handoff = parseHandoff(result);
+    if (handoff.outcome === "question") {
+      const latest = await loadRun(runId, { home });
+      if (latest.state !== "ready") throw new WorkspaceError(`Run ${runId} changed state while Codex was working.`);
+      const run = await saveRun<ClarificationRun>(home, {
+        ...latest, state: "needs-clarification", question: handoff.question, lastCompletedStep: "agent asked a question",
+      }, now);
+      return { outcome: "question", run, record: paths.record, question: handoff.question, summary: handoff.summary };
+    }
+
+    step = "committing the candidate";
+    progress?.step(`Checking the proposed files and committing them on ${handoff.branch}`);
+    const run = await commitHandoff(runId, handoff, policy, { home, now, deadline });
+    return { outcome: "candidate", run, record: paths.record, handoff };
+  } catch (error) {
+    const known = KNOWN.some(type => error instanceof type);
+    const reason = known ? (error as Error).message : "The run stopped unexpectedly.";
+    let latest: RunRecord | null = await loadRun(runId, { home }).catch(() => null);
+    // A handoff that fails after creating its branch has already recorded the failure.
+    if (latest?.state === "ready") {
+      latest = await saveRun(home, { ...latest, state: "failed", failure: { step, reason } } as RunRecord, now).catch(() => latest);
+    }
+    throw new ImplementationError(reason, runId, paths.record, latest?.state === "failed" ? latest.failure.step : step,
+      latest?.lastCompletedStep ?? prepared.lastCompletedStep, prepared.workspace.path, { cause: error });
+  }
+}

@@ -152,6 +152,15 @@ async function collision(run: ReadyRun, branch: string) {
   return null;
 }
 
+/** Branch names that exist in the checkout or on the run's remote, for the agent's brief. */
+export async function existingBranches(run: ReadyRun): Promise<string[]> {
+  const local = await git(run.workspace.path, ["for-each-ref", "--format=%(refname:strip=2)", "refs/heads"], "Cannot list local branches.");
+  const { remote } = run.base;
+  const output = await git(run.checkout, ["ls-remote", "--heads", remote], `Cannot list branches on remote ${remote}.`, 60_000);
+  const names = [...local.split("\n"), ...output.split("\n").map(line => line.split("\t")[1]?.replace(/^refs\/heads\//, "") ?? "")];
+  return [...new Set(names.filter(Boolean))].sort();
+}
+
 /**
  * Creates and checks out a branch in a ready workspace at its current HEAD, carrying any
  * uncommitted workspace changes. Never overwrites an existing local or remote branch.

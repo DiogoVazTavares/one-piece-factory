@@ -14,6 +14,13 @@ export type Preferences = { model: string | null; effort: string | null };
 /** Codex features that reach outside the sandbox or run configuration the factory did not choose. */
 const DISABLED_FEATURES = ["hooks", "apps", "plugins", "remote_plugin", "browser_use", "browser_use_external", "computer_use", "memories"];
 
+/**
+ * Native helpers run as threads of the same Codex process. They share its permission profile,
+ * environment and network proxy, and stop when the factory stops the session at its deadline.
+ * Helpers cannot start their own helpers.
+ */
+export const DELEGATION = { maxDepth: 1, maxThreads: 4 };
+
 const toml = (value: string) => JSON.stringify(value);
 
 /** Only the model and reasoning effort carry over from the user's Codex configuration. */
@@ -82,6 +89,7 @@ export function execArguments(policy: ExecutionPolicy, preferences: Preferences,
     "-c", 'forced_login_method="chatgpt"', "-c", 'model_provider="openai"',
     "-c", 'approval_policy="never"', "-c", 'web_search="live"',
     "-c", 'shell_environment_policy.inherit="all"', "-c", "shell_environment_policy.ignore_default_excludes=false",
+    "-c", `agents.max_depth=${DELEGATION.maxDepth}`, "-c", `agents.max_threads=${DELEGATION.maxThreads}`,
     ...DISABLED_FEATURES.flatMap(feature => ["--disable", feature]),
     ...policyConfig(policy),
     "-",
@@ -122,11 +130,19 @@ export function sanitizeEvent(event: Record<string, unknown>) {
       operation: operation(item.command),
       exit_code: Number.isSafeInteger(item.exit_code) ? item.exit_code : undefined,
       changedFiles: Array.isArray(item.changes) ? item.changes.length : undefined,
+      // Plan progress and helper activity keep counts and tool names, never their text.
+      plan: Array.isArray(item.items) ? {
+        total: item.items.length,
+        completed: item.items.filter(step => object(step)?.completed === true).length,
+      } : undefined,
+      tool: label(item.tool),
     } : undefined,
     usage: usageCounts(event.usage) ?? undefined,
     error: error ? classify(String(object(event.error)?.message ?? event.message)) : undefined,
   };
 }
+
+export type AgentEvent = ReturnType<typeof sanitizeEvent>;
 
 function classify(message: string): string {
   if (/usage limit|quota|insufficient_quota|rate.?limit|too many requests/i.test(message)) return "Codex usage limit reached. Try again after it resets; the workspace is preserved.";
@@ -158,9 +174,12 @@ export type AgentOptions = {
   home?: string;
   /** Per-run model or effort, overriding the user's Codex configuration. */
   preferences?: Partial<Preferences>;
+  /** Absolute run deadline, including authentication and isolation checks. */
+  deadline?: Date;
+  /** Additional limit on the session itself. */
   timeoutMs?: number;
   /** Called with each sanitized event, for progress. */
-  onEvent?: (event: ReturnType<typeof sanitizeEvent>) => void;
+  onEvent?: (event: AgentEvent) => void;
   now?: () => Date;
 };
 
@@ -225,10 +244,18 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
 
   const run = await loadRun(runId, { home });
   if (run.state !== "ready" || run.workspace.path !== policy.workspace) throw new AgentError(`Run ${runId} is not ready for the agent.`);
+  function remainingTime(at: Date) {
+    const remaining = options.deadline ? options.deadline.getTime() - at.getTime() : Infinity;
+    if (!(remaining > 0)) throw new AgentError("The run's deadline passed before Codex could start. The workspace is preserved.");
+    return Math.min(remaining, options.timeoutMs ?? 60 * 60_000);
+  }
+  remainingTime(now());
   const { version } = await checkAuthentication(policy);
   await confirmIsolation(policy, run, { home });
   const requested = { ...await readPreferences(policy.codexHome), ...options.preferences };
-  const startedAt = now().toISOString();
+  const start = now();
+  const remaining = remainingTime(start);
+  const startedAt = start.toISOString();
   const env = { ...sandboxEnvironment(policy), CODEX_HOME: policy.codexHome };
   let child;
   try {
@@ -236,31 +263,34 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
   } catch {
     throw new AgentError("Cannot launch Codex.");
   }
-  child.stdin.write(options.prompt);
-  await child.stdin.end();
 
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
     child.kill("SIGTERM");
     setTimeout(() => child.kill("SIGKILL"), 10_000).unref();
-  }, options.timeoutMs ?? 60 * 60_000);
+  }, remaining);
 
   let stderr: string;
   let status: number;
   let session: Awaited<ReturnType<typeof readEvents>>;
   try {
+    child.stdin.write(options.prompt);
+    await child.stdin.end();
     [stderr, status, session] = await Promise.all([
       diagnosticTail(child.stderr), child.exited, readEvents(child.stdout, eventsPath, options.onEvent),
     ]);
   } catch {
     child.kill("SIGKILL");
     await child.exited;
+    if (timedOut) throw new AgentError("Codex did not finish before the deadline. The workspace is preserved.");
     throw new AgentError("Cannot record the Codex event stream.");
   } finally {
     clearTimeout(timer);
   }
   const { sessionId, usage, failure, message } = session;
+  // A busy event loop can deliver a completed process before its timeout callback.
+  if (options.deadline && now() >= options.deadline) timedOut = true;
 
   let result: unknown = null;
   let reason: string | null = null;

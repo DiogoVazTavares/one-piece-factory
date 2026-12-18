@@ -101,11 +101,15 @@ const connection = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null 
 let reply;
 if (args[0] === 'repo') reply = { nameWithOwner: 'example/project', url: ${JSON.stringify(url)} };
 else if (args.includes('graphql')) reply = { data: { repository: { issue: args.some(a => a.includes('timelineItems(')) ? { timelineItems: connection } : { closedByPullRequestsReferences: connection } } } };
-else if (args.some(a => a.includes('/dependencies/'))) reply = [[]];
+else if (args.some(a => a.includes('/dependencies/') || a.includes('/comments'))) reply = [[]];
 else reply = { number: 42, title: 'A feature', body: 'Issue body', html_url: ${JSON.stringify(`${url}/issues/42`)}, state: 'open', labels: [{ name: 'ready-for-agent' }], user: { login: 'maintainer' }, issue_dependencies_summary: { total_blocked_by: 0 } };
 console.log(JSON.stringify(reply));
 `);
   await chmod(fake, 0o755);
+  // These tests stop at the agent: a Codex stand-in that cannot run keeps the real CLI out of reach.
+  const codex = join(bin, "codex");
+  await writeFile(codex, "#!/bin/sh\nexit 99\n");
+  await chmod(codex, 0o755);
   return { root, remote, seed, checkout, home, bin, base, before: await checkoutState(checkout) };
 }
 
@@ -142,10 +146,14 @@ test("prepares a detached worktree at the fetched default branch from a dirty ch
 
   const result = await submit(f);
   expect(result.status).toBe(1);
-  expect(result.stderr).toContain("Agent execution is not implemented yet");
+  expect(result.stderr).toContain("stopped while running Codex: Cannot run the Codex CLI.");
   const [run, ...others] = await runs(f);
   expect(others).toEqual([]);
-  expect(run!.state).toBe("ready");
+  // The prepared workspace is kept when the agent cannot start.
+  expect(run!.state).toBe("failed");
+  expect(run!.failure).toEqual({ step: "running Codex", reason: "Cannot run the Codex CLI. Check the installation." });
+  expect(run!.lastCompletedStep).toBe("created worktree");
+  expect(result.stderr).toContain(`Workspace preserved: ${run!.workspace.path}`);
   expect(run!.base).toEqual({ remote: "origin", branch: "main", commit: f.base, ref: `refs/one-piece/runs/${run!.runId}/base` });
   expect(result.stdout).toContain(`Run ${run!.runId}: workspace ${run!.workspace.path}`);
   expect(result.stdout).toContain(`Base: origin/main at ${f.base}`);
@@ -174,7 +182,7 @@ test("a repeat submission reports the existing work without a second workspace",
   const [first] = await runs(f);
   const repeat = await submit(f, ["run", "42", "--restart"]);
   expect(repeat.status).toBe(1);
-  expect(repeat.stderr).toContain(`Existing work for ${url}/issues/42: run ${first!.runId} (ready`);
+  expect(repeat.stderr).toContain(`Existing work for ${url}/issues/42: run ${first!.runId} (failed`);
   expect(repeat.stderr).toContain(`workspace ${first!.workspace.path}`);
   expect(repeat.stderr).toContain("No new work was started.");
   expect((await runs(f)).length).toBe(1);
@@ -190,7 +198,7 @@ test("simultaneous submissions create exactly one run and workspace", async () =
   expect(winners.length).toBe(1);
   expect(losers.length).toBe(3);
   const all = await runs(f);
-  expect(all.map(run => run.state)).toEqual(["ready"]);
+  expect(all.map(run => run.state)).toEqual(["failed"]);
   for (const loser of losers) expect(loser.stderr).toContain(all[0]!.runId);
   expect(await linkedWorktrees(f)).toBe(1);
   expect(await checkoutState(f.checkout)).toEqual(f.before);
