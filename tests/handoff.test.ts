@@ -59,11 +59,18 @@ test("parses the agent's handoff and rejects malformed proposals", () => {
     outcome: "question", question: " Which currency? ", summary: "Done.", change_type: null, branch: null,
     commit_message: null, changed_files: [], setup: [], checks: [], regression: null, evidence: [], self_review: null, risks: [], pull_request: null,
   };
-  expect(parseHandoff(question)).toEqual({ outcome: "question", summary: "Done.", question: "Which currency?" });
-  for (const [field, value] of Object.entries({ ...valid, risks: ["risk"] })) {
-    if (["outcome", "summary", "question"].includes(field)) continue;
-    expect(() => parseHandoff({ ...question, [field]: value })).toThrow("change fields");
+  expect(parseHandoff(question)).toEqual({ outcome: "question", summary: "Done.", question: "Which currency?", evidence: [], risks: [] });
+  // What the agent inspected before asking belongs with the question (#34).
+  const inspected = { ...question, evidence: [{ command: "git status --short", observed: "Clean." }], risks: ["Either currency changes totals."] };
+  expect(parseHandoff(inspected)).toEqual({
+    outcome: "question", summary: "Done.", question: "Which currency?",
+    evidence: [{ command: "git status --short", observed: "Clean." }], risks: ["Either currency changes totals."],
+  });
+  for (const [field, value] of Object.entries(valid)) {
+    if (["outcome", "summary", "question", "evidence", "risks"].includes(field)) continue;
+    expect(() => parseHandoff({ ...inspected, [field]: value })).toThrow("change fields");
   }
+  expect(() => parseHandoff({ ...question, evidence: [{ command: "", observed: "x" }] })).toThrow(HandoffError);
   expect(() => parseHandoff({ ...valid, question: "Which currency?" })).toThrow("blocking question");
   for (const path of ["../outside", "/etc/passwd", ".git/config", "a/../b", "./a", "a/", "", "a\\b"]) {
     expect(() => parseHandoff({ ...valid, changed_files: [{ path, reason: "x" }] })).toThrow(HandoffError);
@@ -149,7 +156,7 @@ test("rejects unexplained or missing changes without creating a branch or touchi
     expect(failure.message).toContain(reason);
     expect(failure.message).toContain("Nothing was committed.");
   }
-  await expect(commitHandoff(f.run.runId, { outcome: "question", summary: "?", question: "Which?" }, f.policy, { home: f.home })).rejects.toThrow("asked a question");
+  await expect(commitHandoff(f.run.runId, { outcome: "question", summary: "?", question: "Which?", evidence: [], risks: [] }, f.policy, { home: f.home })).rejects.toThrow("asked a question");
   await expect(git(f.workspace, "symbolic-ref", "-q", "HEAD")).rejects.toThrow();
   expect(await git(f.workspace, "for-each-ref", "refs/heads")).toBe(await git(f.checkout, "for-each-ref", "refs/heads"));
   expect(await git(f.workspace, "status", "--porcelain", "--untracked-files=all")).toBe(status);

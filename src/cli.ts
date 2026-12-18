@@ -93,6 +93,8 @@ function details(result: ImplementationResult) {
   if (result.outcome === "question") {
     console.log(`Question for the maintainer: ${line(result.question)}`);
     console.log(`Agent summary:\n${indent(result.summary)}`);
+    if (result.evidence.length) console.log(`What the agent inspected:\n${result.evidence.map(item => `  - ${line(item.command)}\n${indent(item.observed)}`).join("\n")}`);
+    if (result.risks.length) console.log(`Risks the agent noted:\n${result.risks.map(risk => `  - ${line(risk)}`).join("\n")}`);
     diagnostic(`Run ${run.runId} stopped: the agent needs a product decision before implementing. Nothing was committed.`
       + ` Workspace preserved: ${run.workspace.path}. Record: ${result.record}.`
       + " Answer on the issue, then resubmit with --restart for a fresh attempt; this one is kept.");

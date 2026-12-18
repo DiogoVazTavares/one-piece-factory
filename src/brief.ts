@@ -113,6 +113,6 @@ Return the final response as JSON matching the provided schema.
 - evidence: the commands you ran and what you observed. self_review: what reviewing the diff found.
 - risks: unverified behavior, assumptions and limitations, or an empty list.
 - pull_request: a title and description following the repository's conventions and templates, linking the issue. Do not claim independent verification; the factory adds its own results.
-- outcome "question": the summary and the single question. Use empty arrays for changed_files, setup, checks, evidence and risks, and null for all other change fields.
+- outcome "question": the summary and the single question. You may include evidence and risks from your investigation. Use empty arrays for changed_files, setup and checks, and null for all other change fields.
 `;
 }

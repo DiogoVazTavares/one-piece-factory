@@ -5,7 +5,7 @@
 // against GitHub before anything is retried, so a retry cannot create a second branch or draft.
 // The factory never merges, never rebases and never waits for CI.
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DraftBodyError, pullRequestBody } from "./draft-body";
 import { EligibilityError, dependencyRepository, type EligibleIssue, type IssueComment, type IssueSnapshot } from "./eligibility";
 import { factoryGit } from "./factory-git";
@@ -154,10 +154,10 @@ async function confirmLink(github: GitHub, repository: Repository, number: numbe
   throw new PublishStepError(unavailable ? `Cannot confirm the link to issue #${issue} with GitHub.` : `GitHub does not list issue #${issue} among the issues this draft closes.`);
 }
 
-function git(cwd: string, args: string[], obstacle: string, timeoutMs = 60_000) {
+function git(cwd: string, args: string[], obstacle: string, timeoutMs = 60_000, stdin?: Uint8Array) {
   return factoryGit(args, obstacle, timeoutMs, {
     cwd, env: { LC_ALL: "C" }, fail: message => new PublishStepError(message), classify: () => undefined,
-  });
+  }, stdin);
 }
 
 async function remoteBranch(run: ReadyRun, branch: string): Promise<string | null> {
@@ -195,11 +195,60 @@ async function reconciled<T>(description: string, action: () => Promise<T>, reco
   throw failure;
 }
 
+/** A few names, then a count, so a large build tree keeps the cleanup line short. */
+function names(paths: string[]) {
+  return paths.length <= 5 ? paths.join(", ") : `${paths.slice(0, 5).join(", ")} and ${paths.length - 5} more`;
+}
+
+/** Return a reason to keep the workspace unless every match comes from a published rule. */
+async function checkIgnoredOutput(workspace: string, commit: string, paths: string[]): Promise<string | null> {
+  const unknown = "cannot verify the workspace's ignore rules";
+  // A lossy UTF-8 conversion could identify a different file.
+  if (paths.some(path => path.includes("\ufffd"))) return unknown;
+  const input = new TextEncoder().encode(paths.join("\0") + "\0");
+  const matches = await git(workspace, ["check-ignore", "--verbose", "--stdin", "-z"], unknown, 60_000, input);
+  // Git emits source, line number, pattern and input path, each terminated by NUL.
+  const fields = matches.split("\0");
+  if (fields.pop() !== "" || fields.length !== paths.length * 4) return unknown;
+  const sources = new Set<string>();
+  const local: string[] = [];
+  for (const [i, path] of paths.entries()) {
+    const source = fields[i * 4];
+    if (!source || fields[i * 4 + 3] !== path) return unknown;
+    if (source === ".gitignore" || (basename(source) === ".gitignore" && path.startsWith(dirname(source) + "/"))) {
+      sources.add(source);
+    } else local.push(path);
+  }
+  if (local.length) return `${names(local)} ${local.length === 1 ? "is" : "are"} ignored only by local exclude rules and ${local.length === 1 ? "was" : "were"} never published`;
+
+  // Status can hide local edits (e.g. skip-worktree). Compare the actual bytes once per source.
+  for (const source of sources) {
+    const published = await git(workspace, ["rev-parse", "--verify", `${commit}:${source}`], unknown);
+    const current = await git(workspace, ["hash-object", "--no-filters", "--", source], unknown);
+    if (current.trim() !== published.trim()) return `${source} differs from the published commit`;
+  }
+  return null;
+}
+
+/**
+ * Removes the workspace once everything in it is published. Output ignored by a .gitignore in
+ * the published commit, such as `__pycache__` from running tests, is the project's build output
+ * and is discarded. Anything ignored only by local rules (`.git/info/exclude`, global excludes)
+ * may be private, so its presence keeps the workspace, as do changes and untracked files.
+ */
 async function removeWorkspace(run: ReadyRun, commit: string): Promise<Cleanup> {
   const workspace = run.workspace.path;
+  let discarded: string[] = [];
   try {
-    const status = await git(workspace, ["status", "--porcelain=v1", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none"], "Cannot read the workspace status.");
-    if (status.trim()) return { removed: false, detail: `retained ${workspace}: it has changes that were not published` };
+    const status = await git(workspace, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none"], "Cannot read the workspace status.");
+    const entries = status.split("\0").filter(Boolean);
+    if (entries.some(entry => !entry.startsWith("!! "))) return { removed: false, detail: `retained ${workspace}: it has changes that were not published` };
+    const ignored = entries.map(entry => entry.slice(3));
+    if (ignored.length) {
+      const reason = await checkIgnoredOutput(workspace, commit, ignored);
+      if (reason) return { removed: false, detail: `retained ${workspace}: ${reason}` };
+      discarded = ignored;
+    }
     const head = (await git(workspace, ["rev-parse", "--verify", "HEAD"], "Cannot read the workspace HEAD.")).trim();
     if (head !== commit) return { removed: false, detail: `retained ${workspace}: its HEAD is not the published commit` };
     await git(run.checkout, ["worktree", "remove", "--", workspace], "Cannot remove the workspace.", 120_000);
@@ -207,7 +256,7 @@ async function removeWorkspace(run: ReadyRun, commit: string): Promise<Cleanup> 
     if (error instanceof RunStopped) throw error;
     return { removed: false, detail: `retained ${workspace}: ${error instanceof Error ? error.message : "removal failed"}` };
   }
-  return { removed: true, detail: `removed ${workspace}` };
+  return { removed: true, detail: `removed ${workspace}${discarded.length ? `, discarding ignored build output: ${names(discarded)}` : ""}` };
 }
 
 /**
