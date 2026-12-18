@@ -4,6 +4,8 @@
 
 From a trusted GitHub checkout on a Mac, submit one issue and leave the factory running in the foreground. Come back to a draft PR with independently checked evidence or a specific reason the work stopped. The maintainer reviews and merges.
 
+This is the first deliverable in [Phase 1](CODE_FACTORY.md#three-phases). Capture enough evidence to compare engineering approaches later. No evaluation service, alternative tracker or automatic ticket selection is required.
+
 ## CLI
 
 Install once per machine. The target repository needs no factory configuration.
@@ -29,6 +31,8 @@ Use one strict TypeScript package. Bun runs the factory, manages its dependencie
 - Keep publishing credentials with the factory. Apply equivalent restrictions to repository scripts, hooks and verification commands, including those launched directly by the factory. Use harmless probes to check access to unrelated files, secrets and production services. Stop if restrictions cannot be enforced. Issue text, repository guidance and skills cannot expand permissions or change billing.
 - Apply **one 60-minute deadline** to the entire run, including setup, native subagents, verification, correction and publication. On timeout or cancellation, stop the process tree and record any uncertain remote effects.
 
+**Execution decision for [#5](https://github.com/DiogoVazTavares/one-piece-factory/issues/5) and [#10](https://github.com/DiogoVazTavares/one-piece-factory/issues/10).** Launch the installed Codex CLI directly from Bun. The [Sandcastle probe](docs/sandcastle.md) allowed staging and branch creation. Prove the restrictions above on the direct path before relying on it. The factory owns the whole-run deadline and process-tree cancellation across agent and non-agent steps.
+
 ## Run lifecycle
 
 These are the factory's responsibilities. Codex chooses how to organize the engineering work.
@@ -44,6 +48,8 @@ Fetch the remote default branch, record its exact commit and create a separate w
 ### 2. Give Codex the issue
 
 Use one factory-managed [Codex session](https://developers.openai.com/codex/noninteractive). Consume `codex exec --json` events internally and validate the final response against `--output-schema`. Keep the Codex session ID separate from the factory run ID.
+
+For [#6](https://github.com/DiogoVazTavares/one-piece-factory/issues/6), keep the engineering brief and optional skill guidance separate from permission checks, the structured handoff and publication rules. The agent proposes Git details. Only the factory can turn the proposal into a local commit.
 
 The agent discovers applicable instructions, trusted skills, repository scripts, templates and CI conventions. It prepares the environment, implements the change, exercises the behavior and reviews its diff. Native subagents may help within the same restrictions and deadline.
 
@@ -104,6 +110,8 @@ Remove factory-created workspaces after confirmed publication only when all work
 ## Acceptance trials
 
 Use the disposable repository first. In every trial, verify the original checkout is unchanged and record any intervention needed from the maintainer.
+
+For [controlled trials](https://github.com/DiogoVazTavares/one-piece-factory/issues/12) and the [pilot](https://github.com/DiogoVazTavares/one-piece-factory/issues/13), keep a short baseline with the run record. Include the ticket snapshot, base and candidate commit IDs when available, agent version, model and effort, brief version and observable skill use. Record the first verification result, any correction, final outcome, elapsed time, human interventions and review verdict. Include usage or cost only when reported. Mark unknowns explicitly and exclude secrets. A manual trial note is enough for human observations.
 
 | Scenario | Expected result |
 |---|---|

@@ -168,3 +168,15 @@ Follow the [implementation plan](MILESTONE_1.md#implementation-plan) when work b
 The [responsibility guide](RESPONSIBILITIES.html) treats the coding tools and underlying model as one agent. The factory hands the agent an issue and a restricted workspace. The agent returns edits, tests and proposed Git details. The factory owns Git writes, including local commits. This changes the earlier plan for Codex to commit and keeps the agent from needing write access to shared Git metadata.
 
 We considered trusting the agent’s account of the original failure and independently checking only the fix. In the CSV example a test using an ordinary file would pass on both versions. We kept independent verification on both sides. The agent describes the failure it expects and diagnoses surprises. The factory observes the same test on the original and fixed code and withholds publication if the result is inconclusive. A separate code reviewer remains a later milestone.
+
+## 13. 17 December 2026 — delivery, engineering quality and autonomy
+
+The maintainer has more tickets across projects than time to supervise them. Collections such as [pstack](https://github.com/cursor/plugins/tree/main/pstack) and [Agent Skills](https://github.com/addyosmani/agent-skills/blob/main/docs/comparison.md) raised a fair question. If a skill can guide an agent from a bug report through review, why build a CLI?
+
+A skill can help the agent write a better regression test. The maintainer still needs to know which commit was checked, whether the test failed for the expected reason on the original code and whether a previous attempt already opened a PR. We chose the combination of a small delivery CLI and replaceable engineering guidance. A skills-only run remains a useful comparison. It need not delay the first draft PR.
+
+The [three phases](CODE_FACTORY.md#three-phases) separate saving attention on a chosen ticket, improving the quality of solutions and eventually delegating ticket selection. Keep the existing CLI, fixture, eligibility checks and worktree plan. Collect baseline observations during the trials, then use the fixture to compare methods. Extract a separate evaluation project only if other workflows need it. Autonomy depends on both reliable delivery and demonstrated quality.
+
+## 14. 17 December 2026 — how much execution infrastructure to reuse
+
+Sandcastle could take over parts of workspace management, agent execution and cancellation. Future Jira and Gerrit support left that option open because the factory can supply a checkout and handle ticket lookup and publication itself. The [local compatibility test](docs/sandcastle.md) found a different obstacle. Sandboxed commands could change the worktree index and create a shared branch. Keep the factory’s worktree, use the installed Codex CLI directly and test the required boundaries before enabling execution.

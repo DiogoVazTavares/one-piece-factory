@@ -1,6 +1,8 @@
 # One Piece Factory
 
-Turn one GitHub issue into a pull request for human review.
+Turn one GitHub issue into a verified draft pull request for human review.
+
+The [three phases](CODE_FACTORY.md#three-phases) start with reliable delivery on explicit request. We’ll use controlled trials to learn which engineering skills improve the work, then consider opt-in ticket selection across projects. You decide what to merge.
 
 **In development.** The CLI installs locally, validates commands, checks GitHub issue eligibility and prepares an isolated worktree with a run record. The agent is not connected yet; after preparing the workspace the run exits unsuccessfully and keeps it.
 
@@ -53,6 +55,7 @@ The factory will use strict TypeScript and Bun for execution, package management
 - [Factory and Agent responsibilities](RESPONSIBILITIES.html) compares the agreed design with earlier options. Open the file locally in a browser to try the CSV scenarios.
 - [Milestone one](MILESTONE_1.md) covers the CLI, implementation plan, acceptance trials and `budget` pilot.
 - [Design and roadmap](CODE_FACTORY.md) explains the architecture and later milestones.
+- [Sandcastle compatibility](docs/sandcastle.md) records the local execution test and the decision for issue #5.
 - [Design history](DESIGN_HISTORY.md) records decisions, alternatives and trade-offs.
 - [Git workflow](docs/git-workflow.md) covers branch names, commits and pull requests.
 
