@@ -21,14 +21,16 @@ test("a terminal gets one status line rewritten in place, with milestones kept a
   now = 65_000;
   progress.event(command("item.started"));
   progress.event(command("item.completed", 0));
+  progress.event({ type: "turn.completed" } as AgentEvent);
+  progress.event({ type: "item.completed", item: { type: "agent_message" } } as AgentEvent);
   progress.step("Validating the agent's result");
   progress.done();
   expect(output).toEqual([
     "[00:00] Codex session started\n",
     "\r\x1b[2K[01:05] Running npm test",
     "\r\x1b[2K[01:05] Ran npm test · 1 command",
-    "\r\x1b[2K", "[01:05] Validating the agent's result\n", "\r\x1b[2K[01:05] Ran npm test · 1 command",
-    "\r\x1b[2K",
+    "\r\x1b[2K", "[01:05] Codex finished: 1 command\n",
+    "[01:05] Validating the agent's result\n",
   ]);
   // The status line stays narrower than the terminal.
   const narrow: string[] = [];
@@ -73,4 +75,26 @@ test("the brief quotes the issue and keeps the newest comments and the most rele
 
 test("agent-written text cannot send terminal control sequences", () => {
   expect(printable("ok\r\nnext\x1b[2J\x07\ttab\u009b")).toBe("ok\nnext\ufffd[2J\ufffd\ttab\ufffd");
+});
+
+test("a long command refreshes elapsed time without events and done stops the timer", async () => {
+  let now = 0;
+  const output: string[] = [];
+  const progress = createProgress({ mode: "live", write: text => output.push(text), clock: () => now });
+  progress.event(command("item.started"));
+  now = 3000;
+  await Bun.sleep(1100);
+  progress.done();
+  expect(output).toContain("\r\x1b[2K[00:03] Running npm test");
+  const count = output.length;
+  await Bun.sleep(1100);
+  expect(output).toHaveLength(count);
+});
+
+test("the summary pluralizes web searches", () => {
+  const output: string[] = [];
+  const progress = createProgress({ mode: "plain", write: text => output.push(text) });
+  for (let i = 0; i < 2; i++) progress.event({ type: "item.completed", item: { type: "web_search" } } as AgentEvent);
+  progress.event({ type: "turn.completed" } as AgentEvent);
+  expect(output.join("")).toContain("2 web searches");
 });

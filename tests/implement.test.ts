@@ -233,3 +233,18 @@ test("one-piece run --verbose reports the agent's question with sanitized event 
   expect(result.stderr).not.toContain("PRIVATE_");
   expect(await checkoutState(result.checkout)).toEqual(result.before);
 }, SLOW);
+
+test("plain and verbose stderr escape untrusted branches and filenames, including failure diagnostics", async () => {
+  const unsafe = "untrusted\x1b[0m\u009b";
+  for (const args of [[], ["--verbose"]]) {
+    const badBranch = { ...change, branch: "fix/42-" + unsafe };
+    const badFile = { ...change, changed_files: [...change.changed_files, { path: unsafe + "\nforged", reason: "missing" }] };
+    for (const proposal of [badBranch, badFile]) {
+      const result = await submit({ edits: EDITS, events: [started, completed, message(proposal)] }, args);
+      expect(result.stderr).toContain("stopped while committing");
+      expect(result.stderr).toContain("untrusted\ufffd[0m\ufffd");
+      expect(result.stderr).not.toMatch(/[\x1b\u009b\r]|\nforged/);
+      expect(result.stdout).not.toContain("Candidate:");
+    }
+  }
+}, SLOW);

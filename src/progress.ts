@@ -1,6 +1,7 @@
 // Progress for a foreground run. Every line comes from the factory's own steps or from the
 // sanitized Codex events, using their types, counts and recognized operation names. Nothing asks
 // a model to summarize, and nothing shows commands, paths, messages or output from the session.
+import { printableLine } from "./printable";
 import type { AgentEvent } from "./agent";
 
 /**
@@ -37,7 +38,7 @@ function elapsed(ms: number) {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+const plural = (count: number, noun: string, multiple = noun + "s") => `${count} ${count === 1 ? noun : multiple}`;
 
 type Activity = { text: string; quiet?: boolean };
 
@@ -50,13 +51,19 @@ export function createProgress(options: ProgressOptions): Progress {
   let tokens: { input: number; output: number } | null = null;
   let status = "";
   let lastLine = "";
+  let finished = false;
 
   const stamp = () => `[${elapsed(clock() - started)}]`;
+  function clearStatus() {
+    if (ticker) clearInterval(ticker);
+    ticker = null;
+    if (status) write("\r\x1b[2K");
+    status = "";
+  }
   const line = (text: string) => {
-    if (mode === "live" && status) write("\r\x1b[2K");
-    write(`${stamp()} ${text}\n`);
+    clearStatus();
+    write(`${stamp()} ${printableLine(text)}\n`);
     lastLine = text;
-    if (mode === "live" && status) draw(status);
   };
   const totals = () => [
     counts.commands ? plural(counts.commands, "command") : "",
@@ -117,12 +124,15 @@ export function createProgress(options: ProgressOptions): Progress {
     step: line,
     event(event) {
       if (mode === "verbose") write(`${stamp()}   ${JSON.stringify(event)}\n`);
+      // Codex can send the final agent_message after turn.completed.
+      if (finished) return;
+      finished = event.type === "turn.completed" || event.type === "turn.failed";
       if (event.type === "thread.started") return line("Codex session started");
       if (event.type === "turn.completed") {
         if (event.usage) tokens = { input: event.usage.inputTokens, output: event.usage.outputTokens };
         const summary = [plural(counts.commands, "command"), counts.failed ? `${counts.failed} failed` : "",
           // Codex may edit through shell commands, which report no file changes.
-          counts.files ? `${plural(counts.files, "file")} edited` : "", counts.searches ? plural(counts.searches, "web search") : "",
+          counts.files ? `${plural(counts.files, "file")} edited` : "", counts.searches ? plural(counts.searches, "web search", "web searches") : "",
           counts.helpers ? plural(counts.helpers, "helper") : "",
           tokens ? `${tokens.input.toLocaleString("en-US")} input and ${tokens.output.toLocaleString("en-US")} output tokens` : ""];
         return line(`Codex finished: ${summary.filter(Boolean).join(", ")}`);
@@ -133,11 +143,6 @@ export function createProgress(options: ProgressOptions): Progress {
       if (mode === "live") draw(activity.text);
       else if (!activity.quiet && activity.text !== lastLine) line(activity.text);
     },
-    done() {
-      if (ticker) clearInterval(ticker);
-      ticker = null;
-      if (mode === "live" && status) write("\r\x1b[2K");
-      status = "";
-    },
+    done: clearStatus,
   };
 }

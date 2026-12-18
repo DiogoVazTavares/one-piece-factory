@@ -2,7 +2,7 @@ import { checkEligibility, EligibilityError } from "./eligibility";
 import { ExistingWorkError, prepareWorkspace, WorkspaceError } from "./workspace";
 import { version } from "../package.json";
 import { parseArguments, UsageError } from "./arguments";
-import { printable } from "./printable";
+import { printable, printableLine as line } from "./printable";
 import { ImplementationError, implementIssue, type ImplementationResult } from "./implement";
 import { createProgress, progressMode } from "./progress";
 
@@ -35,7 +35,7 @@ cancellation handling will arrive later.
 `;
 
 const indent = (text: string) => printable(text).trim().split("\n").map(line => `    ${line}`).join("\n");
-const line = (text: string) => printable(text).replace(/[\n\t]/g, " ");
+const diagnostic = (text: string) => console.error(line(text));
 
 /** The agent's account stays separate from anything the factory established itself. */
 function report(result: ImplementationResult) {
@@ -43,7 +43,7 @@ function report(result: ImplementationResult) {
   if (result.outcome === "question") {
     console.log(`Question for the maintainer: ${line(result.question)}`);
     console.log(`Agent summary:\n${indent(result.summary)}`);
-    console.error(`Run ${run.runId} stopped: the agent needs a product decision before implementing. Nothing was committed.`
+    diagnostic(`Run ${run.runId} stopped: the agent needs a product decision before implementing. Nothing was committed.`
       + ` Workspace preserved: ${run.workspace.path}. Record: ${result.record}.`
       + " Answer on the issue; until restart is available, remove this run (see the README) to resubmit.");
     return 1;
@@ -64,7 +64,7 @@ function report(result: ImplementationResult) {
   console.log(`  Self-review:\n${indent(handoff.selfReview)}`);
   console.log(`  Risks:${handoff.risks.length ? `\n${handoff.risks.map(risk => `  - ${line(risk)}`).join("\n")}` : " none reported"}`);
   console.log(`Suggested pull request: ${line(handoff.pullRequest.title)}`);
-  console.error(`Run ${run.runId}: independent verification and publication are not implemented yet.`
+  diagnostic(`Run ${run.runId}: independent verification and publication are not implemented yet.`
     + ` The candidate commit and workspace are preserved: ${run.workspace.path}. Record: ${result.record}.`);
   return 1;
 }
@@ -80,43 +80,43 @@ export async function main(args: readonly string[]): Promise<number> {
           mode: progressMode({ verbose: command.verbose, terminal: process.stderr.isTTY === true }),
           write: text => process.stderr.write(text), columns: process.stderr.columns,
         });
+        let result: ImplementationResult;
         try {
           progress.step("Checking issue eligibility");
           const issue = await checkEligibility(command.issue);
-          console.log(`Eligible: ${issue.url} — ${issue.title}`);
+          console.log(line(`Eligible: ${issue.url} — ${issue.title}`));
           progress.step("Preparing an isolated workspace");
           const run = await prepareWorkspace(issue);
-          console.log(`Run ${run.runId}: workspace ${run.workspace.path}`);
-          console.log(`Base: ${run.base.remote}/${run.base.branch} at ${run.base.commit}`);
-          const result = await implementIssue(run, { progress });
-          progress.done();
-          return report(result);
+          console.log(line(`Run ${run.runId}: workspace ${run.workspace.path}`));
+          console.log(line(`Base: ${run.base.remote}/${run.base.branch} at ${run.base.commit}`));
+          result = await implementIssue(run, { progress });
         } finally {
           progress.done();
         }
+        return report(result);
       }
     }
   } catch (error) {
     if (error instanceof EligibilityError) {
-      console.error(`Cannot start: ${error.message} No work was started.`);
+      diagnostic(`Cannot start: ${error.message} No work was started.`);
       return 1;
     }
     if (error instanceof ExistingWorkError) {
-      console.error(`${error.message} No new work was started.`);
+      diagnostic(`${error.message} No new work was started.`);
       return 1;
     }
     if (error instanceof ImplementationError) {
-      console.error(`Run ${error.runId} stopped while ${error.step}: ${error.message}`
+      diagnostic(`Run ${error.runId} stopped while ${error.step}: ${error.message}`
         + ` Last completed step: ${error.lastCompletedStep}. Workspace preserved: ${error.workspace}. Record: ${error.recordPath}.`);
       return 1;
     }
     if (error instanceof WorkspaceError) {
       const record = error.runId ? ` Run ${error.runId} stopped; record: ${error.recordPath}.` : " No work was started.";
-      console.error(`Cannot prepare the workspace: ${error.message}${record}`);
+      diagnostic(`Cannot prepare the workspace: ${error.message}${record}`);
       return 1;
     }
     if (!(error instanceof UsageError)) throw error;
-    console.error(`Error: ${error.message}\n\n${HELP}`);
+    console.error(`Error: ${line(error.message)}\n\n${HELP}`);
     return 2;
   }
 }
