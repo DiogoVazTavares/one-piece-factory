@@ -174,6 +174,9 @@ export type AgentOptions = {
   home?: string;
   /** Per-run model or effort, overriding the user's Codex configuration. */
   preferences?: Partial<Preferences>;
+  /** Absolute run deadline, including authentication and isolation checks. */
+  deadline?: Date;
+  /** Additional limit on the session itself. */
   timeoutMs?: number;
   /** Called with each sanitized event, for progress. */
   onEvent?: (event: AgentEvent) => void;
@@ -241,10 +244,18 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
 
   const run = await loadRun(runId, { home });
   if (run.state !== "ready" || run.workspace.path !== policy.workspace) throw new AgentError(`Run ${runId} is not ready for the agent.`);
+  function remainingTime(at: Date) {
+    const remaining = options.deadline ? options.deadline.getTime() - at.getTime() : Infinity;
+    if (!(remaining > 0)) throw new AgentError("The run's deadline passed before Codex could start. The workspace is preserved.");
+    return Math.min(remaining, options.timeoutMs ?? 60 * 60_000);
+  }
+  remainingTime(now());
   const { version } = await checkAuthentication(policy);
   await confirmIsolation(policy, run, { home });
   const requested = { ...await readPreferences(policy.codexHome), ...options.preferences };
-  const startedAt = now().toISOString();
+  const start = now();
+  const remaining = remainingTime(start);
+  const startedAt = start.toISOString();
   const env = { ...sandboxEnvironment(policy), CODEX_HOME: policy.codexHome };
   let child;
   try {
@@ -252,31 +263,34 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
   } catch {
     throw new AgentError("Cannot launch Codex.");
   }
-  child.stdin.write(options.prompt);
-  await child.stdin.end();
 
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
     child.kill("SIGTERM");
     setTimeout(() => child.kill("SIGKILL"), 10_000).unref();
-  }, options.timeoutMs ?? 60 * 60_000);
+  }, remaining);
 
   let stderr: string;
   let status: number;
   let session: Awaited<ReturnType<typeof readEvents>>;
   try {
+    child.stdin.write(options.prompt);
+    await child.stdin.end();
     [stderr, status, session] = await Promise.all([
       diagnosticTail(child.stderr), child.exited, readEvents(child.stdout, eventsPath, options.onEvent),
     ]);
   } catch {
     child.kill("SIGKILL");
     await child.exited;
+    if (timedOut) throw new AgentError("Codex did not finish before the deadline. The workspace is preserved.");
     throw new AgentError("Cannot record the Codex event stream.");
   } finally {
     clearTimeout(timer);
   }
   const { sessionId, usage, failure, message } = session;
+  // A busy event loop can deliver a completed process before its timeout callback.
+  if (options.deadline && now() >= options.deadline) timedOut = true;
 
   let result: unknown = null;
   let reason: string | null = null;

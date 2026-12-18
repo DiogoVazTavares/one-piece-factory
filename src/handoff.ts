@@ -295,7 +295,7 @@ async function runHooks(run: ReadyRun, policy: ExecutionPolicy, message: string)
   }
 }
 
-export type CommitOptions = { home?: string; now?: () => Date };
+export type CommitOptions = { home?: string; now?: () => Date; deadline?: Date };
 
 /**
  * Turns an accepted proposal into a local commit on a new branch and records the branch and
@@ -312,7 +312,11 @@ export async function commitHandoff(runId: string, handoff: Proposal | QuestionH
   const loaded = await loadRun(runId, { home });
   if (loaded.state !== "ready" || loaded.workspace.branch !== null) throw new HandoffError(`Run ${runId} cannot take a commit in its current state.`);
   if (loaded.workspace.path !== policy.workspace) throw new HandoffError("The execution policy belongs to another workspace.");
+  function checkDeadline() {
+    if (options.deadline && now() >= options.deadline) throw new HandoffError("The run's deadline passed. Nothing was committed.");
+  }
   await checkProposal(loaded, handoff);
+  checkDeadline();
   let run = await selectBranch(runId, handoff.branch, options);
 
   let step = "staging the proposed files";
@@ -338,6 +342,7 @@ export async function commitHandoff(runId: string, handoff: Proposal | QuestionH
     const messageFile = join(directory, "commit-message");
     await writeFile(messageFile, message, { mode: 0o600 });
     try {
+      checkDeadline();
       await git(workspace, ["commit", "--no-verify", "--quiet", "--cleanup=strip", "-F", messageFile], "Cannot create the commit. Check your Git identity and signing configuration.");
     } finally {
       await rm(messageFile, { force: true });

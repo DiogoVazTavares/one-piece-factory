@@ -69,11 +69,9 @@ export async function implementIssue(prepared: ReadyRun, options: ImplementOptio
     await writeFile(join(paths.directory, "brief.md"), prompt, { mode: 0o600 });
 
     step = "running Codex";
-    const remaining = deadline.getTime() - now().getTime();
-    if (remaining <= 0) throw new AgentError("The run's deadline passed before Codex could start. The workspace is preserved.");
     progress?.step("Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex");
     const { result } = await runAgent(runId, policy, {
-      prompt, schema: HANDOFF_SCHEMA, home, now, timeoutMs: remaining, ...(options.preferences ? { preferences: options.preferences } : {}),
+      prompt, schema: HANDOFF_SCHEMA, home, now, deadline, ...(options.preferences ? { preferences: options.preferences } : {}),
       onEvent: event => progress?.event(event),
     });
 
@@ -91,7 +89,7 @@ export async function implementIssue(prepared: ReadyRun, options: ImplementOptio
 
     step = "committing the candidate";
     progress?.step(`Checking the proposed files and committing them on ${handoff.branch}`);
-    const run = await commitHandoff(runId, handoff, policy, { home, now });
+    const run = await commitHandoff(runId, handoff, policy, { home, now, deadline });
     return { outcome: "candidate", run, record: paths.record, handoff };
   } catch (error) {
     const known = KNOWN.some(type => error instanceof type);

@@ -153,7 +153,7 @@ test("stops and records the step when the issue cannot be read, the deadline pas
   const late = await fixture({ events: [started, completed, message(change)] });
   const expired = await implementIssue(late.run, { ...late.options, deadline: new Date(Date.now() - 1000) }).catch(error => error);
   expect(expired.message).toContain("deadline passed before Codex could start");
-  expect((await late.calls()).map(call => call.args[0])).not.toContain("exec");
+  expect(await late.calls()).toEqual([]);
 
   const limited = await fixture({ events: [started, { type: "turn.failed", error: { message: "You've hit your usage limit. PRIVATE_DIAGNOSTIC" } }], exit: 1 });
   const quota = await implementIssue(limited.run, limited.options).catch(error => error);
@@ -248,4 +248,30 @@ test("plain and verbose stderr escape untrusted branches and filenames, includin
       expect(result.stdout).not.toContain("Candidate:");
     }
   }
+}, SLOW);
+
+test("time spent signing in counts against the deadline and can prevent exec", async () => {
+  const f = await fixture({ edits: EDITS, events: [started, completed, message(change)] });
+  const start = new Date();
+  const deadline = new Date(start.getTime() + 10_000);
+  // Advance the clock when the fake CLI has begun the authentication sequence.
+  const now = () => existsSync(join(f.bin, "calls.jsonl")) ? deadline : start;
+  await expect(implementIssue(f.run, { ...f.options, deadline, now })).rejects.toThrow("deadline passed before Codex could start");
+  const calls = (await f.calls()).map(call => call.args[0]);
+  expect(calls).toContain("login");
+  expect(calls).not.toContain("exec");
+  expect((await loadRun(f.run.runId, { home: f.home })).state).toBe("failed");
+}, SLOW);
+
+test("a result that expires during validation cannot create a branch or commit", async () => {
+  const f = await fixture({ edits: EDITS, events: [started, completed, message(change)] });
+  const start = new Date();
+  const deadline = new Date(start.getTime() + 10_000);
+  const now = () => f.output.some(line => line.includes("Validating")) ? deadline : start;
+  await expect(implementIssue(f.run, { ...f.options, deadline, now })).rejects.toThrow("deadline");
+  const run = await loadRun(f.run.runId, { home: f.home });
+  expect(run.state).toBe("failed");
+  expect(run.workspace.branch).toBeNull();
+  expect(await git(run.workspace.path, "rev-parse", "HEAD")).toBe(run.base!.commit);
+  expect(await readFile(join(run.workspace.path, "total.js"), "utf8")).toBe(FIXED);
 }, SLOW);
