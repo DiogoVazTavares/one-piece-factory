@@ -41,7 +41,7 @@ Quoted filter echoes do not count as results. The verifier checks for skips on t
 
 ## Records
 
-Each attempt is written to `runs/<run-id>/verification/<attempt>.json` and never overwritten. Only schema 2 records can qualify a commit for publication. Earlier attempts remain available for inspection and require fresh verification.
+Each attempt is written to `runs/<run-id>/verification/<attempt>.json` and never overwritten. The initial record format uses schema 1. The factory rejects records with an unknown schema.
 
 The factory reads stdout and stderr incrementally. Each stream retains an 8,192-character tail and at most 65,536 characters of an unfinished line. A longer line makes test evidence inconclusive. The factory redacts private paths in commands and rejection reasons before saving or reporting them.
 

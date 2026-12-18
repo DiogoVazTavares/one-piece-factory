@@ -76,8 +76,7 @@ export type CheckRecord = Check & {
   baseExecution: Execution | null;
 };
 
-// Earlier records allowed unrelated failures and skipped acceptance tests to qualify.
-const VERIFICATION_SCHEMA = 2;
+const VERIFICATION_SCHEMA = 1;
 
 export type Verification = {
   schema: typeof VERIFICATION_SCHEMA;

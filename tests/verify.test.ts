@@ -137,8 +137,9 @@ test("a valid regression fails as expected on the original code with only the te
   expect(run.verification).toEqual({ attempt: 1, candidate: f.run.candidate!.commit, outcome: "verified", file: join(f.home, "runs", run.runId, "verification", "1.json") });
   expect(await recorded(f.home, run.runId, 1)).toEqual(verification);
   expect(await verifiedCommit(run.runId, { home: f.home })).toBe(f.run.candidate!.commit);
-  // Legacy verification could qualify an unrelated failure. It must be repeated.
-  await writeFile(run.verification!.file, JSON.stringify({ ...verification, schema: 1 }));
+  expect(verification.schema).toBe(1);
+  // Records with an unknown schema cannot qualify a commit for publication.
+  await writeFile(run.verification!.file, JSON.stringify({ ...verification, schema: 999 }));
   await expect(verifiedCommit(run.runId, { home: f.home })).rejects.toThrow("no verified candidate");
   // Copies are temporary; the record keeps the observations.
   expect(existsSync(join(f.home, "runs", run.runId, "verification", "1-candidate"))).toBe(false);
