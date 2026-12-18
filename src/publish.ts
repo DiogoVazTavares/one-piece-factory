@@ -6,10 +6,10 @@
 // The factory never merges, never rebases and never waits for CI.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { pullRequestBody } from "./draft-body";
-import { EligibilityError, type EligibleIssue, type IssueComment, type IssueSnapshot } from "./eligibility";
+import { DraftBodyError, pullRequestBody } from "./draft-body";
+import { EligibilityError, dependencyRepository, type EligibleIssue, type IssueComment, type IssueSnapshot } from "./eligibility";
 import { factoryGit } from "./factory-git";
-import { GitHubError, githubCLI, type GitHub, type PullRequest, type CiState } from "./publication-github";
+import { DraftRejected, GitHubError, githubCLI, type GitHub, type PullRequest, type CiState } from "./publication-github";
 import { parseHandoff } from "./handoff";
 import type { Progress } from "./progress";
 import {
@@ -55,7 +55,7 @@ export type PublicationResult = {
   testedBase: string;
   currentBase: string;
   /** Whether GitHub reports that the draft will close the issue. */
-  linked: boolean;
+  linked: true;
   ci: CiState;
   cleanup: Cleanup;
   elapsedMs: number;
@@ -102,30 +102,56 @@ export async function attributionPreference(home: string, repository: Repository
 
 // Publication
 
+const commentKey = (comment: IssueComment) => JSON.stringify([comment.author, comment.createdAt, comment.body]);
+
 /** What changed in the issue since the agent was given it. Empty when nothing material did. */
 export function requirementChanges(before: IssueSnapshot, after: IssueSnapshot, seen: IssueComment[], current: IssueComment[]): string[] {
   const changes: string[] = [];
   if (before.title !== after.title) changes.push("its title changed");
   if ((before.body ?? "") !== (after.body ?? "")) changes.push("its description changed");
-  const urls = (snapshot: IssueSnapshot) => snapshot.dependencies.map(dependency => dependency.url).sort().join("\n");
-  if (urls(before) !== urls(after)) changes.push("its dependencies changed");
-  const key = (comment: IssueComment) => JSON.stringify([comment.author, comment.createdAt, comment.body]);
-  const known = new Set(seen.map(key));
-  const added = current.filter(comment => !known.has(key(comment))).length;
-  const removed = seen.length - current.filter(comment => known.has(key(comment))).length;
+  const requirements = (snapshot: IssueSnapshot) => snapshot.dependencies.map(({ url, title, body }) => JSON.stringify([url, title, body])).sort().join("\n");
+  if (requirements(before) !== requirements(after)) changes.push("its dependencies changed");
+  const known = new Set(seen.map(commentKey));
+  const added = current.filter(comment => !known.has(commentKey(comment))).length;
+  const removed = seen.length - current.filter(comment => known.has(commentKey(comment))).length;
   if (added) changes.push(`${added} ${added === 1 ? "comment was" : "comments were"} added or edited`);
   if (removed > 0 && !added) changes.push(`${removed} ${removed === 1 ? "comment was" : "comments were"} removed`);
   return changes;
 }
 
-async function readSeenComments(file: string): Promise<IssueComment[]> {
+function isDiscussion(value: unknown): value is IssueComment[] {
+  return Array.isArray(value) && value.every(comment => comment && typeof comment.body === "string"
+    && (comment.author === null || typeof comment.author === "string")
+    && (comment.createdAt === null || typeof comment.createdAt === "string"));
+}
+
+async function readSeenComments(file: string) {
   try {
-    const data: unknown = JSON.parse(await readFile(file, "utf8"));
-    if (!Array.isArray(data) || !data.every(entry => entry && typeof entry === "object" && typeof (entry as IssueComment).body === "string")) throw new Error("invalid");
-    return data as IssueComment[];
+    const { comments, discussions } = JSON.parse(await readFile(file, "utf8"));
+    if (!isDiscussion(comments) || !discussions || typeof discussions !== "object" || Array.isArray(discussions)
+      || !Object.values(discussions).every(isDiscussion)) throw new Error("Invalid discussions");
+    return { comments, discussions: discussions as Record<string, IssueComment[]> };
   } catch {
     throw new PublishStepError("Cannot read the issue comments the agent was given, so changes to the requirements cannot be ruled out.");
   }
+}
+
+async function confirmLink(github: GitHub, repository: Repository, number: number, issue: number, delay: number) {
+  const target = `${repository.nameWithOwner}#${issue}`.toLowerCase();
+  let unavailable = false;
+  for (let look = 0; look < 3; look++) {
+    if (look) await Bun.sleep(delay);
+    checkpoint();
+    try {
+      const issues = await github.closingIssues(repository, number);
+      if (issues.some(entry => entry.toLowerCase() === target)) return;
+      unavailable = false;
+    } catch (error) {
+      if (error instanceof RunStopped) throw error;
+      unavailable = true;
+    }
+  }
+  throw new PublishStepError(unavailable ? `Cannot confirm the link to issue #${issue} with GitHub.` : `GitHub does not list issue #${issue} among the issues this draft closes.`);
 }
 
 function git(cwd: string, args: string[], obstacle: string, timeoutMs = 60_000) {
@@ -146,7 +172,7 @@ async function remoteBranch(run: ReadyRun, branch: string): Promise<string | nul
  * action took effect anyway, looking several times because listings can lag. Only if it plainly
  * did not is the action tried again.
  */
-async function reconciled<T>(description: string, action: () => Promise<T>, reconcile: () => Promise<T | null>, delayMs: number): Promise<{ value: T; reconciled: boolean }> {
+async function reconciled<T>(description: string, action: () => Promise<T>, reconcile: () => Promise<T | null>, delayMs: number, canRetry: (error: unknown) => boolean): Promise<{ value: T; reconciled: boolean }> {
   const supervisor = currentSupervisor();
   const attempt = () => supervisor ? supervisor.remoteEffect(description, action) : action();
   let failure: unknown;
@@ -164,6 +190,7 @@ async function reconciled<T>(description: string, action: () => Promise<T>, reco
       const existing = await reconcile();
       if (existing !== null) return { value: existing, reconciled: true };
     }
+    if (!canRetry(failure)) break;
   }
   throw failure;
 }
@@ -171,7 +198,7 @@ async function reconciled<T>(description: string, action: () => Promise<T>, reco
 async function removeWorkspace(run: ReadyRun, commit: string): Promise<Cleanup> {
   const workspace = run.workspace.path;
   try {
-    const status = await git(workspace, ["status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"], "Cannot read the workspace status.");
+    const status = await git(workspace, ["status", "--porcelain=v1", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none"], "Cannot read the workspace status.");
     if (status.trim()) return { removed: false, detail: `retained ${workspace}: it has changes that were not published` };
     const head = (await git(workspace, ["rev-parse", "--verify", "HEAD"], "Cannot read the workspace HEAD.")).trim();
     if (head !== commit) return { removed: false, detail: `retained ${workspace}: its HEAD is not the published commit` };
@@ -201,6 +228,7 @@ export async function publishCandidate(runId: string, options: PublishOptions = 
   let lastCompletedStep = loaded.lastCompletedStep;
   let pushed: string | null = null;
   let opened: PullRequest | null = null;
+  let uncertainDraft: string | null = null;
   const fail = (message: string) => new PublishStepError(message);
   const delayMs = options.reconcileDelayMs ?? 2_000;
   const latestRef = `refs/one-piece/runs/${runId}/latest`;
@@ -224,7 +252,17 @@ export async function publishCandidate(runId: string, options: PublishOptions = 
       if (error instanceof EligibilityError) throw fail(`The issue is no longer eligible: ${error.message}`);
       throw error;
     });
-    const changes = requirementChanges(before, fresh.snapshot, seen, await github.readComments(repository, issueNumber));
+    const changes = requirementChanges(before, fresh.snapshot, seen.comments, await github.readComments(repository, issueNumber));
+    if (!changes.length) {
+      for (const dependency of fresh.snapshot.dependencies) {
+        const owner = dependencyRepository(repository.host, dependency);
+        const comments = await github.readComments(owner, dependency.number);
+        const previous = seen.discussions[dependency.url];
+        if (!previous || previous.length !== comments.length || previous.some((entry, i) => commentKey(entry) !== commentKey(comments[i]!))) {
+          changes.push(`the discussion on ${dependency.url} changed`);
+        }
+      }
+    }
     if (changes.length) {
       throw fail(`The issue changed after the agent started: ${changes.join("; ")}. The verified work may no longer match the requirements. Review the issue, then restart.`);
     }
@@ -257,6 +295,11 @@ export async function publishCandidate(runId: string, options: PublishOptions = 
     const atRemote = await remoteBranch(run, branch);
     if (atRemote !== null && atRemote !== commit) throw fail(`Branch ${branch} already exists on remote ${remote} at ${atRemote}, not the verified commit. Nothing was overwritten.`);
 
+    const handoff = await readFile(join(agentDirectory(home, runId, !!run.correction), "result.json"), "utf8").then(data => parseHandoff(JSON.parse(data)), () => null);
+    if (handoff?.outcome !== "change") throw fail("Cannot read the agent's suggested pull request content.");
+    const { title, body: agentBody } = handoff.pullRequest;
+    const body = pullRequestBody({ runId, repository, issue: issueNumber, agentBody, verification, baseBranch, currentBase, attribution });
+
     advance("pushing the verified branch");
     progress?.step(`Pushing the verified commit to ${branch}`);
     let pushReconciled = atRemote === commit;
@@ -270,7 +313,7 @@ export async function publishCandidate(runId: string, options: PublishOptions = 
           const now = await remoteBranch(run, branch);
           if (now !== null && now !== commit) throw fail(`Branch ${branch} appeared on remote ${remote} at ${now}, not the verified commit. Nothing was overwritten.`);
           return now === commit ? "" : null;
-        }, delayMs);
+        }, delayMs, () => true);
       pushReconciled = push.reconciled;
     }
     if (await remoteBranch(run, branch) !== commit) throw fail(`Could not confirm that branch ${branch} on remote ${remote} points at the verified commit.`);
@@ -289,13 +332,18 @@ export async function publishCandidate(runId: string, options: PublishOptions = 
     let prReconciled = pullRequest !== null;
     if (!pullRequest) {
       progress?.step("Opening the draft pull request");
-      const handoff = await readFile(join(agentDirectory(home, runId, !!run.correction), "result.json"), "utf8").then(data => parseHandoff(JSON.parse(data)), () => null);
-      if (handoff?.outcome !== "change") throw fail("Cannot read the agent's suggested pull request content.");
-      const { title, body: agentBody } = handoff.pullRequest;
-      const body = pullRequestBody({ runId, repository, issue: issueNumber, agentBody, verification, baseBranch, currentBase, attribution });
-      const created = await reconciled(`draft pull request for ${branch}`,
-        () => github.createDraft(repository, { title, body, head: branch, base: baseBranch }, paths.directory),
-        findOurs, delayMs);
+      const description = `draft pull request for ${branch}`;
+      const created = await reconciled(description,
+        async () => {
+          uncertainDraft = description;
+          try {
+            return await github.createDraft(repository, { title, body, head: branch, base: baseBranch }, paths.directory);
+          } catch (error) {
+            if (error instanceof DraftRejected) uncertainDraft = null;
+            throw error;
+          }
+        }, findOurs, delayMs, error => error instanceof DraftRejected);
+      uncertainDraft = null;
       pullRequest = created.value;
       prReconciled = created.reconciled;
     }
@@ -314,9 +362,7 @@ export async function publishCandidate(runId: string, options: PublishOptions = 
     if (!confirmed.draft) throw fail(`Pull request ${confirmed.url} is not a draft. The factory does not change it.`);
     if (confirmed.headSha !== commit) throw fail(`Pull request ${confirmed.url} points at ${confirmed.headSha}, not the verified commit ${commit}.`);
     if (confirmed.baseRef !== baseBranch) throw fail(`Pull request ${confirmed.url} targets ${confirmed.baseRef}, not ${baseBranch}.`);
-    const target = `${repository.nameWithOwner}#${issueNumber}`.toLowerCase();
-    const linked = await github.closingIssues(repository, confirmed.number)
-      .then(issues => issues.some(issue => issue.toLowerCase() === target), () => false);
+    await confirmLink(github, repository, confirmed.number, issueNumber, delayMs);
     const publication = {
       branch, commit, pullRequest: { number: confirmed.number, url: confirmed.url },
       testedBase: run.base.commit, currentBase, attribution, publishedAt: now().toISOString(), workspaceRemoved: false,
@@ -325,12 +371,12 @@ export async function publishCandidate(runId: string, options: PublishOptions = 
     let published = await saveRun<PublishedRun>(home, { ...run, state: "published", lastCompletedStep, publication }, now);
 
     // Reporting and tidying after confirmation never undoes the publication.
-    step = "reading the CI state";
+    advance("reading the CI state");
     const ci = await github.ciState(repository, commit).catch((error: unknown): CiState => {
       if (error instanceof RunStopped) throw error;
       return { state: "unknown", total: 0, pending: 0, failing: 0 };
     });
-    step = "cleaning up the workspace";
+    advance("cleaning up the workspace");
     const cleanup = await removeWorkspace(run, commit);
     await git(run.checkout, ["update-ref", "-d", latestRef], "").catch(() => undefined);
     if (cleanup.removed) {
@@ -341,15 +387,18 @@ export async function publishCandidate(runId: string, options: PublishOptions = 
     return {
       run: published, record: paths.record, pullRequest: publication.pullRequest,
       reconciled: { push: pushReconciled, pullRequest: prReconciled },
-      testedBase: run.base.commit, currentBase, linked, ci, cleanup,
+      testedBase: run.base.commit, currentBase, linked: true, ci, cleanup,
       elapsedMs: now().getTime() - Date.parse(run.createdAt),
     };
   } catch (error) {
-    const known = error instanceof PublishStepError || error instanceof GitHubError || error instanceof WorkspaceError || error instanceof EligibilityError || error instanceof RunStopped;
-    let reason = known ? (error as Error).message : "Publication stopped unexpectedly.";
-    if (opened) reason += ` Draft pull request ${opened.url} exists for the verified commit.`;
+    const known = error instanceof PublishStepError || error instanceof GitHubError || error instanceof DraftBodyError
+      || error instanceof WorkspaceError || error instanceof EligibilityError || error instanceof RunStopped;
+    let reason = known ? error.message : "Publication stopped unexpectedly.";
+    if (opened) reason += ` Observed pull request: ${opened.url}.`;
     else if (pushed) reason += ` Branch ${pushed} was pushed at the verified commit; no draft pull request was confirmed.`;
+    if (uncertainDraft) reason += " Draft creation is uncertain. Check GitHub before retrying.";
     const failure = stepFailure(step, error, reason);
+    if (uncertainDraft) failure.uncertainRemoteEffects = [uncertainDraft];
     await git(loaded.checkout, ["update-ref", "-d", latestRef], "").catch(() => undefined);
     const latest: RunRecord | null = await loadRun(runId, { home }).catch(() => null);
     if (latest?.state === "ready") {

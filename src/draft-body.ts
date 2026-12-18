@@ -4,6 +4,7 @@ import type { Execution, TestRun, Verification } from "./verify";
 import { comparisonText } from "./verification-evidence";
 
 type Repository = EligibleIssue["repository"];
+export class DraftBodyError extends Error {}
 
 // The pull request body
 
@@ -42,7 +43,9 @@ export type BodyInput = {
   issue: number;
   /** The agent's suggested description, written to the repository's conventions. */
   agentBody: string;
-  verification: Verification;
+  verification: Pick<Verification, "base" | "candidate" | "checks" | "regression"> & {
+    agent: Pick<Verification["agent"], "risks">;
+  };
   baseBranch: string;
   currentBase: string;
   attribution: boolean;
@@ -79,17 +82,22 @@ export function pullRequestBody(input: BodyInput): string {
   if (advanced) add(`- The candidate combined with the newer ${code(input.baseBranch)}.`);
 
   add("", "### Risks reported by the agent", "");
-  if (verification.agent.risks.length) for (const risk of verification.agent.risks) add(`- ${printableLine(risk)}`);
-  else add("- None reported.");
+  if (verification.agent.risks.length) {
+    const risks = verification.agent.risks.map(risk => `- ${printableLine(risk)}`).join("\n");
+    add(risks.length > 10_000 ? risks.slice(0, 10_000) + "\n\n_(Risks shortened. See the run record.)_" : risks);
+  } else add("- None reported.");
 
   add("", "### Review status", "",
     "Self-reviewed by the agent only. No independent review has taken place. CI results are not part of this verification. This draft awaits maintainer review.");
   if (input.attribution) add("", "---", `<sub>Opened by One Piece Factory · run ${code(input.runId)}</sub>`);
   const factory = lines.join("\n");
 
-  const closing = closesIssue(input.agentBody, repository, issue) ? "" : `\n\nCloses #${issue}`;
+  const reference = `\n\nCloses #${issue}`;
+  const notice = "\n\n_(Description shortened by the factory to fit GitHub's limit.)_";
+  const room = BODY_LIMIT - factory.length - reference.length - 3;
+  if (room < notice.length) throw new DraftBodyError("The verification evidence exceeds the draft description limit. Nothing was pushed.");
   let agent = input.agentBody.trim();
-  const room = BODY_LIMIT - factory.length - closing.length - 200;
-  if (agent.length > room) agent = `${agent.slice(0, Math.max(0, room))}\n\n_(Description shortened by the factory to fit GitHub's limit.)_`;
+  if (agent.length > room) agent = agent.slice(0, room - notice.length) + notice;
+  const closing = closesIssue(agent, repository, issue) ? "" : reference;
   return `${agent}${closing}\n\n${factory}\n`;
 }

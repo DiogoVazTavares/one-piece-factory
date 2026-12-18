@@ -225,8 +225,8 @@ if (args.includes('--input')) {
 else if (endpoint.includes('/pulls?')) reply = [pulls];
 else if (/[/]pulls[/][0-9]+$/.test(endpoint)) reply = pulls[Number(endpoint.split('/').pop()) - 1];
 else if (args.includes('graphql') && args.some(a => a.includes('closingIssuesReferences'))) reply = { data: { repository: { pullRequest: { closingIssuesReferences: { nodes: [{ number: 42, repository: { nameWithOwner: 'example/project' } }] } } } } };
-else if (endpoint.endsWith('/check-runs?per_page=100')) reply = { total_count: 1, check_runs: [{ status: 'queued', conclusion: null }] };
-else if (endpoint.endsWith('/status')) reply = { state: 'pending', statuses: [] };
+else if (endpoint.endsWith('/check-runs?per_page=100')) reply = [{ total_count: 1, check_runs: [{ status: 'queued', conclusion: null }] }];
+else if (endpoint.endsWith('/status?per_page=100')) reply = [{ total_count: 0, statuses: [] }];
 else if (args[0] === 'repo') reply = { nameWithOwner: 'example/project', url: ${JSON.stringify(url)} };
 else if (args.includes('graphql')) reply = { data: { repository: { issue: args.some(a => a.includes('timelineItems(')) ? { timelineItems: connection } : { closedByPullRequestsReferences: connection } } } };
 else if (args.some(a => a.includes('/dependencies/'))) reply = [[{ number: 41, title: 'Choose initial value', body: 'Settle this before implementing.', html_url: ${JSON.stringify(`${url}/issues/41`)}, state: 'closed' }]];

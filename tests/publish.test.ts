@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { EligibilityError, type IssueComment } from "../src/eligibility";
 import { implementIssue } from "../src/implement";
 import { attributionPreference, PublicationError, publishCandidate } from "../src/publish";
-import { closesIssue, pullRequestBody } from "../src/draft-body";
-import { githubCLI, summarizeCi, type GitHub, type PullRequest } from "../src/publication-github";
-import { loadRun } from "../src/workspace";
+import { closesIssue, pullRequestBody, type BodyInput } from "../src/draft-body";
+import { DraftRejected, githubCLI, summarizeCi, type GitHub, type PullRequest } from "../src/publication-github";
+import { loadRun, prepareWorkspace } from "../src/workspace";
 import { checkoutState, commit, eligible, git, installFakeCodex, preparedRun, SESSION, url } from "./support";
 
 const temporary = await realpath(await mkdtemp(join(tmpdir(), "one-piece-publish-")));
@@ -85,7 +85,7 @@ function fakeGitHub(remote: string, options: FakeOptions = {}) {
     },
     async createDraft(_, request) {
       created.push(request);
-      if (failures > 0) { failures--; throw new Error("connection reset"); }
+      if (failures > 0) { failures--; throw new DraftRejected("request rejected"); }
       const headSha = await git(remote, "rev-parse", `refs/heads/${request.head}`);
       const number = pullRequests.length + 1;
       const pr: PullRequest = {
@@ -104,8 +104,9 @@ function fakeGitHub(remote: string, options: FakeOptions = {}) {
 }
 
 /** A run whose candidate passed the factory's verification, ready to publish. */
-async function verifiedRun() {
+async function verifiedRun(dependencies: typeof eligible.snapshot.dependencies = []) {
   const f = await preparedRun(temporary, { files: FILES });
+  if (dependencies.length) await writeFile(f.run.issue.snapshot, JSON.stringify({ ...eligible.snapshot, dependencies }));
   const fake = await installFakeCodex(f.root, { edits: EDITS, events });
   const result = await implementIssue(f.run, {
     home: f.home, policy: { codex: fake.codex, codexHome: fake.codexHome }, readComments: async () => COMMENTS,
@@ -147,6 +148,7 @@ test("pushes only the verified commit and confirms one linked draft with the fac
   // The record is published, and the clean, fully pushed workspace and the factory's refs are gone.
   const run = await loadRun(f.runId, { home: f.home });
   expect(run.state).toBe("published");
+  await expect(prepareWorkspace(eligible, { home: f.home, cwd: f.checkout, restart: true })).rejects.toThrow(result.pullRequest.url);
   if (run.state !== "published") throw new Error("expected a published run");
   expect(run.publication).toMatchObject({ branch: BRANCH, commit: f.commit, pullRequest: result.pullRequest, attribution: true, workspaceRemoved: true });
   expect(result.cleanup).toEqual({ removed: true, detail: `removed ${run.workspace.path}` });
@@ -336,11 +338,16 @@ test("the description links the issue once and keeps commands readable", () => {
   for (const body of ["Closes #42", "fixes #42.", "Resolved: example/project#42", `closes ${url}/issues/42`]) expect(closesIssue(body, repository, 42)).toBe(true);
   for (const body of ["Refs #42", "Closes #421", "Closes other/project#42", "see #42"]) expect(closesIssue(body, repository, 42)).toBe(false);
 
-  const verification = {
+  const command = "echo `x` | grep y";
+  const verification: BodyInput["verification"] = {
     base: "a".repeat(40), candidate: "b".repeat(40), regression: null,
-    checks: [{ command: "echo `x` | grep y", kind: "acceptance", result: "failed", execution: { status: 1, signal: null, timedOut: false }, comparison: null, baseExecution: null }],
+    checks: [{
+      command, kind: "acceptance", purpose: "match output", testMarker: "y", result: "failed",
+      execution: { copy: "candidate", step: "check", command, status: 1, signal: null, timedOut: false, durationMs: 1, output: "" },
+      comparison: null, baseExecution: null,
+    }],
     agent: { risks: [] },
-  } as never;
+  };
   const body = pullRequestBody({
     runId: "run", repository, issue: 42, agentBody: "Refs #42\n" + "x".repeat(70_000), verification,
     baseBranch: "main", currentBase: "a".repeat(40), attribution: false,
@@ -350,6 +357,17 @@ test("the description links the issue once and keeps commands readable", () => {
   expect(body).toContain("\n\nCloses #42\n\n## Independent verification");
   expect(body).toContain("Acceptance check ``echo `x` | grep y``: failed (exit 1).");
   expect(body).toContain("- None reported.");
+  const large = {
+    runId: "run", repository, issue: 42, agentBody: "x".repeat(59_980) + "\nCloses #42",
+    verification: { ...verification, agent: { risks: Array(4).fill("r".repeat(20_000)) } },
+    baseBranch: "main", currentBase: "a".repeat(40), attribution: false,
+  };
+  const shortened = pullRequestBody(large);
+  expect(shortened.length).toBeLessThanOrEqual(65_000);
+  expect(shortened).toContain("Risks shortened");
+  expect(shortened.match(/Closes #42/g)).toHaveLength(1);
+  const check = { ...verification.checks[0]!, command: "x".repeat(2000) };
+  expect(() => pullRequestBody({ ...large, verification: { ...verification, checks: Array.from({ length: 40 }, () => check) } })).toThrow("evidence exceeds");
 });
 
 test("summarizes CI without waiting for it", () => {
@@ -369,7 +387,11 @@ test("the GitHub CLI client sends the draft request from a file and reads pull r
 for a in "$@"; do printf '%s\\n' "$a"; done >> "${root}/calls"
 echo --- >> "${root}/calls"
 case "$*" in
-  *--input*) eval "last=\\\${$#}"; cat "$last" > "${root}/request.json"; echo '${JSON.stringify(pr)}';;
+  *incomplete/check-runs*) echo '[{"total_count":2,"check_runs":[{"status":"completed","conclusion":"success"}]}]';;
+  *check-runs*) echo '[{"total_count":2,"check_runs":[{"status":"completed","conclusion":"success"}]},{"total_count":2,"check_runs":[{"status":"completed","conclusion":"failure"}]}]';;
+  *status*) echo '[{"total_count":2,"statuses":[{"state":"success"}]},{"total_count":2,"statuses":[{"state":"pending"}]}]';;
+  *--input*) if test -f "${root}/failure"; then cat "${root}/failure" >&2; exit 1; fi
+    eval "last=\\\${$#}"; cat "$last" > "${root}/request.json"; echo '${JSON.stringify(pr)}';;
   *pulls\\?head=*) echo '[[${JSON.stringify(pr)}]]';;
 esac
 `);
@@ -382,11 +404,99 @@ esac
     expect(await github.createDraft(eligible.repository, request, root)).toMatchObject({ number: 5, draft: true, headSha: "c".repeat(40), headRepository: "example/project" });
     expect(JSON.parse(await readFile(join(root, "request.json"), "utf8"))).toEqual({ ...request, draft: true, maintainer_can_modify: true });
     expect(existsSync(join(root, "pull-request.json"))).toBe(false);
+    await writeFile(join(root, "failure"), "gh: Validation Failed (HTTP 422)");
+    await expect(github.createDraft(eligible.repository, request, root)).rejects.toBeInstanceOf(DraftRejected);
+    await writeFile(join(root, "failure"), "gh: Server Error (HTTP 502)");
+    const ambiguous = await github.createDraft(eligible.repository, request, root).catch(error => error);
+    expect(ambiguous).toBeInstanceOf(Error);
+    expect(ambiguous).not.toBeInstanceOf(DraftRejected);
     expect(await github.pullRequestsForBranch(eligible.repository, BRANCH)).toHaveLength(1);
+    expect(await github.ciState(eligible.repository, pr.head.sha)).toEqual({ state: "failing", total: 4, failing: 1, pending: 1 });
+    await expect(github.ciState(eligible.repository, "incomplete")).rejects.toThrow("Cannot read the CI state");
     const calls = await readFile(join(root, "calls"), "utf8");
+    for (const endpoint of ["check-runs", "status"]) expect(calls).toContain(`/${endpoint}?per_page=100\n--paginate\n--slurp`);
     expect(calls).toContain("repos/example/project/pulls\n--input\n");
     expect(calls).toContain(`repos/example/project/pulls?head=${encodeURIComponent(`example:${BRANCH}`)}&state=all&per_page=100`);
   } finally {
     process.env.PATH = path;
   }
 });
+
+test("keeps ignored files that have never been published", async () => {
+  const f = await verifiedRun();
+  await writeFile(join(f.checkout, ".git/info/exclude"), "private-notes.txt\n");
+  const notes = join(f.run.workspace.path, "private-notes.txt");
+  await writeFile(notes, "unpublished");
+  const result = await publish(f.runId, { home: f.home, github: fakeGitHub(f.remote).github });
+  expect(result.cleanup.removed).toBe(false);
+  expect(await readFile(notes, "utf8")).toBe("unpublished");
+}, SLOW);
+
+test("never repeats an ambiguous creation when listings lag beyond the reconciliation window", async () => {
+  const f = await verifiedRun();
+  const fake = fakeGitHub(f.remote, { loseResponse: true, lag: 3 });
+  await expect(publish(f.runId, { home: f.home, github: fake.github })).rejects.toThrow("Draft creation is uncertain");
+  expect(fake.created).toHaveLength(1);
+  expect(fake.pullRequests).toHaveLength(1);
+  expect(await loadRun(f.runId, { home: f.home })).toMatchObject({
+    state: "failed", failure: { uncertainRemoteEffects: [`draft pull request for ${BRANCH}`] },
+  });
+  expect(existsSync(f.run.workspace.path)).toBe(true);
+}, SLOW);
+
+test("refuses a PR that changed while confirming the draft", async () => {
+  const cases: [Partial<PullRequest>, string][] = [
+    [{ draft: false }, "is not a draft"], [{ headSha: "a".repeat(40) }, "points at"], [{ baseRef: "dev" }, "targets dev"],
+  ];
+  for (const [changes, reason] of cases) {
+    const f = await verifiedRun();
+    const { github } = fakeGitHub(f.remote);
+    const read = github.pullRequest;
+    github.pullRequest = async (...args) => ({ ...await read(...args), ...changes });
+    const error = await publish(f.runId, { home: f.home, github }).catch(e => e);
+    expect(error).toBeInstanceOf(PublicationError);
+    expect(error.message).toContain(reason);
+    expect(error.message).not.toContain("exists for the verified commit");
+    expect((await loadRun(f.runId, { home: f.home })).state).toBe("failed");
+    expect(existsSync(f.run.workspace.path)).toBe(true);
+  }
+}, SLOW * 2);
+
+test("requires confirmed linkage, distinguishes unavailable links and tolerates indexing delay", async () => {
+  for (const mode of ["missing", "unavailable", "delayed"]) {
+    const f = await verifiedRun();
+    const { github } = fakeGitHub(f.remote);
+    let reads = 0;
+    github.closingIssues = async () => {
+      reads++;
+      if (mode === "unavailable") throw new Error("offline");
+      return mode === "delayed" && reads === 2 ? ["example/project#42"] : [];
+    };
+    const result = publish(f.runId, { home: f.home, github });
+    if (mode === "delayed") {
+      expect((await result).linked).toBe(true);
+      expect(reads).toBe(2);
+    } else {
+      const error = await result.catch(e => e);
+      expect(error.message).toContain(mode === "missing" ? "does not list issue" : "Cannot confirm the link");
+      expect(error.message).toContain(`${url}/pull/1`);
+      expect((await loadRun(f.runId, { home: f.home })).state).toBe("failed");
+      expect(existsSync(f.run.workspace.path)).toBe(true);
+    }
+  }
+}, SLOW * 2);
+
+test("rechecks the decisions and discussion of a closed cross-repository dependency", async () => {
+  const dependency = { number: 41, state: "closed" as const, url: "https://github.com/example/other/issues/41", title: "Initial value", body: "Use zero" };
+  for (const changes of [{ title: "New decision" }, { body: "Use two" }, {}]) {
+    const f = await verifiedRun([dependency]);
+    const { github } = fakeGitHub(f.remote, { snapshot: { dependencies: [{ ...dependency, ...changes }] } });
+    github.readComments = async (repo, number) => {
+      if (number === 42) return COMMENTS;
+      expect(repo.nameWithOwner).toBe("example/other");
+      return [{ ...COMMENTS[0]!, body: "Actually use two" }];
+    };
+    await expect(publish(f.runId, { home: f.home, github })).rejects.toThrow(Object.keys(changes).length ? "dependencies changed" : "discussion on");
+    expect(await remoteBranches(f.remote)).toEqual([`main ${f.run.base.commit}`]);
+  }
+}, SLOW * 2);

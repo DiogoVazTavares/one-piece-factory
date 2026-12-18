@@ -5,6 +5,9 @@ import { readIssueComments, recheckIssue, type EligibleIssue, type IssueComment,
 import { githubFailure } from "./github-command";
 
 export class GitHubError extends Error {}
+/** GitHub explicitly refused the request before creating a draft. */
+export class DraftRejected extends GitHubError {}
+
 type Repository = EligibleIssue["repository"];
 
 export type PullRequest = {
@@ -60,7 +63,16 @@ function count(value: unknown): number {
 }
 
 async function ghJSON(args: string[], obstacle: string): Promise<unknown> {
-  const output = await runCommand(["gh", ...args], obstacle, 60_000, { fail: message => new GitHubError(message), classify: githubFailure });
+  const output = await runCommand(["gh", ...args], obstacle, 60_000, {
+    fail: message => new GitHubError(message),
+    classify(stderr) {
+      // Transport failures and server errors can arrive after GitHub committed the draft.
+      if (args.includes("POST") && /\(HTTP (?:400|401|403|404|422|429)\)\s*$/.test(stderr)) {
+        throw new DraftRejected(`${obstacle} ${githubFailure(stderr) ?? "GitHub rejected the request."}`);
+      }
+      return githubFailure(stderr);
+    },
+  });
   try { return JSON.parse(output); } catch { throw new GitHubError(`${obstacle} GitHub returned invalid JSON.`); }
 }
 
@@ -83,7 +95,7 @@ export function parsePullRequest(value: unknown): PullRequest {
 const CLOSING_QUERY = `query($owner:String!,$name:String!,$number:Int!) {
   repository(owner:$owner,name:$name) {
     pullRequest(number:$number) {
-      closingIssuesReferences(first:50) { nodes { number repository { nameWithOwner } } }
+      closingIssuesReferences(first:100) { nodes { number repository { nameWithOwner } } }
     }
   }
 }`;
@@ -137,18 +149,26 @@ export function githubCLI(): GitHub {
     async ciState(repository, commit) {
       const api = ["api", "--hostname", repository.host];
       const obstacle = "Cannot read the CI state.";
-      const runs = await ghJSON([...api, `repos/${repository.nameWithOwner}/commits/${commit}/check-runs?per_page=100`], obstacle);
-      const statuses = await ghJSON([...api, `repos/${repository.nameWithOwner}/commits/${commit}/status`], obstacle);
+      const pages = (path: string) => ghJSON([...api, `repos/${repository.nameWithOwner}/commits/${commit}/${path}?per_page=100`, "--paginate", "--slurp"], obstacle);
+      const runs = await pages("check-runs");
+      const statuses = await pages("status");
       try {
         return summarizeCi(
-          array(object(runs).check_runs).map(entry => ({ status: text(object(entry).status), conclusion: object(entry).conclusion ?? null })),
-          array(object(statuses).statuses).map(entry => text(object(entry).state)),
+          ciEntries(runs, "check_runs").map(entry => ({ status: text(object(entry).status), conclusion: object(entry).conclusion ?? null })),
+          ciEntries(statuses, "statuses").map(entry => text(object(entry).state)),
         );
       } catch {
         throw new GitHubError(`${obstacle} GitHub returned an unexpected response.`);
       }
     },
   };
+}
+
+function ciEntries(data: unknown, key: "check_runs" | "statuses") {
+  const pages = array(data).map(object);
+  const items = pages.flatMap(page => array(page[key]));
+  if (!pages.length || pages.some(page => count(page.total_count) !== items.length)) throw new Error("Incomplete CI results");
+  return items;
 }
 
 const FAILING = new Set(["failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"]);

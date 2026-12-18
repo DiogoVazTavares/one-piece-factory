@@ -83,13 +83,13 @@ export async function implementIssue(prepared: ReadyRun, options: ImplementOptio
     const issue = await readSnapshot(prepared.issue.snapshot);
     const readComments = options.readComments ?? readIssueComments;
     const comments = await readComments(prepared.repository, prepared.issue.number);
-    // Publication compares the issue's comments with the ones the agent was given.
-    await writeFile(paths.comments, `${JSON.stringify(comments, null, 2)}\n`, { mode: 0o600 });
     const dependencies = [];
     for (const dependency of issue.dependencies) {
       const repository = dependencyRepository(prepared.repository.host, dependency);
       dependencies.push({ ...dependency, comments: await readComments(repository, dependency.number) });
     }
+    const discussions = Object.fromEntries(dependencies.map(dependency => [dependency.url, dependency.comments]));
+    await writeFile(paths.comments, JSON.stringify({ comments, discussions }), { mode: 0o600 });
     advance("listing existing branches");
     const occupied = await existingBranches(prepared);
     const earlier = await earlierBranches(home, prepared);

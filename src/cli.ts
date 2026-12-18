@@ -157,7 +157,7 @@ function report(result: ImplementationResult, publication: PublicationResult | n
     ? `  Base: ${baseBranch} at ${testedBase}, the base that was verified`
     : `  Base: verified against ${testedBase}; ${baseBranch} is now at ${currentBase}. The candidate merges onto it without conflicts but was not verified on it. Nothing was rebased.`);
   console.log(`  Local verification: ${verificationSummary(result.verification)}`);
-  console.log(`  Linked to the issue: ${publication.linked ? "yes" : "not confirmed by GitHub yet"}`);
+  console.log("  Linked to the issue: yes");
   console.log(`  CI: ${ciText(publication.ci)}. The factory does not wait for CI.`);
   console.log(`  Footer: ${attribution ? "names the factory and the run ID" : "omitted"}`);
   console.log(`  Elapsed: ${duration(publication.elapsedMs)}`);
