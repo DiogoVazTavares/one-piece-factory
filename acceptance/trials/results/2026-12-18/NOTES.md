@@ -1,0 +1,34 @@
+# Trial notes: 2026-12-18
+
+These are maintainer-side observations to read alongside [SUMMARY.md](SUMMARY.md) and `trials.json`, which the harness generated from the complete pass against [one-piece-acceptance-issue12-d-20261218](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218). That pass ran factory commit `08a506d` with Codex 0.178.0. Live sessions used `gpt-6-luna` at `low` effort.
+
+## Outcome
+
+21 of 24 trials met every expectation. All 17 simulated trials passed, and so did the live trials for eligibility, duplicates, repeat submissions and Ctrl+C. The three failures are two factory defects, both found by live Codex sessions:
+
+| Trial | What happened | Defect | Fix |
+|---|---|---|---|
+| `calculation`, `feature` | One verified draft each, correctly published. Cleanup then kept the workspace because tests had left ignored `__pycache__/` directories, and reported it as "changes that were not published". | [#33](https://github.com/DiogoVazTavares/one-piece-factory/issues/33) | [#36](https://github.com/DiogoVazTavares/one-piece-factory/pull/36) |
+| `ambiguous` | The agent asked one clear question and left every change field empty. It also listed one `evidence` entry. `parseHandoff` rejected the question, the run failed and the question was never shown. | [#34](https://github.com/DiogoVazTavares/one-piece-factory/issues/34) | [#35](https://github.com/DiogoVazTavares/one-piece-factory/pull/35) |
+
+Rerun these three live trials once both fixes merge, before the [pilot](https://github.com/DiogoVazTavares/one-piece-factory/issues/13).
+
+The `calculation` regression assertion was re-evaluated against the stored observation after a checker fix (`--recheck`); the run was not repeated. The factory had recorded the regression as `reproduced` on the base and `passed` on the fix.
+
+## Human interventions
+
+None during the complete pass. Before it, the maintainer unlocked the SSH agent, which had stopped signing (see the outage below).
+
+## Shakedown repositories
+
+Three earlier repositories hold partial runs. They are kept for inspection and are not evidence:
+
+- [one-piece-acceptance-issue12-20261218](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-20261218): the trial checkout had no Git identity. The maintainer's identity comes from an `includeIf` rule for another directory. The factory stopped with "Cannot create the commit. Check your Git identity", which is accurate. The harness now sets a synthetic repository-local identity.
+- [one-piece-acceptance-issue12-b-20261218](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-b-20261218): found three harness bugs. The footer check didn't allow for the backticks around the run ID. The merge to `main` didn't wait for the second `conventions` run. The sandbox couldn't read the real Codex binary while the shim stood in for it, because the policy allows only the executable found on `PATH` and Codex re-executes itself to load `AGENTS.md`. Open maintainer PR #28 there is a leftover.
+- [one-piece-acceptance-issue12-c-20261218](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-c-20261218): the SSH agent stopped signing partway through. The factory handled this well. A run that had already verified a corrected candidate stopped at "Cannot read the default branch of remote origin… Retry when connectivity is restored", pushing nothing and keeping the work. Later runs stopped while fetching the base, before creating any workspace. The harness now checks GitHub before every trial, so an outage stops the pass without using up fixture issues.
+
+## Observations, not defects
+
+- After a stop during the Codex session, "Last completed step" says `created worktree`, even though the sign-in check and isolation probes had passed and Codex had started.
+- A run that fails before creating a workspace, such as on a fetch timeout, doesn't count as existing work: the next submission starts a new run without `--restart`. Nothing is lost, since there was no work.
+- The sandbox policy allows reading only the `codex` executable found on `PATH`. If Codex is installed through a launcher script, its native binary may be unreadable. The trials showed this only through the shim; it hasn't been confirmed with a real npm install.

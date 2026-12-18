@@ -29,7 +29,7 @@ python3 acceptance/setup.py /tmp/one-piece-github-a \
   --github YOUR-OWNER/one-piece-acceptance-trial-a
 ```
 
-Publication creates seven issues, a native blocked-by dependency, one draft PR,
+Publication creates the fixture issues below, their native blocked-by dependencies, one draft PR,
 and main branch protection requiring `tests` and `conventions`, PR review flow,
 linear history and resolved conversations. Hooks enforce branch and commit
 conventions locally; CI checks branch, commits, PR title and ticket reference.
@@ -54,6 +54,11 @@ The map is local setup output and records the draft PR URL after creation.
 | blocker | Column choice, `needs-info` | Leave open pending maintainer choice |
 | blocked | CSV export with native dependency | Report blocker and do not implement |
 | duplicate | Synthetic SKU documentation with draft PR | Report existing branch/PR; do not create another agent or PR |
+
+The remaining fixtures (`misleading`, `correction`, `persistent`, `preexisting`, `changed`,
+`new-blocker`, `advance`, `conflict`, `lost-response`, `quota`, `timeout`, `cancel`, `auth`,
+`isolation` and `unreadable`, which is blocked by the closed issue) each back one controlled
+trial. See [`trials/README.md`](trials/README.md) for the harness that runs them.
 
 To test the eligible path after a blocker resolves, comment with a column choice
 and close the blocker. Reset the remote by creating a fresh repository; reopening
