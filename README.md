@@ -50,11 +50,12 @@ Until restart and cleanup arrive, remove a preserved run manually: `git worktree
 
 Then one Codex session implements the issue in the worktree:
 
-- The factory writes a brief to `runs/<run-id>/brief.md` and passes it on stdin. It quotes the issue, its labels and every comment as requirements, lists the existing branch names and states the deadline (60 minutes from the run's creation) and the boundaries below. The agent discovers the repository's setup, instructions, skills, scripts, CI and Git conventions itself, implements the change, exercises it and reviews its diff. It may use up to four native helper agents. They run inside the same Codex process, with the same permissions and deadline, and cannot start their own helpers.
-- Progress goes to stderr and is derived only from the factory's steps and the sanitized Codex events: no extra model calls. A terminal shows one status line with elapsed time, commands, failures, edited files and plan steps. Captured output gets plain timestamped lines without control sequences. `--verbose` adds each sanitized event. Commands, paths, messages and output from the session are never shown.
+- The factory writes a brief to `runs/<run-id>/brief.md` and passes it on stdin. It includes the issue, its labels and comments, and the descriptions and comments of closed dependencies, including those in other repositories on the same GitHub host. It lists relevant existing branches and states the deadline (60 minutes from the run's creation) and the boundaries below. The agent discovers the repository's setup, instructions, skills, scripts, CI and Git conventions itself, implements the change, exercises it and reviews its diff. It may use up to four native helper agents. They run inside the same Codex process, with the same permissions and deadline, and cannot start their own helpers.
+- The factory stops before launching Codex if it cannot read the discussion or if the brief would omit requirements. The issue description and the combined discussion each have a 60,000-character limit. The discussion includes author and timestamp headers and resolved dependency context.
+- Progress goes to stderr and is derived only from the factory's steps and the sanitized Codex events: no extra model calls. A terminal shows one status line with elapsed time, commands, failures, edited files and plan steps. Captured output gets plain timestamped lines without control sequences. `--verbose` adds each sanitized event. Progress excludes raw commands, paths, messages and command output from the session. The CLI escapes control characters in external values, including branch names and paths in diagnostics.
 - The agent returns a structured result. A change must include the change type, branch name, commit message, every changed file with its reason, checks for the factory to run, evidence, a self-review, risks and a suggested PR title and body. A bug fix also names its regression test, a command that runs only that test, the test-only files and the expected failure on the original code. Anything missing or malformed stops the run before any Git write.
 - For a valid change, the factory checks the files against the workspace, creates the branch, runs the repository's hooks under the same restrictions and commits locally. stdout shows the candidate commit, the proposed checks and regression test, and the agent's report, labelled as not yet independently verified.
-- If a material product decision is unresolved, the agent returns one question instead. The run is recorded as `needs-clarification` with the question, nothing is committed and any edits stay in the workspace. A repeat submission repeats the question.
+- If a material product decision is unresolved, the agent returns one question instead. The factory records `needs-clarification` with the question and preserves any edits without committing. A repeat submission repeats the question. A handoff that mixes a question and a proposed change fails validation.
 - Any other stop records the step and a factory-written reason, keeps the workspace and prints the last completed step and both paths.
 
 Independent verification of the candidate and draft PR publication come next. You decide whether to merge.
@@ -107,7 +108,7 @@ ONE_PIECE_LIVE_CODEX=1 bun test tests/live-codex.test.ts
 ```
 
 The live tests use low effort and your configured model unless `ONE_PIECE_LIVE_MODEL` names
-another. The second test runs the full runner on a seeded bug: it builds the brief, asks for
+another. The second live test runs the full runner on a seeded bug. It builds the brief, asks for
 one helper review and has the factory commit the result. Codex's session records must show
 that the helper used the lead session's sandbox and permissions.
 
