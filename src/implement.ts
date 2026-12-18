@@ -37,7 +37,12 @@ export type ImplementationResult =
    * `correction` keeps the rejected first attempt.
    */
   | { outcome: "candidate"; run: ReadyRun | FailedRun; record: string; handoff: ChangeHandoff; verification: Verification; correction: Correction | null }
-  | (QuestionHandoff & { run: ClarificationRun; record: string; /** Command executions the factory observed before the question. */ observedCommands: number });
+  | (QuestionHandoff & {
+      run: ClarificationRun;
+      record: string;
+      /** Command executions the factory observed before the question. */
+      observedCommands: number;
+    });
 
 /** The first, rejected verification, and the handoff whose candidate it rejected. */
 export type Correction = { rejected: Verification; handoff: ChangeHandoff };
@@ -107,8 +112,8 @@ export async function implementIssue(prepared: ReadyRun, options: ImplementOptio
     advance("validating the agent's result");
     progress?.step("Validating the agent's result");
     const handoff = parseHandoff(result);
-    const observedCommands = session.commands ?? 0;
     if (handoff.outcome === "question") {
+      const observedCommands = session.commands;
       // A question with no observed investigation is not a product decision, whatever evidence it claims (#38).
       if (observedCommands === 0) {
         throw new HandoffError(`The agent returned a question without running any command, so it is not treated as a product decision. It asked: "${handoff.question}" Resubmit with --restart for a fresh attempt.`);

@@ -249,7 +249,7 @@ async function readEvents(stream: ReadableStream<Uint8Array>, path: string, onEv
   }
 }
 
-export type AgentResult = { record: AgentRecord; result: unknown };
+export type AgentResult = { record: AgentRecord & { commands: number }; result: unknown };
 
 /**
  * Runs one Codex session and records its session ID, sanitized events, process outcome and
@@ -349,7 +349,7 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
   }
   if (result !== null) await writeFile(join(directory, "result.json"), `${JSON.stringify(result, null, 2)}\n`, { mode: 0o600 });
 
-  const record: AgentRecord = {
+  const record: AgentResult["record"] = {
     sessionId, codexVersion: version, requested,
     effective: sessionId ? await effectiveSettings(policy.codexHome, sessionId) : null,
     startedAt, finishedAt: now().toISOString(),

@@ -288,7 +288,7 @@ test("one-piece run publishes the verified candidate as one draft, with the agen
     `Independent verification (run by the factory) of ${commit} against base `,
     "    Original code with the test changes: reproduced (exit 1)", "    Candidate: passed (exit 0)",
     "  Passed [repository] sh check.sh: exit 0", "  Result: verified. Only this exact commit is eligible for publication.", "risks above",
-    "Agent's report (its own account, separate from the factory's verification):", "  Evidence (as the agent reports it):", "  Commands the factory observed during the session: 1",
+    "Agent's report (its own account, separate from the factory's verification):", "  Evidence (as the agent reports it):", "  Commands the factory observed during this attempt: 1",
     "  - Callers relying on the old offset change behavior.", "Suggested pull request: fix: start totals at zero"]) {
     expect(result.stdout).toContain(text);
   }
@@ -707,6 +707,9 @@ test("without a recorded session the rejection stands and no correction starts",
 test("one-piece run reports the rejected first verification apart from the corrected candidate's", async () => {
   const result = await submit({ ...firstTurn, resume: resumed({ ...correction, pull_request: { ...change.pull_request, title: "fix: corrected total" } }) });
   expect(result.status).toBe(0);
+  // The first attempt ran one command. The correction claimed evidence but ran none.
+  expect(result.stdout).toContain("passes after removing the offset");
+  expect(result.stdout).toContain("  Commands the factory observed during this attempt: 0");
   const commit = /^Candidate: ([0-9a-f]{40}) on branch fix\/42-zero-total/m.exec(result.stdout)?.[1];
   expect(commit).toBeDefined();
   const first = result.stdout.indexOf("First verification, before the correction (run by the factory) of ");

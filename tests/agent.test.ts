@@ -184,6 +184,23 @@ test("refuses incomplete, duplicate and malformed isolation results before exec"
   }
 }, SLOW);
 
+test("loads historical agent records and validates recorded command counts", async () => {
+  const f = await fixture({ events: [started, completed, message(JSON.stringify(handoff))] });
+  const { record } = await runAgent(f.run.runId, f.policy, { prompt: "work", schema: HANDOFF_SCHEMA, home: f.home });
+  const path = join(f.home, "runs", f.run.runId, "run.json");
+  // JSON.stringify omits undefined, as in records written before command counting.
+  for (const commands of [undefined, 0, 3]) {
+    await writeFile(path, JSON.stringify({ ...f.run, agent: { ...record, commands } }));
+    const run = await loadRun(f.run.runId, { home: f.home });
+    expect(run.agent?.sessionId).toBe(SESSION);
+    expect(run.agent?.commands).toBe(commands);
+  }
+  for (const commands of [-1, 0.5, "1", null, Number.MAX_SAFE_INTEGER + 1]) {
+    await writeFile(path, JSON.stringify({ ...f.run, agent: { ...record, commands } }));
+    await expect(loadRun(f.run.runId, { home: f.home })).rejects.toThrow("valid run record");
+  }
+}, SLOW);
+
 test("rejects malformed agent records and artifact paths outside the run", async () => {
   const f = await fixture({ events: [started, completed, message(JSON.stringify(handoff))] });
   const { record } = await runAgent(f.run.runId, f.policy, { prompt: "work", schema: HANDOFF_SCHEMA, home: f.home });
