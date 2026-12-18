@@ -14,34 +14,101 @@ import { selectBranch } from "./workspace";
 
 export class HandoffError extends Error {}
 
-/** The agent's final response, enforced by `codex exec --output-schema`. */
-export const HANDOFF_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  required: ["outcome", "summary", "question", "branch", "commit_message", "changed_files"],
-  properties: {
-    outcome: { type: "string", enum: ["change", "question"], description: "change when files were edited; question when one product decision blocks the work." },
-    summary: { type: "string", description: "What was done and how it was checked." },
-    question: { type: ["string", "null"], description: "The single blocking question, or null." },
-    branch: { type: ["string", "null"], description: "Proposed branch name following the repository's conventions, or null for a question." },
-    commit_message: { type: ["string", "null"], description: "Proposed commit message following the repository's conventions, or null for a question." },
-    changed_files: {
-      type: "array",
-      description: "Every file added, modified or deleted in the workspace, relative to its root.",
-      items: {
-        type: "object", additionalProperties: false, required: ["path", "reason"],
-        properties: { path: { type: "string" }, reason: { type: "string" } },
-      },
-    },
-  },
-} as const;
+/** Strict structured-output objects list every property as required and allow nothing else. */
+function strict(properties: Record<string, object>, description?: string) {
+  return { type: "object", additionalProperties: false, required: Object.keys(properties), properties, ...(description ? { description } : {}) };
+}
+const nullable = (schema: object, description: string) => ({ anyOf: [schema, { type: "null" }], description });
+const string = (description: string) => ({ type: "string", description });
+const strings = (description: string) => ({ type: "array", items: { type: "string" }, description });
 
-export type Handoff =
-  | { outcome: "change"; summary: string; branch: string; commitMessage: string; files: { path: string; reason: string }[] }
-  | { outcome: "question"; summary: string; question: string };
+export const CHANGE_TYPES = ["bug_fix", "feature", "refactor", "documentation", "other"] as const;
+export type ChangeType = typeof CHANGE_TYPES[number];
+
+/** The agent's final response, enforced by `codex exec --output-schema`. */
+export const HANDOFF_SCHEMA = strict({
+  outcome: { type: "string", enum: ["change", "question"], description: "change when files were edited and checked; question when one unresolved product decision blocks the work." },
+  summary: string("What was done, or what was learned before stopping."),
+  question: { type: ["string", "null"], description: "The single blocking question, answerable by the maintainer without further context, or null." },
+  change_type: nullable({ type: "string", enum: [...CHANGE_TYPES] }, "bug_fix for a reproducible defect; null for a question."),
+  branch: { type: ["string", "null"], description: "Proposed branch name following the repository's conventions and avoiding the occupied names, or null for a question." },
+  commit_message: { type: ["string", "null"], description: "Proposed commit message following the repository's conventions, or null for a question." },
+  changed_files: {
+    type: "array",
+    description: "Every file added, modified or deleted in the workspace, relative to its root, including lockfiles and generated files.",
+    items: strict({ path: { type: "string" }, reason: { type: "string" } }),
+  },
+  checks: {
+    type: "array",
+    description: "Commands the factory should run independently on the commit, from the workspace root, to confirm the acceptance criteria and the repository's own checks.",
+    items: strict({ command: string("One shell command line."), purpose: string("What a pass demonstrates.") }),
+  },
+  regression: nullable(strict({
+    test: string("The identity of the regression test, such as a file and test name."),
+    command: string("One command that runs only that test."),
+    test_files: strings("Changed files whose changes are test-only. Applied alone to the original code, they must reproduce the failure."),
+    expected_failure: string("The observable sign of the defect when the test runs against the original code, such as an error message or wrong value."),
+  }), "Required for bug_fix: the test that fails on the original code and passes with the change. Otherwise null unless one applies."),
+  evidence: {
+    type: "array",
+    description: "What you ran and observed while working.",
+    items: strict({ command: string("The command or action."), observed: string("The observed result.") }),
+  },
+  self_review: { type: ["string", "null"], description: "What reviewing the complete diff found and fixed, or null for a question." },
+  risks: strings("Residual risks, unverified behavior or assumptions a reviewer should know about."),
+  pull_request: nullable(strict({
+    title: string("A pull request title following the repository's conventions."),
+    body: string("A pull request description following the repository's template, linking the issue."),
+  }), "Suggested pull request content, or null for a question."),
+});
+
+export type ChangedFile = { path: string; reason: string };
+export type Check = { command: string; purpose: string };
+export type Regression = { test: string; command: string; testFiles: string[]; expectedFailure: string };
+
+/** What the factory needs to commit a change. */
+export type Proposal = { outcome: "change"; summary: string; branch: string; commitMessage: string; files: ChangedFile[] };
+export type ChangeHandoff = Proposal & {
+  changeType: ChangeType;
+  checks: Check[];
+  regression: Regression | null;
+  evidence: { command: string; observed: string }[];
+  selfReview: string;
+  risks: string[];
+  pullRequest: { title: string; body: string };
+};
+export type QuestionHandoff = { outcome: "question"; summary: string; question: string };
+export type Handoff = ChangeHandoff | QuestionHandoff;
 
 function object(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+/** Bounds keep the result usable in a terminal, a run record and a GitHub pull request. */
+const LIMITS = { line: 300, command: 2_000, text: 20_000, body: 60_000, items: 100 };
+
+function invalid(field: string): never {
+  throw new HandoffError(`The agent's result has an invalid ${field}.`);
+}
+
+/** Non-blank text within a length limit; single-line fields reject line breaks and NUL. */
+function text(value: unknown, field: string, max: number, singleLine = false): string {
+  if (typeof value !== "string" || value.trim().length === 0 || value.length > max || value.includes("\0")) invalid(field);
+  if (singleLine && /[\r\n]/.test(value)) invalid(field);
+  return value.trim();
+}
+
+function list<T>(value: unknown, field: string, item: (entry: unknown) => T): T[] {
+  if (!Array.isArray(value) || value.length > LIMITS.items) invalid(field);
+  return value.map(item);
+}
+
+function entries<T extends string>(value: unknown, field: string, keys: readonly T[], limits: Record<T, [number, boolean]>) {
+  return list(value, field, entry => {
+    const data = object(entry);
+    if (!data) invalid(field);
+    return Object.fromEntries(keys.map(key => [key, text(data[key], field, limits[key][0], limits[key][1])])) as Record<T, string>;
+  });
 }
 
 /** A repository-relative path without traversal, absolute or redundant components. */
@@ -51,28 +118,72 @@ function validPath(path: string) {
     && path.split("/")[0] !== ".git";
 }
 
-/** Validates the agent's final response. Anything unexpected rejects the handoff. */
+const present = (field: unknown) => typeof field === "string" && field.trim().length > 0;
+
+/**
+ * Validates the agent's final response. Anything unexpected rejects the handoff. A change must
+ * carry everything verification and publication need: checks, evidence, a self-review, risks,
+ * pull request content and, for a bug fix, the regression test and its expected failure.
+ */
 export function parseHandoff(value: unknown): Handoff {
   const data = object(value);
-  const text = (field: unknown) => typeof field === "string" && field.trim().length > 0;
-  if (!data || !text(data.summary) || !Array.isArray(data.changed_files)) throw new HandoffError("The agent's result does not match the handoff format.");
+  if (!data || !present(data.summary) || !Array.isArray(data.changed_files)) throw new HandoffError("The agent's result does not match the handoff format.");
+  const summary = text(data.summary, "summary", LIMITS.text);
   if (data.outcome === "question") {
-    if (!text(data.question)) throw new HandoffError("The agent asked a question without stating it.");
-    return { outcome: "question", summary: data.summary as string, question: (data.question as string).trim() };
+    if (!present(data.question)) throw new HandoffError("The agent asked a question without stating it.");
+    return { outcome: "question", summary, question: text(data.question, "question", LIMITS.text) };
   }
-  if (data.outcome !== "change" || !text(data.branch) || !text(data.commit_message)) {
+  if (data.outcome !== "change" || !present(data.branch) || !present(data.commit_message)) {
     throw new HandoffError("The agent's result does not propose a branch and commit message.");
   }
-  const files = data.changed_files.map(entry => {
+  const files = list(data.changed_files, "changed file list", entry => {
     const file = object(entry);
-    if (!file || typeof file.path !== "string" || !validPath(file.path) || !text(file.reason)) {
+    if (!file || typeof file.path !== "string" || !validPath(file.path) || !present(file.reason)) {
       throw new HandoffError("The agent proposed an invalid changed file path.");
     }
-    return { path: file.path, reason: file.reason as string };
+    return { path: file.path, reason: text(file.reason, "changed file reason", LIMITS.text) };
   });
   if (files.length === 0) throw new HandoffError("The agent proposed a change without any changed files.");
   if (new Set(files.map(file => file.path)).size !== files.length) throw new HandoffError("The agent listed a changed file more than once.");
-  return { outcome: "change", summary: data.summary as string, branch: data.branch as string, commitMessage: data.commit_message as string, files };
+
+  const changeType = data.change_type;
+  if (typeof changeType !== "string" || !(CHANGE_TYPES as readonly string[]).includes(changeType)) invalid("change type");
+  const checks = entries(data.checks, "proposed check", ["command", "purpose"] as const, { command: [LIMITS.command, true], purpose: [LIMITS.text, false] });
+  if (checks.length === 0) throw new HandoffError("The agent proposed a change without checks for the factory to run.");
+  const evidence = entries(data.evidence, "evidence", ["command", "observed"] as const, { command: [LIMITS.command, false], observed: [LIMITS.text, false] });
+  if (evidence.length === 0) throw new HandoffError("The agent proposed a change without evidence of exercising it.");
+  const risks = list(data.risks, "risk list", risk => text(risk, "risk", LIMITS.text));
+  const pr = object(data.pull_request);
+  if (!pr) throw new HandoffError("The agent proposed a change without pull request content.");
+  const pullRequest = { title: text(pr.title, "pull request title", LIMITS.line, true), body: text(pr.body, "pull request body", LIMITS.body) };
+
+  let regression: Regression | null = null;
+  if (data.regression !== null && data.regression !== undefined) {
+    const test = object(data.regression);
+    if (!test) invalid("regression test");
+    const testFiles = list(test.test_files, "regression test file list", path => {
+      if (typeof path !== "string" || !files.some(file => file.path === path)) {
+        throw new HandoffError("The regression test files must be listed as changed files.");
+      }
+      return path;
+    });
+    if (testFiles.length === 0 || new Set(testFiles).size !== testFiles.length) invalid("regression test file list");
+    regression = {
+      test: text(test.test, "regression test identity", LIMITS.line, true),
+      command: text(test.command, "regression test command", LIMITS.command, true),
+      testFiles,
+      expectedFailure: text(test.expected_failure, "expected failure", LIMITS.text),
+    };
+  }
+  if (changeType === "bug_fix") {
+    if (!regression) throw new HandoffError("The agent proposed a bug fix without a regression test and expected failure.");
+    if (regression.testFiles.length === files.length) throw new HandoffError("The agent proposed a bug fix that changes only tests.");
+  }
+  return {
+    outcome: "change", summary, changeType: changeType as ChangeType,
+    branch: text(data.branch, "branch", LIMITS.line, true), commitMessage: text(data.commit_message, "commit message", LIMITS.text),
+    files, checks, regression, evidence, selfReview: text(data.self_review, "self-review", LIMITS.text), risks, pullRequest,
+  };
 }
 
 function git(cwd: string, args: string[], obstacle: string, env: Record<string, string> = {}) {
@@ -92,7 +203,7 @@ async function workspaceChanges(workspace: string) {
 const describe = (paths: string[]) => paths.slice(0, 5).join(", ") + (paths.length > 5 ? ` and ${paths.length - 5} more` : "");
 
 /** Compares the proposal with the workspace before any Git write. */
-async function checkProposal(run: ReadyRun, handoff: Extract<Handoff, { outcome: "change" }>) {
+async function checkProposal(run: ReadyRun, handoff: Proposal) {
   const workspace = run.workspace.path;
   const head = (await git(workspace, ["rev-parse", "--verify", "HEAD"], "Cannot read the workspace HEAD.")).trim();
   const symbolic = (await git(workspace, ["rev-parse", "--symbolic-full-name", "HEAD"], "Cannot inspect the workspace branch.")).trim() !== "HEAD";
@@ -176,7 +287,7 @@ export type CommitOptions = { home?: string; now?: () => Date };
  * branch) leaves the run ready for a corrected proposal. A failure after that, such as a hook
  * rejecting the commit, marks the run failed.
  */
-export async function commitHandoff(runId: string, handoff: Handoff, policy: ExecutionPolicy, options: CommitOptions = {}) {
+export async function commitHandoff(runId: string, handoff: Proposal | QuestionHandoff, policy: ExecutionPolicy, options: CommitOptions = {}) {
   const home = await canonical(options.home ?? factoryHome());
   const now = options.now ?? (() => new Date());
   const { directory } = runPaths(home, runId);

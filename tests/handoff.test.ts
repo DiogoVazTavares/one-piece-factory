@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { preparePolicy, runRestricted } from "../src/execution-policy";
-import { commitHandoff, HandoffError, parseHandoff, type Handoff } from "../src/handoff";
+import { commitHandoff, HandoffError, parseHandoff, type Proposal } from "../src/handoff";
 import { BranchCollisionError, loadRun } from "../src/workspace";
 import { checkoutState, commit, git, preparedRun, sandboxAvailable, type FixtureOptions } from "./support";
 
@@ -19,7 +19,7 @@ async function fixture(options: FixtureOptions = { files: { "app.txt": "version 
   return { ...f, policy, workspace: f.run.workspace.path };
 }
 
-const change = (files: string[], overrides: Partial<Extract<Handoff, { outcome: "change" }>> = {}): Handoff => ({
+const change = (files: string[], overrides: Partial<Proposal> = {}): Proposal => ({
   outcome: "change", summary: "Done.", branch: "feat/42-total", commitMessage: "feat: add total\n\nCloses #42\n",
   files: files.map(path => ({ path, reason: "part of the change" })), ...overrides,
 });
@@ -32,9 +32,22 @@ async function edit(workspace: string) {
   await rm(join(workspace, "old.txt"));
 }
 
+const valid = {
+  outcome: "change", summary: "Done.", question: null, change_type: "bug_fix", branch: "fix/42-x", commit_message: "fix: x",
+  changed_files: [{ path: "src/a.ts", reason: "fix" }, { path: "tests/a.test.ts", reason: "regression test" }],
+  checks: [{ command: "bun test tests/a.test.ts", purpose: "regression" }, { command: "bun run check", purpose: "repository checks" }],
+  regression: { test: "tests/a.test.ts > totals start at zero", command: "bun test tests/a.test.ts", test_files: ["tests/a.test.ts"], expected_failure: "Expected 5, received 6" },
+  evidence: [{ command: "bun test", observed: "12 pass" }], self_review: "Diff limited to the fix.", risks: [],
+  pull_request: { title: "fix: start totals at zero", body: "Closes #42" },
+};
+
 test("parses the agent's handoff and rejects malformed proposals", () => {
-  const valid = { outcome: "change", summary: "Done.", question: null, branch: "fix/42-x", commit_message: "fix: x", changed_files: [{ path: "src/a.ts", reason: "fix" }] };
-  expect(parseHandoff(valid)).toEqual({ outcome: "change", summary: "Done.", branch: "fix/42-x", commitMessage: "fix: x", files: [{ path: "src/a.ts", reason: "fix" }] });
+  expect(parseHandoff(valid)).toEqual({
+    outcome: "change", summary: "Done.", changeType: "bug_fix", branch: "fix/42-x", commitMessage: "fix: x",
+    files: valid.changed_files, checks: valid.checks,
+    regression: { test: "tests/a.test.ts > totals start at zero", command: "bun test tests/a.test.ts", testFiles: ["tests/a.test.ts"], expectedFailure: "Expected 5, received 6" },
+    evidence: valid.evidence, selfReview: "Diff limited to the fix.", risks: [], pullRequest: valid.pull_request,
+  });
   expect(parseHandoff({ ...valid, outcome: "question", question: " Which currency? ", branch: null, commit_message: null, changed_files: [] }))
     .toEqual({ outcome: "question", summary: "Done.", question: "Which currency?" });
   for (const path of ["../outside", "/etc/passwd", ".git/config", "a/../b", "./a", "a/", "", "a\\b"]) {
@@ -45,6 +58,35 @@ test("parses the agent's handoff and rejects malformed proposals", () => {
   expect(() => parseHandoff({ ...valid, branch: null })).toThrow(HandoffError);
   expect(() => parseHandoff({ ...valid, outcome: "question", question: null })).toThrow(HandoffError);
   expect(() => parseHandoff(null)).toThrow(HandoffError);
+});
+
+test("requires checks, evidence, a self-review, pull request content and, for a bug fix, a regression test", () => {
+  const rejected: [Record<string, unknown>, string][] = [
+    [{ change_type: "improvement" }, "invalid change type"],
+    [{ change_type: null }, "invalid change type"],
+    [{ checks: [] }, "without checks"],
+    [{ checks: [{ command: "bun test\nrm -rf /", purpose: "x" }] }, "invalid proposed check"],
+    [{ checks: [{ command: "bun test" }] }, "invalid proposed check"],
+    [{ evidence: [] }, "without evidence"],
+    [{ self_review: null }, "invalid self-review"],
+    [{ risks: "none" }, "invalid risk list"],
+    [{ risks: [""] }, "invalid risk"],
+    [{ pull_request: null }, "without pull request content"],
+    [{ pull_request: { title: "fix: x\nmore", body: "b" } }, "invalid pull request title"],
+    [{ pull_request: { title: "fix: x", body: "b".repeat(60_001) } }, "invalid pull request body"],
+    [{ regression: null }, "without a regression test"],
+    [{ regression: { ...valid.regression, test_files: ["tests/other.test.ts"] } }, "must be listed as changed files"],
+    [{ regression: { ...valid.regression, test_files: [] } }, "invalid regression test file list"],
+    [{ regression: { ...valid.regression, expected_failure: " " } }, "invalid expected failure"],
+    [{ regression: { ...valid.regression, test_files: ["src/a.ts", "tests/a.test.ts"] } }, "changes only tests"],
+    [{ checks: Array.from({ length: 101 }, () => valid.checks[0]) }, "invalid proposed check"],
+  ];
+  for (const [overrides, message] of rejected) {
+    expect(() => parseHandoff({ ...valid, ...overrides })).toThrow(message);
+  }
+  // A feature needs no expected failure, but may still name its test.
+  const feature = parseHandoff({ ...valid, change_type: "feature", regression: null });
+  expect(feature.outcome === "change" && feature.regression).toBeNull();
 });
 
 test("commits exactly the proposed files on a new branch and records the branch and commit", async () => {
