@@ -138,10 +138,16 @@ appendFileSync(join(here, "calls.jsonl"), JSON.stringify({ args, env: process.en
 if (args[0] === "--version") { console.log("codex-cli 9.9.9"); process.exit(0); }
 if (args[0] === "login") { console.log(scenario.login); process.exit(scenario.loginStatus ?? 0); }
 if (args[0] === "sandbox") {
-  // Reports enforced boundaries, except any hole the scenario opens. Real enforcement is
-  // covered by the execution-policy tests on macOS.
+  const command = args.slice(args.indexOf("--") + 1);
+  const script = command[0] === "/bin/sh" ? command[2] ?? "" : "";
+  if (!script.includes("can_write()")) {
+    // Factory-launched hooks and checks run unconfined here. Real enforcement is covered by the
+    // execution-policy and verification tests on macOS.
+    const child = Bun.spawnSync(command, { cwd: process.cwd(), env: process.env, stdout: "inherit", stderr: "inherit" });
+    process.exit(child.exitCode ?? 1);
+  }
+  // Reports enforced boundaries, except any hole the scenario opens.
   const allowed = ["workspace-write", "private-tmp-write", "git-read", ...(scenario.holes ?? [])];
-  const script = args[args.indexOf("/bin/sh") + 2];
   for (const [,name] of script.matchAll(/^probe (\\S+) /gm)) {
     if (name === scenario.omit) continue;
     const line = name + (allowed.includes(name) ? " allowed" : " denied");

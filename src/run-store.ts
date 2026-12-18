@@ -39,6 +39,12 @@ export type AgentRecord = {
 /** The local commit the factory created from the agent's proposal. */
 export type Candidate = { branch: string; commit: string; files: string[] };
 
+/**
+ * The factory's latest verification of the candidate. It applies only to `candidate`, the exact
+ * commit it observed; committing anything else discards it. Details are in `file`.
+ */
+export type VerificationSummary = { attempt: number; candidate: string; outcome: "verified" | "rejected"; file: string };
+
 type RunDetails = {
   schema: 1;
   runId: string;
@@ -55,6 +61,7 @@ type RunDetails = {
   owner?: Owner | null;
   /** The unsuccessful attempt this run restarted, if any. That attempt is left untouched. */
   restartOf?: string | null;
+  verification?: VerificationSummary | null;
 };
 
 export type ReadyRun = RunDetails & { state: "ready"; base: Base; failure: null };
@@ -129,6 +136,10 @@ export function runPaths(home: string, runId: string) {
   if (!RUN_ID.test(runId)) throw new WorkspaceError("Invalid run ID.");
   const directory = join(home, "runs", runId);
   return { directory, record: join(directory, "run.json"), snapshot: join(directory, "issue.json") };
+}
+
+export function verificationFile(home: string, runId: string, attempt: number) {
+  return join(runPaths(home, runId).directory, "verification", `${attempt}.json`);
 }
 
 function workspacePath(home: string, nameWithOwner: string, issue: number, runId: string) {
@@ -212,6 +223,11 @@ function isRun(value: unknown, home: string, runId: string): value is RunRecord 
   if (candidate !== undefined && candidate !== null && (!object(candidate) || candidate.branch !== workspace.branch
     || !text(candidate.commit) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(candidate.commit)
     || !Array.isArray(candidate.files) || !candidate.files.every(text))) return false;
+  const { verification } = value;
+  if (verification !== undefined && verification !== null && (!object(verification) || !object(candidate)
+    || verification.candidate !== candidate.commit || !["verified", "rejected"].includes(verification.outcome as string)
+    || typeof verification.attempt !== "number" || !Number.isSafeInteger(verification.attempt) || verification.attempt <= 0
+    || verification.file !== verificationFile(home, runId, verification.attempt))) return false;
   if (value.question !== undefined && state !== "needs-clarification") return false;
   const { owner, restartOf } = value;
   if (owner !== undefined && owner !== null && (!object(owner) || typeof owner.pid !== "number" || !Number.isSafeInteger(owner.pid)

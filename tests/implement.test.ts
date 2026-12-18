@@ -14,26 +14,33 @@ afterAll(() => rm(temporary, { recursive: true, force: true }));
 const launcher = resolve(import.meta.dir, "../bin/one-piece");
 const SLOW = 60_000;
 
+// A shell project, so the factory's verification can run its checks in tests.
 const FILES = {
-  "total.js": "export const total = items => items.reduce((sum, item) => sum + item.amount, 1);\n",
-  "total.test.js": "// tests\n",
+  "total.sh": 'echo $(( $1 + $2 + 1 ))\n',
+  "check.sh": 'for t in tests/*.sh; do sh "$t" || exit 1; done\necho "all tests passed"\n',
+  "tests/number.sh": 'echo "test: prints a number"\ncase "$(sh total.sh 1 1)" in *[!0-9]*|"") exit 1;; esac\n',
 };
-const FIXED = "export const total = items => items.reduce((sum, item) => sum + item.amount, 0);\n";
-const EDITS = { "total.js": FIXED, "total.test.js": "// tests\n// totals start at zero\n" };
+const FIXED = 'echo $(( $1 + $2 ))\n';
+const ZERO_TEST = 'echo "test: totals start at zero"\ngot=$(sh total.sh 2 3)\n[ "$got" = 5 ] || { echo "Expected 5, received $got"; exit 1; }\n';
+const EDITS = { "total.sh": FIXED, "tests/zero.sh": ZERO_TEST };
 
 const change = {
   outcome: "change", summary: "Totals now start at zero.", question: null, change_type: "bug_fix",
   branch: "fix/42-zero-total", commit_message: "fix: start totals at zero\n\nCloses #42\n",
-  changed_files: [{ path: "total.js", reason: "start the sum at zero" }, { path: "total.test.js", reason: "regression test" }],
-  checks: [{ command: "npm test", purpose: "full test suite" }],
-  regression: { test: "total.test.js > totals start at zero", command: "node --test total.test.js", test_files: ["total.test.js"], expected_failure: "Expected 5, received 6" },
-  evidence: [{ command: "npm test", observed: "1 pass" }], self_review: "Only the initial value changed.",
+  changed_files: [{ path: "total.sh", reason: "start the sum at zero" }, { path: "tests/zero.sh", reason: "regression test" }],
+  setup: [],
+  checks: [{ command: "sh check.sh", purpose: "full test suite", kind: "repository", test_marker: null }],
+  regression: {
+    test: "tests/zero.sh", command: "sh tests/zero.sh", test_files: ["tests/zero.sh"], expected_failure: "Expected 5, received 6",
+    test_marker: "test: totals start at zero", failure_marker: "Expected 5, received 6",
+  },
+  evidence: [{ command: "sh check.sh", observed: "all tests passed" }], self_review: "Only the initial value changed.",
   risks: ["Callers relying on the old offset change behavior."],
   pull_request: { title: "fix: start totals at zero", body: "Closes #42" },
 };
 const question = {
   outcome: "question", summary: "The issue allows two rounding rules.", question: "Should totals round half up or half to even?",
-  change_type: null, branch: null, commit_message: null, changed_files: [], checks: [], regression: null,
+  change_type: null, branch: null, commit_message: null, changed_files: [], setup: [], checks: [], regression: null,
   evidence: [], self_review: null, risks: [], pull_request: null,
 };
 
@@ -67,10 +74,15 @@ test("commits the agent's proposed change from a brief built from the issue, wit
 
   const { run } = result;
   expect(run.state).toBe("ready");
-  expect(run.candidate).toEqual({ branch: "fix/42-zero-total", commit: await git(run.workspace.path, "rev-parse", "HEAD"), files: ["total.js", "total.test.js"] });
-  expect(await git(run.workspace.path, "show", "HEAD:total.js")).toBe(FIXED.trim());
+  expect(run.candidate).toEqual({ branch: "fix/42-zero-total", commit: await git(run.workspace.path, "rev-parse", "HEAD"), files: ["tests/zero.sh", "total.sh"] });
+  expect(await git(run.workspace.path, "show", "HEAD:total.sh")).toBe(FIXED.trim());
+  // The factory verified the exact commit it created, and the record points at that evidence.
+  expect(result.verification).toMatchObject({ outcome: "verified", reasons: [], base: f.run.base.commit, candidate: run.candidate!.commit });
+  expect(result.verification.regression).toMatchObject({ base: { result: "reproduced" }, candidate: { result: "passed" } });
+  expect(run.verification).toEqual({ attempt: 1, candidate: run.candidate!.commit, outcome: "verified", file: join(f.home, "runs", run.runId, "verification", "1.json") });
+  expect(run.lastCompletedStep).toBe("verified candidate");
   expect(await git(run.workspace.path, "rev-parse", "HEAD^")).toBe(f.run.base.commit);
-  expect(result.handoff.regression?.testFiles).toEqual(["total.test.js"]);
+  expect(result.handoff.regression?.testFiles).toEqual(["tests/zero.sh"]);
   expect(result.record).toBe(join(f.home, "runs", run.runId, "run.json"));
 
   // One session receives the brief on stdin: the issue, its comments, the boundaries and the occupied branches.
@@ -97,6 +109,14 @@ test("commits the agent's proposed change from a brief built from the issue, wit
     "[00:00] Codex finished: 1 command, 1 failed, 2 files edited, 1 helper, 1,200 input and 300 output tokens",
     "[00:00] Validating the agent's result",
     "[00:00] Checking the proposed files and committing them on fix/42-zero-total",
+    "[00:00] Verifying the candidate independently in clean copies",
+    "[00:00] Inspecting the candidate commit and the proposed commands",
+    "[00:00] Original code with the test changes: preparing a clean copy",
+    "[00:00] Original code with the test changes: the regression test failed as expected",
+    "[00:00] Candidate: preparing a clean copy",
+    "[00:00] Candidate: the regression test passed",
+    "[00:00] Candidate: check 1 of 1",
+    "[00:00] Independent verification passed",
     "",
   ].join("\n"));
   expect(progress).not.toContain("PRIVATE_");
@@ -108,7 +128,7 @@ test("a malformed result stops before any Git write and keeps the agent's edits"
     [{ ...change, question: question.question }, "The agent proposed a change with a blocking question."],
     [{ ...change, checks: [] }, "The agent proposed a change without checks for the factory to run."],
     [{ ...change, regression: null }, "The agent proposed a bug fix without a regression test and expected failure."],
-    [{ ...change, change_type: "feature", regression: null, changed_files: [change.changed_files[0]] }, "The workspace has changes the agent did not explain: total.test.js. Nothing was committed."],
+    [{ ...change, change_type: "feature", regression: null, changed_files: [change.changed_files[0]] }, "The workspace has changes the agent did not explain: tests/zero.sh. Nothing was committed."],
   ];
   for (const [result, reason] of cases) {
     const f = await fixture({ edits: EDITS, events: [started, completed, message(result)] });
@@ -121,7 +141,7 @@ test("a malformed result stops before any Git write and keeps the agent's edits"
     expect(run.lastCompletedStep).toBe("agent returned a result");
     expect(failure.step).toBe(run.state === "failed" ? run.failure.step : "");
     expect(await git(run.workspace.path, "symbolic-ref", "-q", "HEAD").catch(() => "detached")).toBe("detached");
-    expect(await readFile(join(run.workspace.path, "total.js"), "utf8")).toBe(FIXED);
+    expect(await readFile(join(run.workspace.path, "total.sh"), "utf8")).toBe(FIXED);
     expect(await git(run.workspace.path, "for-each-ref", "refs/heads/fix")).toBe("");
     expect(await checkoutState(f.checkout)).toEqual(f.before);
   }
@@ -216,9 +236,12 @@ test("one-piece run reports a locally committed candidate with the agent's evide
   const brief = (await result.calls()).find(call => call.args[0] === "exec")!.stdin;
   expect(brief).toContain("Choose initial value");
   expect(brief).toContain("Use zero as the initial value.");
-  for (const text of ["Files (2): total.js, total.test.js", "Change type: bug fix", "  - npm test\n    full test suite",
-    "Regression test: total.test.js > totals start at zero", "Expected failure on the base:\n    Expected 5, received 6",
-    "Agent's report (not yet independently verified):", "  - Callers relying on the old offset change behavior.", "Suggested pull request: fix: start totals at zero"]) {
+  for (const text of ["Files (2): tests/zero.sh, total.sh", "Change type: bug fix", "  - [repository] sh check.sh\n    full test suite",
+    "Regression test: tests/zero.sh", "Shows the defect: Expected 5, received 6", "Expected failure on the base:\n    Expected 5, received 6",
+    `Independent verification (run by the factory) of ${commit} against base `,
+    "    Original code with the test changes: reproduced (exit 1)", "    Candidate: passed (exit 0)",
+    "  Passed [repository] sh check.sh: exit 0", "  Result: verified. Only this exact commit is eligible for publication.", "risks above",
+    "Agent's report (its own account, separate from the factory's verification):", "  - Callers relying on the old offset change behavior.", "Suggested pull request: fix: start totals at zero"]) {
     expect(result.stdout).toContain(text);
   }
   // Captured output gets plain progress lines without terminal control sequences.
@@ -228,7 +251,7 @@ test("one-piece run reports a locally committed candidate with the agent's evide
   expect(result.stderr).not.toContain("\r");
   expect(result.stderr).not.toContain("\x1b");
   expect(result.stderr).not.toContain("PRIVATE_");
-  expect(result.stderr).toContain("independent verification and publication are not implemented yet");
+  expect(result.stderr).toContain("the candidate passed independent verification. Publication is not implemented yet.");
   expect(await checkoutState(result.checkout, ["fix/42-zero-total"])).toEqual(result.before);
 }, SLOW);
 
@@ -288,7 +311,7 @@ test("a result that expires during validation cannot create a branch or commit",
   expect(run.state).toBe("failed");
   expect(run.workspace.branch).toBeNull();
   expect(await git(run.workspace.path, "rev-parse", "HEAD")).toBe(run.base!.commit);
-  expect(await readFile(join(run.workspace.path, "total.js"), "utf8")).toBe(FIXED);
+  expect(await readFile(join(run.workspace.path, "total.sh"), "utf8")).toBe(FIXED);
 }, SLOW);
 
 test("the CSV brief includes the decision on the closed blocker, even in another repository", async () => {
