@@ -212,3 +212,17 @@ test("factory Git disables external filesystem monitors and fails closed on filt
   expect(existsSync(marker)).toBe(false);
   expect(await git(f.workspace, "rev-parse", "HEAD")).toBe(f.run.base.commit);
 }, SLOW);
+
+test.skipIf(!sandboxAvailable)("runs an installed Git hook without granting access to the shared config", async () => {
+  const f = await fixture();
+  const hooks = join(f.checkout, ".git", "hooks");
+  await mkdir(hooks, { recursive: true });
+  const script = `#!/bin/sh
+if cat "${join(f.checkout, ".git", "config")}" >/dev/null 2>&1; then exit 1; fi
+printf "feat: edited by hook\\n" > "$1"
+`;
+  await writeFile(join(hooks, "commit-msg"), script, { mode: 0o755 });
+  await writeFile(join(f.workspace, "app.txt"), "edit");
+  await commitHandoff(f.run.runId, change(["app.txt"]), f.policy, { home: f.home });
+  expect(await git(f.workspace, "log", "-1", "--format=%s")).toBe("feat: edited by hook");
+}, SLOW);

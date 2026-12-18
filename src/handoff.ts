@@ -3,7 +3,7 @@
 // stages exactly those files, runs the repository's commit hooks under the execution policy and
 // creates the commit. Only the factory writes Git metadata.
 import { constants } from "node:fs";
-import { access, lstat, open, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, lstat, open, realpath, rm, writeFile } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { runCommand } from "./command";
 import { runRestricted, type ExecutionPolicy } from "./execution-policy";
@@ -121,9 +121,10 @@ async function runHooks(run: ReadyRun, policy: ExecutionPolicy, message: string)
   const workspace = run.workspace.path;
   // Resolve the repository's own hooks directory, honouring core.hooksPath; factory Git
   // commands otherwise disable hooks.
-  const hooks = (await runCommand(["git", "rev-parse", "--path-format=absolute", "--git-path", "hooks"], "Cannot locate the repository hooks.", 30_000, {
+  const [common, hooks] = (await runCommand(["git", "rev-parse", "--path-format=absolute", "--git-common-dir", "--git-path", "hooks"], "Cannot locate the repository hooks.", 30_000, {
     cwd: workspace, localOnly: true, env: { LC_ALL: "C" }, fail: message => new HandoffError(message), classify: () => undefined,
-  })).trim();
+  })).trimEnd().split("\n");
+  if (!common || !hooks) throw new HandoffError("Cannot locate the repository hooks.");
   const messageFile = join(policy.tmp, "COMMIT_EDITMSG");
   // This directory is writable by the agent. Create exclusively and never
   // reopen by name, even after a hook reports success.
@@ -134,8 +135,18 @@ async function runHooks(run: ReadyRun, policy: ExecutionPolicy, message: string)
     await file.writeFile(message);
     const original = await file.stat();
     for (const [name, args] of [["pre-commit", []], ["commit-msg", [messageFile]]] as const) {
-      const hook = join(hooks, name);
+      let hook = join(hooks, name);
       if (!await executable(hook)) continue;
+      // Default hooks live in private Git metadata. Copy only the regular
+      // executable into the factory-owned view, never a link or its target.
+      if (hooks === join(common, "hooks")) {
+        if (await realpath(hook) !== hook || !(await lstat(hook)).isFile()) {
+          throw new HandoffError("The installed Git hook must be a regular file.");
+        }
+        const copy = join(policy.gitView, name);
+        await copyFile(hook, copy, constants.COPYFILE_EXCL);
+        hook = copy;
+      }
       const outcome = await runRestricted(policy, [hook, ...args], { timeoutMs: 5 * 60_000, env: { GIT_EDITOR: ":" } });
       if (outcome.timedOut) throw new HandoffError(`The repository's ${name} hook timed out. Nothing was committed.`);
       if (outcome.status !== 0) throw new HandoffError(`The repository's ${name} hook rejected the commit (exit ${outcome.status ?? outcome.signal}). Nothing was committed.`);
