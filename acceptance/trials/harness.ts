@@ -105,7 +105,7 @@ async function wrapper(path: string, script: string, directory: string) {
   await chmod(path, 0o755);
 }
 
-async function runTrial(trial: Trial, context: Context): Promise<Record_> {
+async function runTrial(trial: Trial, context: Context, extra: string[] = []): Promise<Record_> {
   const issue = context.issues[trial.issue];
   if (!issue) throw new Error(`Fixture issue '${trial.issue}' is missing from the fixture map.`);
   const shim = join(context.root, "shims", trial.id);
@@ -117,7 +117,7 @@ async function runTrial(trial: Trial, context: Context): Promise<Record_> {
   await writeFile(join(codexDirectory, "shim.json"), JSON.stringify({ realCodex: context.realCodex, mode: "passthrough", session: crypto.randomUUID(), ...codex }, null, 2));
   await writeFile(join(ghDirectory, "shim.json"), JSON.stringify({ realGh: context.realGh, ...trial.gh }, null, 2));
 
-  const flags = trial.args ?? [];
+  const flags = [...trial.args ?? [], ...extra.filter(flag => !trial.args?.includes(flag))];
   const cli = trial.deadlineMs
     ? [BUN, "--no-env-file", join(import.meta.dir, "deadline-entry.ts"), String(trial.deadlineMs), "run", String(issue.number), ...flags]
     : [BUN, "--no-env-file", join(FACTORY, "src", "cli.ts"), "run", String(issue.number), ...flags];
@@ -379,6 +379,8 @@ async function main() {
       repo: { type: "string" }, root: { type: "string" }, only: { type: "string" }, skip: { type: "string" },
       model: { type: "string", default: "gpt-6-luna" }, effort: { type: "string", default: "low" },
       results: { type: "string" }, list: { type: "boolean", default: false }, recheck: { type: "string" },
+      // A fresh attempt at trials whose earlier run stopped unsuccessfully, as a maintainer would.
+      restart: { type: "boolean", default: false },
     },
   });
   if (values.list) {
@@ -386,7 +388,7 @@ async function main() {
     return 0;
   }
   if (!values.repo || !/^[A-Za-z0-9-]+\/one-piece-acceptance-[A-Za-z0-9-]+$/.test(values.repo)) {
-    console.error("Usage: harness.ts --repo OWNER/one-piece-acceptance-NAME [--root DIR] [--only a,b] [--skip a,b] [--model M] [--effort E] [--results DIR] [--list]");
+    console.error("Usage: harness.ts --repo OWNER/one-piece-acceptance-NAME [--root DIR] [--only a,b] [--skip a,b] [--model M] [--effort E] [--results DIR] [--recheck a,b] [--restart] [--list]");
     return 2;
   }
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
@@ -417,7 +419,7 @@ async function main() {
       break;
     }
     let record: Record_;
-    try { record = await runTrial(trial, context); }
+    try { record = await runTrial(trial, context, values.restart ? ["--restart"] : []); }
     catch (error) {
       console.error(`  Harness error in ${trial.id}: ${(error as Error).message}`);
       record = {

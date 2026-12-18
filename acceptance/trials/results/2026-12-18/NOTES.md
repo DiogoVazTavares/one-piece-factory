@@ -11,9 +11,22 @@ These are maintainer-side observations to read alongside [SUMMARY.md](SUMMARY.md
 | `calculation`, `feature` | One verified draft each, correctly published. Cleanup then kept the workspace because tests had left ignored `__pycache__/` directories, and reported it as "changes that were not published". | [#33](https://github.com/DiogoVazTavares/one-piece-factory/issues/33) | [#36](https://github.com/DiogoVazTavares/one-piece-factory/pull/36) |
 | `ambiguous` | The agent asked one clear question and left every change field empty. It also listed one `evidence` entry. `parseHandoff` rejected the question, the run failed and the question was never shown. | [#34](https://github.com/DiogoVazTavares/one-piece-factory/issues/34) | [#35](https://github.com/DiogoVazTavares/one-piece-factory/pull/35) |
 
-Rerun these three live trials once both fixes merge, before the [pilot](https://github.com/DiogoVazTavares/one-piece-factory/issues/13).
+Both fixes were rerun live after merging. See [Rerun after #35 and #36](#rerun-after-35-and-36).
 
 The `calculation` regression assertion was re-evaluated against the stored observation after a checker fix (`--recheck`); the run was not repeated. The factory had recorded the regression as `reproduced` on the base and `passed` on the fix.
+
+## Rerun after #35 and #36
+
+The rerun used factory `main` at `44603ee` (both fixes merged) against [one-piece-acceptance-issue12-e-20261218](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218), with the same model and effort. Generated records are in [`../2026-12-18-rerun/`](../2026-12-18-rerun/SUMMARY.md).
+
+| Trial | Result |
+|---|---|
+| `calculation` | Pass. One verified draft. The regression was reproduced on the base and passed on the fix. Cleanup: "removed … discarding ignored build output: `__pycache__/`, `tests/__pycache__/`". **#33 confirmed fixed.** |
+| `calculation-repeat` | Pass. Reports the existing draft. No agent, no new PR. |
+| `ambiguous` | Pass. Ends `needs-clarification` and prints the question. **#34 confirmed fixed.** |
+| `feature` | Fail, twice: once plainly and once with `--restart`. Both times the agent ran no commands and asked for permission ("Would you like me to continue…", "Please provide workspace tool access…"). |
+
+The `feature` failures are model behavior, not a regression. The factory gave each session the same `codex exec` arguments, apart from run paths, and briefs of the same size, and Codex printed no errors. The same trial published a verified draft in the complete pass. Across both passes, 4 of 8 live `gpt-6-luna`/`low` sessions returned without calling a single tool. That includes `ambiguous` in the complete pass, which reported evidence (`git status --short; rg --files`) that the event stream shows was never run. A question presented after no observed investigation is filed as [#38](https://github.com/DiogoVazTavares/one-piece-factory/issues/38) (`needs-triage`). For the pilot, use the configured default model, not `gpt-6-luna` at `low`.
 
 ## Human interventions
 

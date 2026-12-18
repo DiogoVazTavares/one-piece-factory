@@ -15,6 +15,8 @@ bun --no-env-file acceptance/trials/harness.ts \
 
 The first run calls `acceptance/setup.py --github` to create a **new public repository** with every fixture issue. It gives the checkout and the maintainer clone a synthetic repository-local Git identity, because an identity set by an `includeIf` rule for another directory does not apply under the trial root. Then it gives the maintainer's checkout some work in progress: a local branch, staged, unstaged and untracked files, and a `.env` marker. Trials run in the order `--list` shows. Pass the same `--root` to run more trials against the same repository. Records for repeated trials are replaced; the rest are kept.
 
+`--restart` adds `--restart` to the selected trials, for a fresh attempt after an unsuccessful run, as a maintainer would. `--recheck id,id` re-evaluates recorded trials against their stored observations after a checker fix, without running them again.
+
 Most trials use up their fixture issue. Run the whole set again only against a new repository. The two base-branch trials merge changes into `main`, so they run last.
 
 Trial state lives under `~/.one-piece-trials/` because the sandbox denies `/private/tmp`. That includes `ONE_PIECE_HOME`, run records, workspaces, shims and a maintainer clone. Nothing is written to `~/.one-piece` or `~/.codex`.
