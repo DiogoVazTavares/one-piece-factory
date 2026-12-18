@@ -4,13 +4,17 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { EligibleIssue } from "./eligibility";
+import { currentOwner, ownerAlive, type Owner } from "./liveness";
 import { printable } from "./printable";
-import { RunStopped, type StopReason } from "./supervisor";
+import { RUN_DEADLINE_MS, RunStopped, type StopReason } from "./supervisor";
 
 export class WorkspaceError extends Error {
   constructor(message: string, readonly runId?: string, readonly recordPath?: string, options?: ErrorOptions) { super(message, options); }
 }
 export class ExistingWorkError extends Error {}
+
+/** A run whose owner cannot be checked counts as active until shortly after its deadline. */
+const DEADLINE_GRACE_MS = 5 * 60_000;
 
 type Base = { remote: string; branch: string; commit: string; ref: string };
 
@@ -41,6 +45,20 @@ export type Candidate = { branch: string; commit: string; files: string[] };
  */
 export type VerificationSummary = { attempt: number; candidate: string; outcome: "verified" | "rejected"; file: string };
 
+/**
+ * The run's one correction: the rejected verification returned to the recorded Codex session.
+ * Its presence means the opportunity was used, so no further repair cycle starts.
+ */
+export type CorrectionRecord = {
+  sessionId: string;
+  /** The candidate commit and verification attempt the agent was asked to correct. */
+  rejected: { candidate: string; attempt: number };
+  requestedAt: string;
+  /** The factory's feedback, as sent to the session. */
+  feedbackFile: string;
+  agent: AgentRecord | null;
+};
+
 type RunDetails = {
   schema: 1;
   runId: string;
@@ -53,7 +71,12 @@ type RunDetails = {
   workspace: { path: string; branch: string | null };
   agent?: AgentRecord | null;
   candidate?: Candidate | null;
+  /** The process carrying the run. Older records have none. */
+  owner?: Owner | null;
+  /** The unsuccessful attempt this run restarted, if any. That attempt is left untouched. */
+  restartOf?: string | null;
   verification?: VerificationSummary | null;
+  correction?: CorrectionRecord | null;
 };
 
 export type ReadyRun = RunDetails & { state: "ready"; base: Base; failure: null };
@@ -136,6 +159,11 @@ function claimPath(home: string, repository: EligibleIssue["repository"], issue:
   return join(home, "claims", segment(repository.host), segment(owner), segment(name), `${issue}.json`);
 }
 
+/** `<issue>.restarts/<run-id>.json` names the attempt that restarted run-id. Each run is restarted at most once. */
+function restartsPath(home: string, repository: EligibleIssue["repository"], issue: number): string {
+  return join(dirname(claimPath(home, repository, issue)), `${issue}.restarts`);
+}
+
 export function runPaths(home: string, runId: string) {
   if (!RUN_ID.test(runId)) throw new WorkspaceError("Invalid run ID.");
   const directory = join(home, "runs", runId);
@@ -153,7 +181,8 @@ function workspacePath(home: string, nameWithOwner: string, issue: number, runId
 
 async function prepareStorage(home: string, checkout: string, issue: EligibleIssue) {
   const claimDirectory = dirname(claimPath(home, issue.repository, issue.number));
-  for (const path of [home, join(home, "runs"), join(home, "worktrees"), claimDirectory]) {
+  const restarts = restartsPath(home, issue.repository, issue.number);
+  for (const path of [home, join(home, "runs"), join(home, "worktrees"), claimDirectory, restarts]) {
     const target = await canonical(path);
     if (inside(checkout, target)) throw new WorkspaceError("Factory storage is inside the checkout. Set ONE_PIECE_HOME outside it.");
     if (target !== path) throw new WorkspaceError("Factory storage directories must not be symlinks.");
@@ -186,6 +215,15 @@ function isBase(value: unknown, runId: string): value is Base {
     && value.ref === `refs/one-piece/runs/${runId}/base`;
 }
 
+/** Codex session IDs are UUIDs. Anything else could name a different thread. */
+export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Where a session's events and result are kept: `agent/` for the first turn, `agent/correction/` for the correction. */
+export function agentDirectory(home: string, runId: string, correction = false) {
+  const directory = join(runPaths(home, runId).directory, "agent");
+  return correction ? join(directory, "correction") : directory;
+}
+
 function isAgent(value: unknown, directory: string): value is AgentRecord {
   if (!object(value)) return false;
   const { exit, usage } = value;
@@ -199,8 +237,8 @@ function isAgent(value: unknown, directory: string): value is AgentRecord {
     && object(exit) && (exit.status === null || count(exit.status)) && nullableText(exit.signal)
     && typeof exit.timedOut === "boolean" && (exit.status === null || exit.signal === null)
     && (usage === null || (object(usage) && count(usage.inputTokens) && count(usage.cachedInputTokens) && count(usage.outputTokens)))
-    && nullableText(value.failure) && value.eventsFile === join(directory, "agent", "events.jsonl")
-    && (value.resultFile === null || value.resultFile === join(directory, "agent", "result.json"));
+    && nullableText(value.failure) && value.eventsFile === join(directory, "events.jsonl")
+    && (value.resultFile === null || value.resultFile === join(directory, "result.json"));
 }
 
 function isFailure(value: unknown): value is Failure {
@@ -223,7 +261,8 @@ function isPublication(value: unknown, candidate: unknown): value is Publication
 function isRun(value: unknown, home: string, runId: string): value is RunRecord {
   if (!object(value) || value.schema !== 1 || value.runId !== runId) return false;
   const { repository, issue, workspace, base, failure, state } = value;
-  if (!text(value.createdAt) || !text(value.updatedAt) || !text(value.lastCompletedStep)
+  if (!text(value.createdAt) || !Number.isFinite(Date.parse(value.createdAt))
+    || !text(value.updatedAt) || !Number.isFinite(Date.parse(value.updatedAt)) || !text(value.lastCompletedStep)
     || !text(value.checkout) || !isAbsolute(value.checkout)) return false;
   if (!object(repository) || !text(repository.host) || !text(repository.nameWithOwner) || !text(repository.url)) return false;
   if (!object(issue) || typeof issue.number !== "number" || !Number.isSafeInteger(issue.number) || issue.number <= 0
@@ -231,7 +270,15 @@ function isRun(value: unknown, home: string, runId: string): value is RunRecord 
   if (!object(workspace) || (workspace.branch !== null && !text(workspace.branch))
     || workspace.path !== workspacePath(home, repository.nameWithOwner, issue.number, runId)) return false;
   if (base !== null && !isBase(base, runId)) return false;
-  if (value.agent !== undefined && value.agent !== null && !isAgent(value.agent, runPaths(home, runId).directory)) return false;
+  if (value.agent !== undefined && value.agent !== null && !isAgent(value.agent, agentDirectory(home, runId))) return false;
+  const { correction } = value;
+  if (correction !== undefined && correction !== null && (!object(correction) || !text(correction.sessionId) || !SESSION_ID.test(correction.sessionId)
+    || !object(value.agent) || value.agent.sessionId !== correction.sessionId
+    || !object(correction.rejected) || !text(correction.rejected.candidate) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(correction.rejected.candidate)
+    || typeof correction.rejected.attempt !== "number" || !Number.isSafeInteger(correction.rejected.attempt) || correction.rejected.attempt <= 0
+    || !text(correction.requestedAt) || correction.feedbackFile !== join(agentDirectory(home, runId, true), "feedback.md")
+    || (correction.agent !== null && (!isAgent(correction.agent, agentDirectory(home, runId, true))
+      || (correction.agent.failure === null && correction.agent.sessionId !== correction.sessionId))))) return false;
   const { candidate } = value;
   if (candidate !== undefined && candidate !== null && (!object(candidate) || candidate.branch !== workspace.branch
     || !text(candidate.commit) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(candidate.commit)
@@ -242,6 +289,10 @@ function isRun(value: unknown, home: string, runId: string): value is RunRecord 
     || typeof verification.attempt !== "number" || !Number.isSafeInteger(verification.attempt) || verification.attempt <= 0
     || verification.file !== verificationFile(home, runId, verification.attempt))) return false;
   if (value.question !== undefined && state !== "needs-clarification") return false;
+  const { owner, restartOf } = value;
+  if (owner !== undefined && owner !== null && (!object(owner) || typeof owner.pid !== "number" || !Number.isSafeInteger(owner.pid)
+    || owner.pid <= 0 || !text(owner.startedAt) || !Number.isFinite(Date.parse(owner.startedAt)))) return false;
+  if (restartOf !== undefined && restartOf !== null && (!text(restartOf) || !RUN_ID.test(restartOf) || restartOf === runId)) return false;
   if (value.publication !== undefined && state !== "published") return false;
   if (state === "published") {
     return failure === null && base !== null && verification?.outcome === "verified" && isPublication(value.publication, candidate)
@@ -277,38 +328,106 @@ function makeRunId(now: Date): string {
   return `${stamp}-${randomBytes(4).toString("hex")}`;
 }
 
-async function describeExistingWork(home: string, path: string, issueURL: string): Promise<ExistingWorkError> {
-  try {
-    const claim: unknown = JSON.parse(await readFile(path, "utf8"));
-    if (!object(claim) || !text(claim.runId)) throw new WorkspaceError("Invalid issue claim.");
-    const run = await loadRun(claim.runId, { home });
-    const branch = run.workspace.branch ? `, branch ${run.workspace.branch}` : "";
-    const where = existsSync(run.workspace.path) ? `workspace ${run.workspace.path}${branch}` : "no workspace";
-    const waiting = run.state === "needs-clarification" ? ` The agent asked: ${printable(run.question)}`
-      : run.state === "published" ? ` Draft pull request: ${run.publication.pullRequest.url}` : "";
-    return new ExistingWorkError(`Existing work for ${issueURL}: run ${run.runId} (${run.state}, started ${run.createdAt}), ${where}. Run record: ${runPaths(home, run.runId).record}.${waiting}`);
-  } catch {
-    return new ExistingWorkError(`Existing work for ${issueURL} is recorded in ${path}, but its run record cannot be read. Inspect it before resubmitting.`);
-  }
+/** A run in progress has a live owner. Without a way to check it, the deadline decides. */
+export async function isActive(run: RunRecord, now: () => Date = () => new Date()): Promise<boolean> {
+  if (run.state !== "preparing" && run.state !== "ready") return false;
+  const alive = run.owner ? await ownerAlive(run.owner, now) : null;
+  if (alive !== null) return alive;
+  return now().getTime() < Date.parse(run.createdAt) + RUN_DEADLINE_MS + DEADLINE_GRACE_MS;
 }
 
-/** Atomically claims the repository and issue: link() fails if another submission already holds the claim. */
-async function claimIssue(home: string, run: RunRecord): Promise<string> {
-  const path = claimPath(home, run.repository, run.issue.number);
-  const temporary = `${path}.${run.runId}.tmp`;
-  const claim = { runId: run.runId, createdAt: run.createdAt, repository: run.repository.nameWithOwner, issue: run.issue.number };
-  await writeFile(temporary, `${JSON.stringify(claim)}\n`, { mode: 0o600, flag: "wx" });
+/**
+ * States a stopped run may be restarted from. A run that failed, asked a question or was
+ * interrupted is unsuccessful. A published run is terminal.
+ */
+const RESTARTABLE: ReadonlySet<RunState> = new Set(["preparing", "ready", "needs-clarification", "failed"]);
+
+/** A claim or restart marker: a small file naming one run, created atomically with link(). */
+type Pointer = { path: string; runId: string };
+
+async function readPointer(path: string): Promise<string | null> {
+  let data: unknown;
+  try {
+    data = JSON.parse(await readFile(path, "utf8"));
+  } catch (error) {
+    if (hasCode(error, "ENOENT")) return null;
+    throw new WorkspaceError("Invalid issue claim.");
+  }
+  if (!object(data) || !text(data.runId) || !RUN_ID.test(data.runId)) throw new WorkspaceError("Invalid issue claim.");
+  return data.runId;
+}
+
+/** Creates `path` naming the run unless it exists. Returns false if another submission got there first. */
+async function linkPointer(path: string, value: Record<string, unknown> & { runId: string }): Promise<boolean> {
+  const temporary = `${path}.${value.runId}.tmp`;
+  await writeFile(temporary, `${JSON.stringify(value)}\n`, { mode: 0o600, flag: "wx" });
   try {
     await link(temporary, path);
-    return path;
+    return true;
   } catch (error) {
-    if (hasCode(error, "EEXIST")) throw await describeExistingWork(home, path, run.issue.url);
+    if (hasCode(error, "EEXIST")) return false;
     throw error;
   } finally {
     await rm(temporary, { force: true }).catch(() => undefined);
   }
 }
 
+type Attempts = { head: Pointer; runIds: string[] };
+
+/** Follows the issue's claim through its restart markers to the latest attempt, or null if unclaimed. */
+async function latestAttempt(home: string, repository: EligibleIssue["repository"], issue: number): Promise<Attempts | null> {
+  const claim = claimPath(home, repository, issue);
+  const root = await readPointer(claim);
+  if (!root) return null;
+  let head: Pointer = { path: claim, runId: root };
+  const seen = new Set([root]);
+  const directory = restartsPath(home, repository, issue);
+  while (true) {
+    const path = join(directory, `${head.runId}.json`);
+    const next = await readPointer(path);
+    if (!next) return { head, runIds: [...seen] };
+    if (seen.has(next)) throw new WorkspaceError("The issue's restart records form a loop.");
+    head = { path, runId: next };
+    seen.add(next);
+  }
+}
+
+type Issue = { repository: EligibleIssue["repository"]; number: number; url: string };
+
+function locate(home: string, run: RunRecord) {
+  const branch = run.workspace.branch ? `, branch ${run.workspace.branch}` : "";
+  const where = existsSync(run.workspace.path) ? `workspace ${run.workspace.path}${branch}` : "no workspace";
+  return `run ${run.runId} (${run.state}, started ${run.createdAt}), ${where}. Run record: ${runPaths(home, run.runId).record}.`;
+}
+
+async function describeExistingWork(home: string, issue: Issue, now: () => Date, restart: boolean): Promise<ExistingWorkError> {
+  const claim = claimPath(home, issue.repository, issue.number);
+  try {
+    const attempts = await latestAttempt(home, issue.repository, issue.number);
+    if (!attempts) throw new WorkspaceError("The claim disappeared.");
+    const run = await loadRun(attempts.head.runId, { home });
+    const earlier = attempts.runIds.slice(0, -1);
+    const history = earlier.length ? ` Earlier attempts: ${earlier.join(", ")}.` : "";
+    const waiting = run.state === "needs-clarification" ? ` The agent asked: ${printable(run.question)}`
+      : run.state === "published" ? ` Draft pull request: ${run.publication.pullRequest.url}` : "";
+    const next = await isActive(run, now)
+      ? (restart ? " It is still running, and a restart cannot replace an active run." : " It is still running.")
+      : RESTARTABLE.has(run.state) ? " To start a fresh attempt and keep this one, resubmit with --restart." : "";
+    return new ExistingWorkError(`Existing work for ${issue.url}: ${locate(home, run)}${history}${waiting}${next}`);
+  } catch {
+    return new ExistingWorkError(`Existing work for ${issue.url} is recorded in ${claim}, but its run record cannot be read. Inspect it before resubmitting.`);
+  }
+}
+
+/** Atomically claims the repository and issue: link() fails if another submission already holds the claim. */
+async function claimIssue(home: string, run: RunRecord, now: () => Date, restart: boolean): Promise<string> {
+  const path = claimPath(home, run.repository, run.issue.number);
+  const claim = { runId: run.runId, createdAt: run.createdAt, repository: run.repository.nameWithOwner, issue: run.issue.number };
+  if (await linkPointer(path, claim)) return path;
+  throw await describeExistingWork(home, { ...run.issue, repository: run.repository }, now, restart);
+}
+
+/** A claim or restart marker is withdrawn by the run it names when that run leaves nothing to protect. */
 export async function releaseClaim(path: string, runId: string) {
   try {
     const claim: unknown = JSON.parse(await readFile(path, "utf8"));
@@ -316,7 +435,43 @@ export async function releaseClaim(path: string, runId: string) {
   } catch { /* A claim that is missing or belongs to another run is left alone. */ }
 }
 
-export async function startRun(home: string, checkout: string, issue: EligibleIssue, now: () => Date) {
+/**
+ * Makes `run` the next attempt after the issue's latest one, which must have stopped
+ * unsuccessfully. The restart marker is created atomically, so of several simultaneous
+ * restarts exactly one succeeds. Nothing belonging to the earlier attempt is changed.
+ */
+async function claimRestart(home: string, run: PreparingRun, now: () => Date, restartAt: Date) {
+  const issue = { ...run.issue, repository: run.repository };
+  // An attempt that fails before creating its workspace withdraws its claim; look again.
+  for (let round = 0; round < 5; round++) {
+    let attempts: Attempts | null;
+    let previous: RunRecord;
+    try {
+      attempts = await latestAttempt(home, run.repository, run.issue.number);
+      if (!attempts) return { run, claim: await claimIssue(home, run, now, true) };
+      previous = await loadRun(attempts.head.runId, { home });
+    } catch (error) {
+      if (error instanceof ExistingWorkError) throw error;
+      throw await describeExistingWork(home, issue, now, true);
+    }
+    // A faster submission may already have finished while this one was checking GitHub.
+    // Only restart work that had stopped before this request began.
+    if (Date.parse(previous.updatedAt) >= restartAt.getTime() || !RESTARTABLE.has(previous.state) || await isActive(previous, now)) {
+      throw await describeExistingWork(home, issue, now, true);
+    }
+    // The earlier attempt saves its failure only after withdrawing, so this sees any withdrawal.
+    if (await readPointer(attempts.head.path).catch(() => null) !== previous.runId) continue;
+
+    const restarted = await saveRun(home, { ...run, restartOf: previous.runId, lastCompletedStep: "recorded restart" }, now);
+    const marker = join(restartsPath(home, run.repository, run.issue.number), `${previous.runId}.json`);
+    const pointer = { runId: run.runId, restartOf: previous.runId, createdAt: run.createdAt };
+    if (await linkPointer(marker, pointer)) return { run: restarted, claim: marker };
+    throw await describeExistingWork(home, issue, now, true);
+  }
+  throw new ExistingWorkError(`Existing work for ${run.issue.url} kept changing while restarting. Check it, then resubmit.`);
+}
+
+export async function startRun(home: string, checkout: string, issue: EligibleIssue, now: () => Date, restartAt: Date | null) {
   await prepareStorage(home, checkout, issue);
   const createdAt = now();
   const runId = makeRunId(createdAt);
@@ -328,18 +483,33 @@ export async function startRun(home: string, checkout: string, issue: EligibleIs
     issue: { number: issue.number, url: issue.url, title: issue.title, snapshot: paths.snapshot },
     checkout, base: null, failure: null,
     workspace: { path: workspacePath(home, issue.repository.nameWithOwner, issue.number, runId), branch: null },
+    owner: currentOwner(), restartOf: null,
   };
   await mkdir(paths.directory, { mode: 0o700 });
   try {
     await writeJSON(paths.snapshot, issue.snapshot);
     await saveRun(home, run, now);
-    const claim = await claimIssue(home, run);
+    if (restartAt) return { ...await claimRestart(home, run, now, restartAt), record: paths.record };
+    const claim = await claimIssue(home, run, now, false);
     return { run, claim, record: paths.record };
   } catch (error) {
     // No claim was acquired. Remove only this submission's private directory.
     await rm(paths.directory, { recursive: true, force: true }).catch(() => undefined);
     throw error;
   }
+}
+
+/** Use the same claim chain for the brief and for resubmission diagnostics. */
+export async function earlierBranches(home: string, run: RunRecord): Promise<string[]> {
+  if (!run.restartOf) return [];
+  const attempts = await latestAttempt(home, run.repository, run.issue.number);
+  if (attempts?.head.runId !== run.runId) throw new WorkspaceError("The issue's latest attempt changed.");
+  const branches: string[] = [];
+  for (const id of attempts.runIds.slice(0, -1).reverse()) {
+    const { workspace } = await loadRun(id, { home });
+    if (workspace.branch) branches.push(workspace.branch);
+  }
+  return branches;
 }
 
 export async function withBranchLock(home: string, runId: string, select: (run: ReadyRun) => Promise<ReadyRun>) {

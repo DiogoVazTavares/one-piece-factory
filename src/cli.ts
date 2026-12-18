@@ -1,5 +1,5 @@
 import { checkEligibility, EligibilityError } from "./eligibility";
-import { ExistingWorkError, loadRun, prepareWorkspace, WorkspaceError } from "./workspace";
+import { ExistingWorkError, loadRun, prepareWorkspace, WorkspaceError, type RunRecord } from "./workspace";
 import { version } from "../package.json";
 import { existsSync } from "node:fs";
 import { parseArguments, UsageError, type Command } from "./arguments";
@@ -37,7 +37,11 @@ This release checks eligibility, prepares an isolated worktree with a run
 record under ~/.one-piece (or ONE_PIECE_HOME) and gives the issue to one
 restricted Codex session. Progress goes to stderr. The factory commits the
 agent's proposed change locally and verifies it independently in clean copies,
-or reports the agent's one question. A verified commit is pushed and opened as
+or reports the agent's one question, and keeps the workspace. A rejected
+candidate goes back to the same Codex session once for correction, and the
+corrected commit is verified again from scratch. A repeat submission reports
+existing work; --restart begins a new run and workspace once the latest run
+has stopped unsuccessfully, leaving it untouched. A verified commit is pushed and opened as
 one draft pull request linked to the issue, after the issue and the default
 branch are checked again. The factory never merges or waits for CI. It removes
 the workspace once everything in it is published, and keeps it otherwise.
@@ -45,20 +49,20 @@ the workspace once everything in it is published, and keeps it otherwise.
 The draft ends with a footer naming the factory and the run ID. Turn it off for
 every repository with {"attribution": false} in ~/.one-piece/config.json, or
 for one with {"repositories": {"github.com/owner/name": {"attribution": false}}}.
---no-attribution turns it off for one run. Correction and restart will arrive
-later.
+--no-attribution turns it off for one run.
 `;
 
 const indent = (text: string) => printable(text).trim().split("\n").map(line => `    ${line}`).join("\n");
 const diagnostic = (text: string) => console.error(line(text));
+const where = (run: RunRecord) => `workspace ${run.workspace.path}${run.workspace.branch ? `, branch ${run.workspace.branch}` : ""}`;
 
 const observed = (execution: Execution | null) => !execution ? "not run"
   : execution.timedOut ? "timed out" : execution.signal ? `stopped by signal ${execution.signal}` : `exit ${execution.status}`;
 const testRun = (run: TestRun) => `${run.result.replace("-", " ")} (${observed(run.execution)})`;
 
 /** What the factory itself ran and observed, kept apart from the agent's report. */
-function verificationReport(verification: Verification) {
-  console.log(`Independent verification (run by the factory) of ${verification.candidate} against base ${verification.base}:`);
+function verificationReport(verification: Verification, title = "Independent verification") {
+  console.log(`${title} (run by the factory) of ${verification.candidate} against base ${verification.base}:`);
   for (const copy of verification.copies) {
     const setup = copy.setup.length ? ` · setup: ${copy.setup.map(execution => observed(execution)).join(", ")}` : "";
     console.log(`  Clean copy ${copy.label} (tree ${copy.tree})${setup}`);
@@ -82,7 +86,7 @@ function verificationReport(verification: Verification) {
   console.log(`  Not independently verified: the agent's evidence, self-review and risks above, and any behavior the checks above do not exercise.`);
 }
 
-/** The agent's account stays separate from anything the factory established itself. Returns whether there is a candidate. */
+/** The agent's account stays separate from anything the factory established itself. */
 function details(result: ImplementationResult) {
   const { run } = result;
   if (result.outcome === "question") {
@@ -90,8 +94,8 @@ function details(result: ImplementationResult) {
     console.log(`Agent summary:\n${indent(result.summary)}`);
     diagnostic(`Run ${run.runId} stopped: the agent needs a product decision before implementing. Nothing was committed.`
       + ` Workspace preserved: ${run.workspace.path}. Record: ${result.record}.`
-      + " Answer on the issue; until restart is available, remove this run (see the README) to resubmit.");
-    return false;
+      + " Answer on the issue, then resubmit with --restart for a fresh attempt; this one is kept.");
+    return;
   }
   const { handoff } = result;
   const candidate = run.candidate!;
@@ -112,8 +116,12 @@ function details(result: ImplementationResult) {
   console.log(`  Self-review:\n${indent(handoff.selfReview)}`);
   console.log(`  Risks:${handoff.risks.length ? `\n${handoff.risks.map(risk => `  - ${line(risk)}`).join("\n")}` : " none reported"}`);
   console.log(`Suggested pull request: ${line(handoff.pullRequest.title)}`);
-  verificationReport(result.verification);
-  return true;
+  const { correction } = result;
+  if (correction) {
+    verificationReport(correction.rejected, "First verification, before the correction");
+    console.log(`Correction: the rejection went back to Codex session ${run.correction?.sessionId ?? "(unknown)"}; the factory committed its edits as ${candidate.commit} and discarded the earlier evidence.`);
+  }
+  verificationReport(result.verification, correction ? "Verification of the corrected candidate" : "Independent verification");
 }
 
 function duration(ms: number) {
@@ -129,10 +137,12 @@ function verificationSummary(verification: Verification) {
 }
 
 function report(result: ImplementationResult, publication: PublicationResult | null) {
-  if (!details(result) || result.outcome !== "candidate") return 1;
+  details(result);
+  if (result.outcome !== "candidate") return 1;
   const { run } = result;
   if (result.verification.outcome !== "verified") {
-    diagnostic(`Run ${run.runId} stopped: independent verification rejected the candidate, so it will not be published.`
+    diagnostic(`Run ${run.runId} stopped: independent verification rejected the ${result.correction ? "corrected " : ""}candidate, so it will not be published.`
+      + (run.state === "failed" ? ` ${run.failure.reason}` : "")
       + ` The candidate commit and workspace are preserved: ${run.workspace.path}. Record: ${result.record}.`);
     return 1;
   }
@@ -215,14 +225,19 @@ async function submit(command: Extract<Command, { kind: "run" }>, options: MainO
   for (const signal of signals) process.on(signal, interrupt);
   let stage = "checking issue eligibility";
   let implemented: ImplementationResult | null = null;
+  const submittedAt = new Date();
   try {
     const publication = await supervise(supervisor, async () => {
       progress.step("Checking issue eligibility");
       const issue = await checkEligibility(command.issue);
       console.log(line(`Eligible: ${issue.url} — ${issue.title}`));
       stage = "preparing the workspace";
-      progress.step("Preparing an isolated workspace");
-      const run = await prepareWorkspace(issue);
+      progress.step(command.restart ? "Preparing a fresh attempt in a new isolated workspace" : "Preparing an isolated workspace");
+      const run = await prepareWorkspace(issue, { restart: command.restart, submittedAt });
+      if (run.restartOf) {
+        const previous = await loadRun(run.restartOf).catch(() => null);
+        console.log(line(`Restarting after run ${run.restartOf}${previous ? ` (${previous.state}): ${where(previous)}` : ""}. It is kept unchanged.`));
+      }
       console.log(line(`Run ${run.runId}: workspace ${run.workspace.path}`));
       console.log(line(`Base: ${run.base.remote}/${run.base.branch} at ${run.base.commit}`));
       stage = "implementing the issue";

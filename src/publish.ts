@@ -14,7 +14,7 @@ import { parseHandoff } from "./handoff";
 import { printableLine } from "./printable";
 import type { Progress } from "./progress";
 import {
-  canonical, factoryHome, loadRun, runPaths, saveRun, WorkspaceError,
+  agentDirectory, canonical, factoryHome, loadRun, runPaths, saveRun, WorkspaceError,
   type FailedRun, type PublishedRun, type ReadyRun, type RunRecord,
 } from "./run-store";
 import { checkpoint, currentSupervisor, RunStopped, stepFailure } from "./supervisor";
@@ -548,7 +548,7 @@ export async function publishCandidate(runId: string, options: PublishOptions = 
     let prReconciled = pullRequest !== null;
     if (!pullRequest) {
       progress?.step("Opening the draft pull request");
-      const handoff = await readFile(join(paths.directory, "agent", "result.json"), "utf8").then(data => parseHandoff(JSON.parse(data)), () => null);
+      const handoff = await readFile(join(agentDirectory(home, runId, !!run.correction), "result.json"), "utf8").then(data => parseHandoff(JSON.parse(data)), () => null);
       if (handoff?.outcome !== "change") throw fail("Cannot read the agent's suggested pull request content.");
       const { title, body: agentBody } = handoff.pullRequest;
       const body = pullRequestBody({ runId, repository, issue: issueNumber, agentBody, verification, baseBranch, currentBase, attribution });

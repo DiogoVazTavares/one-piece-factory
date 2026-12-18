@@ -247,8 +247,8 @@ function git(cwd: string, args: string[], obstacle: string, env: Record<string, 
 
 const nul = (output: string) => output.split("\0").filter(Boolean);
 
-/** Every path that differs from HEAD in the workspace, including untracked files. */
-async function workspaceChanges(workspace: string) {
+/** Every path that differs from HEAD in the workspace, including untracked files, with its status letters. */
+export async function workspaceChanges(workspace: string) {
   const entries = nul(await git(workspace, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=none"], "Cannot read the workspace changes."));
   return entries.map(entry => ({ index: entry[0]!, worktree: entry[1]!, path: entry.slice(3) }));
 }
@@ -353,7 +353,7 @@ function deadlineCheck(options: CommitOptions, now: () => Date) {
  * Stages exactly `files` on the run's branch, runs the repository's hooks under the policy and
  * commits on top of `parent`. Returns the new commit after checking its parent and files.
  */
-async function stageAndCommit(run: ReadyRun, policy: ExecutionPolicy, directory: string, proposal: { files: ChangedFile[]; commitMessage: string },
+async function stageAndCommit(run: ReadyRun, policy: ExecutionPolicy, directory: string, proposal: Revision,
   parent: string, checkDeadline: () => void, setStep: (step: string) => void) {
   const workspace = run.workspace.path;
   const files = proposal.files.map(file => file.path).sort();
@@ -367,6 +367,15 @@ async function stageAndCommit(run: ReadyRun, policy: ExecutionPolicy, directory:
   }
   const staged = nul(await git(workspace, ["diff", "--cached", "--name-only", "-z", "--no-renames"], "Cannot read the staged files.")).sort();
   if (staged.join("\0") !== files.join("\0")) throw new HandoffError("The staged files differ from the proposal. Nothing was committed.");
+
+  if (proposal.expectedCandidateFiles) {
+    // Compare the staged tree, including modes and re-added files, before hooks or a commit.
+    const tree = (await git(workspace, ["write-tree"], "Cannot inspect the staged revision.")).trim();
+    const actual = await candidateFiles(workspace, run.base.commit, tree);
+    if (actual.join("\0") !== [...proposal.expectedCandidateFiles].sort().join("\0")) {
+      throw new HandoffError("The corrected change against the base differs from the agent's file list. Nothing was committed.");
+    }
+  }
 
   setStep("running the repository's commit hooks");
   await prepareHookView(run, policy.gitView, parent);
@@ -436,7 +445,12 @@ export async function commitHandoff(runId: string, handoff: Proposal | QuestionH
 }
 
 /** Follow-up edits to a committed candidate, for example a correction after a failed check. */
-export type Revision = { commitMessage: string; files: ChangedFile[] };
+export type Revision = {
+  commitMessage: string;
+  files: ChangedFile[];
+  /** A correction describes the entire change against the base, including any restorations. */
+  expectedCandidateFiles?: string[];
+};
 
 /**
  * Commits further workspace edits on top of the candidate, on the same branch, under the same
