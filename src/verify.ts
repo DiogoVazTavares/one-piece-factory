@@ -48,6 +48,8 @@ export type CopyRecord = {
   testFiles: string[];
   setup: Execution[];
   setupPassed: boolean;
+  /** A command that changed committed files in the copy. Nothing ran after it there. */
+  modified: { command: string; files: string[] } | null;
 };
 
 export type TestResult =
@@ -167,11 +169,17 @@ export function commandViolation(command: string, protectedPaths: string[]): str
 // Reading test output
 
 const SKIP = /(?:^|[^a-z])(?:skip|skipped|todo|pending|xfail|xfailed|ignored)(?:[^a-z]|$)|#\s*(?:SKIP|TODO)\b/i;
-const NO_TESTS = /\bno tests? (?:were )?(?:ran|run|found|collected|executed|matched)\b|\bcollected 0 items\b|^[^\w\n]*(?:tests|pass)\s+0\s*$|\bRan 0 tests\b|^\s*0 pass(?:ed|ing)?\s*$|\bTests:\s+0 passed\b/im;
+const NO_TESTS = /\bno tests? (?:were )?(?:ran|run|found|collected|executed|matched)\b|\bcollected 0 items\b|^[^\w\n]*(?:tests|pass)\s+0\s*$|\bRan 0 tests\b|^\s*0 pass(?:ed|ing)?\s*$|\bTests:\s+0 passed\b|^\s*Tests:(?![^\n]*\bpassed\b)[^\n]*\btotal\b/im;
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Matches the agent's markers in a test's output. A skip shows on a line naming the test. */
+/**
+ * Matches the agent's markers in a test's output. A skip shows on a line naming the test. A
+ * quoted marker is a runner or package manager repeating the command's filter, such as Jest's
+ * `Ran all test suites with tests matching "name"`, not a sign that the test ran.
+ */
 export function readSigns(output: string, testMarker: string, failureMarker: string): Signs {
-  const lines = output.split("\n").filter(line => line.includes(testMarker));
+  const quoted = new RegExp(`(["'\`/])${escape(testMarker)}\\1`, "g");
+  const lines = output.split("\n").filter(line => line.replace(quoted, "").includes(testMarker));
   return {
     testMarker: lines.length > 0,
     failureMarker: output.includes(failureMarker),
@@ -217,6 +225,18 @@ const CANDIDATE_REASONS: Partial<Record<TestResult, string>> = {
   "not-attempted": "could not run on the candidate",
 };
 
+/** Words every runner prints for any failure. A marker made only of these shows no particular defect. */
+const GENERIC = new Set(["fail", "failed", "failing", "failure", "failures", "error", "errors", "err", "err_assertion", "assert", "assertion",
+  "assertionerror", "exception", "traceback", "panic", "fatal", "not", "ok", "expected", "received", "actual", "test", "tests",
+  "typeerror", "referenceerror"]);
+
+/** True for failure text a test runner prints whatever went wrong, such as `(fail)`, `FAIL` or `1 failed`. */
+export function genericMarker(marker: string) {
+  if (/^\d+\s+(?:fail|failed|failing|failures?|errors?|tests? failed)$/i.test(marker.trim())) return true;
+  const words = marker.toLowerCase().split(/\s+/).map(word => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}_]+$/gu, "")).filter(Boolean);
+  return words.length === 0 || words.every(word => GENERIC.has(word));
+}
+
 // ---------------------------------------------------------------------------------------------
 // Clean copies
 
@@ -238,19 +258,30 @@ type Context = {
   policyOptions: Omit<PolicyOptions, "home">;
   commandTimeoutMs: number;
   gitDir: string;
+  /** The shared object store, read through an alternate so copies never write to it. */
+  objects: string;
   /** Paths whose text is replaced in recorded output. */
   replacements: [string, string][];
   deadlinePassed: boolean;
 };
 
 /**
- * Builds a copy from commit objects alone, never from a working tree: the commit's tree, plus
- * the candidate's versions of `testFiles` for the original code with the test changes. A
- * temporary index keeps the run's own index and the shared Git metadata unchanged.
+ * Git settings for one copy. A temporary index and object directory, outside the sandbox's
+ * reach, keep the run's own index and the shared Git metadata unchanged. GIT_DIR and
+ * GIT_WORK_TREE keep the subcommand first, so factory Git applies its filter guards.
  */
-async function buildCopy(ctx: Context, label: CopyLabel, path: string, index: string, commit: string, testFiles: string[], candidate: string) {
-  // GIT_DIR and GIT_WORK_TREE keep the subcommand first, so factory Git applies its filter guards.
-  const env = { GIT_DIR: ctx.gitDir, GIT_WORK_TREE: path, GIT_INDEX_FILE: index, GIT_LITERAL_PATHSPECS: "1" };
+function copyEnvironment(ctx: Context, directory: string, path: string) {
+  return {
+    GIT_DIR: ctx.gitDir, GIT_WORK_TREE: path, GIT_INDEX_FILE: join(directory, "index"), GIT_LITERAL_PATHSPECS: "1",
+    GIT_OBJECT_DIRECTORY: join(directory, "objects"), GIT_ALTERNATE_OBJECT_DIRECTORIES: ctx.objects,
+  };
+}
+
+/**
+ * Builds a copy from commit objects alone, never from a working tree: the commit's tree, plus
+ * the candidate's versions of `testFiles` for the original code with the test changes.
+ */
+async function buildCopy(label: CopyLabel, path: string, env: Record<string, string>, commit: string, testFiles: string[], candidate: string) {
   const obstacle = `Cannot build the clean copy of the ${COPY_NAMES[label].toLowerCase()}.`;
   await git(path, ["read-tree", commit], obstacle, env);
   if (testFiles.length > 0) {
@@ -306,12 +337,21 @@ async function execute(ctx: Context, policy: ExecutionPolicy, copy: CopyLabel, s
 
 const passed = (execution: Execution) => execution.status === 0 && !execution.timedOut;
 
+/** Committed files a command changed or deleted in the copy. Untracked output, such as dependencies, is fine. */
+async function modifiedFiles(path: string, env: Record<string, string>) {
+  const entries = nul(await git(path, ["status", "--porcelain=v1", "-z", "--untracked-files=no", "--no-renames", "--ignore-submodules=none"],
+    "Cannot check the clean copy for changes.", env));
+  return entries.filter(entry => entry[1] !== " ").map(entry => entry.slice(3)).sort();
+}
+
+/** Runs commands in a copy until one changes its committed files. */
+type Guard = (execution: Execution) => Promise<boolean>;
 /**
  * Creates a clean copy, confirms the restrictions hold for it, runs the setup commands and hands
  * the copy to `work` if setup passed. The copy and its private directories are removed afterwards.
  */
 async function withCopy(ctx: Context, label: CopyLabel, commit: string, testFiles: string[], setup: SetupCommand[],
-  work: (policy: ExecutionPolicy) => Promise<void>): Promise<CopyRecord | null> {
+  work: (policy: ExecutionPolicy, unchanged: Guard) => Promise<void>): Promise<CopyRecord | null> {
   // Building a copy after the deadline would only delay the stop.
   if (commandTimeout(ctx) === null) return null;
   const name = COPY_NAMES[label];
@@ -321,12 +361,21 @@ async function withCopy(ctx: Context, label: CopyLabel, commit: string, testFile
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const path = join(directory, "repository");
   await mkdir(path, { mode: 0o700 });
+  await mkdir(join(directory, "objects"), { mode: 0o700 });
   try {
-    const tree = await buildCopy(ctx, label, path, join(directory, "index"), commit, testFiles, ctx.run.candidate!.commit);
-    await rm(join(directory, "index"), { force: true });
-    const record: CopyRecord = { label, commit, tree, testFiles, setup: [], setupPassed: false };
+    const env = copyEnvironment(ctx, directory, path);
+    const tree = await buildCopy(label, path, env, commit, testFiles, ctx.run.candidate!.commit);
+    const record: CopyRecord = { label, commit, tree, testFiles, setup: [], setupPassed: false, modified: null };
     const policy = await preparePolicy(ctx.run, { ...ctx.policyOptions, home: ctx.home, copy: { path, directory, head: commit } });
     await confirmIsolation(policy, ctx.run, { home: ctx.home });
+    // Every observation must describe the copy as built, so commands may not rewrite committed files.
+    const unchanged: Guard = async execution => {
+      const files = await modifiedFiles(path, env);
+      if (files.length === 0) return true;
+      record.modified = { command: execution.command, files };
+      ctx.progress?.step(`${name}: a command changed committed files; nothing more runs in this copy`);
+      return false;
+    };
     for (const [index, command] of setup.entries()) {
       ctx.progress?.step(`${name}: setup ${index + 1} of ${setup.length}`);
       const raw = await execute(ctx, policy, label, "setup", command.command);
@@ -336,9 +385,10 @@ async function withCopy(ctx: Context, label: CopyLabel, commit: string, testFile
         ctx.progress?.step(`${name}: setup ${index + 1} of ${setup.length} ${raw.execution.timedOut ? "timed out" : `exited with status ${raw.execution.status ?? raw.execution.signal}`}`);
         return record;
       }
+      if (!await unchanged(raw.execution)) return record;
     }
     record.setupPassed = true;
-    await work(policy);
+    await work(policy, unchanged);
     return record;
   } finally {
     await rm(directory, { recursive: true, force: true }).catch(() => undefined);
@@ -396,6 +446,9 @@ async function plan(run: ReadyRun, handoff: ChangeHandoff, files: string[], home
         }
       }
     }
+    if (genericMarker(regression.failureMarker)) {
+      reasons.push(`The expected failure text ${quote(regression.failureMarker)} is what a test runner prints for any failure, so it cannot show this defect.`);
+    }
     if (regression.testMarker === regression.failureMarker) reasons.push("The regression test's marker and failure text are identical, so a pass and a failure cannot be told apart.");
     // Markers must come from the test runner. A command that prints them itself proves nothing.
     if (regression.command.includes(regression.failureMarker)) reasons.push("The regression command contains the expected failure text, so it could print it without the defect.");
@@ -428,6 +481,11 @@ function judge(ctx: Context, regression: RegressionRecord | null, checks: CheckR
   for (const copy of copies) {
     const failed = copy.setup.find(execution => !passed(execution));
     if (failed) reasons.push(`Setup failed in the clean copy of the ${COPY_NAMES[copy.label].toLowerCase()}: ${quote(failed.command)} (${status(failed)}).`);
+    if (copy.modified) {
+      const files = copy.modified.files.map(printableLine);
+      reasons.push(`${quote(copy.modified.command)} changed committed files in the clean copy of the ${COPY_NAMES[copy.label].toLowerCase()}`
+        + ` (${files.slice(0, 5).join(", ")}${files.length > 5 ? ` and ${files.length - 5} more` : ""}), so later results would not describe the commit.`);
+    }
   }
   if (regression) {
     const name = `The regression test ${printableLine(regression.test)}`;
@@ -468,10 +526,12 @@ export async function verifyCandidate(runId: string, handoff: ChangeHandoff, opt
   const progress = options.progress;
   progress?.step("Inspecting the candidate commit and the proposed commands");
   const files = await inspect(run);
-  const gitDir = (await git(run.workspace.path, ["rev-parse", "--absolute-git-dir"], "Cannot locate the run's Git directory.")).trim();
+  const [gitDir, objects] = (await git(run.workspace.path, ["rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-path", "objects"],
+    "Cannot locate the run's Git directory.")).trim().split("\n");
+  if (!gitDir || !objects) throw new VerificationError("Cannot locate the run's Git directory.");
   const ctx: Context = {
     run, home, attempt: await nextAttempt(home, runId), now, deadline: options.deadline, progress,
-    policyOptions: options.policy ?? {}, commandTimeoutMs: options.commandTimeoutMs ?? COMMAND_TIMEOUT_MS, gitDir,
+    policyOptions: options.policy ?? {}, commandTimeoutMs: options.commandTimeoutMs ?? COMMAND_TIMEOUT_MS, gitDir, objects,
     replacements: [[run.workspace.path, "<workspace>"], [run.checkout, "<checkout>"], [home, "<factory>"], [homedir(), "~"]],
     deadlinePassed: false,
   };
@@ -488,26 +548,30 @@ export async function verifyCandidate(runId: string, handoff: ChangeHandoff, opt
 
   // Anything wrong with the plan blocks every run: a rejected command must never execute.
   if (blocking.length === 0) {
-    const test = async (policy: ExecutionPolicy, label: CopyLabel, classify: typeof classifyBase): Promise<TestRun> => {
+    const test = async (policy: ExecutionPolicy, label: CopyLabel, classify: typeof classifyBase, unchanged: Guard) => {
       const raw = await execute(ctx, policy, label, "regression", spec!.command);
-      if (!raw) return notAttempted;
+      if (!raw) return { run: notAttempted, unchanged: true };
       const signs = readSigns(`${raw.stdout}\n${raw.stderr}`, spec!.testMarker, spec!.failureMarker);
       const result = classify(raw.execution, signs);
       progress?.step(`${COPY_NAMES[label]}: the regression test ${result === "reproduced" ? "failed as expected" : result === "passed" ? "passed" : `gave ${result.replace("-", " ")}`}`);
-      return { result, signs, execution: raw.execution };
+      return { run: { result, signs, execution: raw.execution }, unchanged: await unchanged(raw.execution) };
     };
 
     const keep = (copy: CopyRecord | null) => { if (copy) copies.push(copy); };
     // 1. The original code with only the test changes must show the defect.
     if (regression) {
-      keep(await withCopy(ctx, "base-with-tests", run.base.commit, spec!.testFiles, handoff.setup, async policy => {
-        regression.base = await test(policy, "base-with-tests", classifyBase);
+      keep(await withCopy(ctx, "base-with-tests", run.base.commit, spec!.testFiles, handoff.setup, async (policy, unchanged) => {
+        regression.base = (await test(policy, "base-with-tests", classifyBase, unchanged)).run;
       }));
     }
     // 2. The candidate must pass the same test and every proposed check.
     if (!ctx.deadlinePassed) {
-      keep(await withCopy(ctx, "candidate", candidate.commit, [], handoff.setup, async policy => {
-        if (regression) regression.candidate = await test(policy, "candidate", classifyCandidate);
+      keep(await withCopy(ctx, "candidate", candidate.commit, [], handoff.setup, async (policy, unchanged) => {
+        if (regression) {
+          const outcome = await test(policy, "candidate", classifyCandidate, unchanged);
+          regression.candidate = outcome.run;
+          if (!outcome.unchanged) return;
+        }
         for (const [index, check] of checks.entries()) {
           progress?.step(`Candidate: check ${index + 1} of ${checks.length}`);
           const raw = await execute(ctx, policy, "candidate", "check", check.command);
@@ -515,18 +579,20 @@ export async function verifyCandidate(runId: string, handoff: ChangeHandoff, opt
           check.execution = raw.execution;
           check.result = raw.execution.timedOut ? "timed-out" : passed(raw.execution) ? "passed" : "failed";
           if (check.result !== "passed") progress?.step(`Candidate: check ${index + 1} of ${checks.length} ${raw.execution.timedOut ? "timed out" : `exited with status ${raw.execution.status ?? raw.execution.signal}`}`);
+          if (!await unchanged(raw.execution)) break;
         }
       }));
     }
     // 3. A check that failed is run on the original code, to report pre-existing failures apart.
     const failed = checks.filter(check => check.result === "failed");
     if (failed.length > 0 && !ctx.deadlinePassed) {
-      keep(await withCopy(ctx, "base", run.base.commit, [], handoff.setup, async policy => {
+      keep(await withCopy(ctx, "base", run.base.commit, [], handoff.setup, async (policy, unchanged) => {
         for (const check of failed) {
           const raw = await execute(ctx, policy, "base", "check", check.command);
           if (!raw) break;
           check.baseExecution = raw.execution;
           check.preExisting = !passed(raw.execution) && !raw.execution.timedOut;
+          if (!await unchanged(raw.execution)) break;
         }
       }));
     }
@@ -569,12 +635,18 @@ export async function currentVerification(run: RunRecord, options: { home?: stri
   }
 }
 
-/** Only the exact commit that passed verification may be published. */
-export async function verifiedCommit(run: RunRecord, options: { home?: string } = {}): Promise<string> {
-  const verification = run.state === "ready" ? await currentVerification(run, options) : null;
-  if (verification?.outcome !== "verified" || verification.candidate !== run.candidate?.commit) {
-    throw new WorkspaceError(`Run ${run.runId} has no verified candidate commit. Only the exact commit that passed verification can be published.`);
-  }
+/**
+ * Only the exact commit that passed verification may be published. Reads the run record afresh
+ * and confirms the candidate branch still points at that commit.
+ */
+export async function verifiedCommit(runId: string, options: { home?: string } = {}): Promise<string> {
+  const home = await canonical(options.home ?? factoryHome());
+  const run = await loadRun(runId, { home });
+  const refuse = () => new WorkspaceError(`Run ${runId} has no verified candidate commit. Only the exact commit that passed verification can be published.`);
+  const verification = run.state === "ready" ? await currentVerification(run, { home }) : null;
+  if (verification?.outcome !== "verified" || verification.candidate !== run.candidate?.commit) throw refuse();
+  const head = await git(run.workspace.path, ["rev-parse", "--verify", "--end-of-options", `refs/heads/${run.candidate.branch}^{commit}`], "").catch(() => "");
+  if (head.trim() !== verification.candidate) throw refuse();
   return verification.candidate;
 }
 

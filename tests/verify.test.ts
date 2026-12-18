@@ -9,7 +9,7 @@ import { commitHandoff, commitRevision, parseHandoff, type ChangeHandoff } from 
 import { createProgress } from "../src/progress";
 import { loadRun } from "../src/run-store";
 import {
-  classifyBase, classifyCandidate, commandViolation, currentVerification, readSigns, verificationFeedback,
+  classifyBase, classifyCandidate, commandViolation, currentVerification, genericMarker, readSigns, verificationFeedback,
   verifiedCommit, verifyCandidate, type Verification,
 } from "../src/verify";
 import { checkoutState, git, installFakeCodex, preparedRun, sandboxAvailable } from "./support";
@@ -64,11 +64,15 @@ const BUG_FIX = {
   risks: ["CRLF input is not covered."], pull_request: { title: "fix: accept a blank line before the CSV header", body: "Closes #42" },
 };
 
-type Overrides = { files?: Record<string, string>; edits?: Record<string, string | null>; handoff?: Record<string, unknown> };
+type Overrides = { files?: Record<string, string>; edits?: Record<string, string | null>; handoff?: Record<string, unknown>; hook?: string };
 
 /** A run whose candidate the factory committed from the agent's edits, ready for verification. */
 async function candidate(overrides: Overrides = {}) {
   const f = await preparedRun(temporary, { files: overrides.files ?? FILES });
+  if (overrides.hook) {
+    // An installed default hook, which the factory copies into the Git view for each commit.
+    await writeFile(join(f.checkout, ".git", "hooks", "commit-msg"), overrides.hook, { mode: 0o755 });
+  }
   // Real Seatbelt enforcement on macOS with Codex installed; elsewhere a stand-in runs commands directly.
   const fake = sandboxAvailable ? null : await installFakeCodex(f.root, {});
   const policyOptions = fake ? { codex: fake.codex, codexHome: fake.codexHome } : {};
@@ -99,7 +103,8 @@ const recorded = async (home: string, runId: string, attempt: number) =>
   JSON.parse(await readFile(join(home, "runs", runId, "verification", `${attempt}.json`), "utf8")) as Verification;
 
 test("a valid regression fails as expected on the original code with only the test changes and passes on the candidate", async () => {
-  const f = await candidate();
+  // Setup may add untracked output, such as installed dependencies.
+  const f = await candidate({ handoff: { setup: [{ command: "mkdir -p node_modules && echo dep > node_modules/dep.txt", purpose: "dependencies" }] } });
   // Uncommitted edits left in the agent's workspace must not reach verification.
   await writeFile(join(f.run.workspace.path, "importer.sh"), IMPORTER);
   await writeFile(join(f.run.workspace.path, "tests", "stray.sh"), "exit 1\n");
@@ -121,7 +126,9 @@ test("a valid regression fails as expected on the original code with only the te
   const [withTests, candidateCopy] = verification.copies;
   expect(withTests).toMatchObject({ label: "base-with-tests", commit: f.run.base.commit, testFiles: ["tests/blank-line.sh", "tests/fixtures/blank-line.csv"], setupPassed: true });
   expect(withTests!.tree).not.toBe(await git(f.run.workspace.path, "rev-parse", `${f.run.base.commit}^{tree}`));
-  expect(candidateCopy).toMatchObject({ label: "candidate", commit: f.run.candidate!.commit, tree: await git(f.run.workspace.path, "rev-parse", "HEAD^{tree}") });
+  expect(candidateCopy).toMatchObject({ label: "candidate", commit: f.run.candidate!.commit, tree: await git(f.run.workspace.path, "rev-parse", "HEAD^{tree}"), modified: null });
+  // Building the copy wrote no objects into the shared store.
+  await expect(git(f.checkout, "cat-file", "-t", withTests!.tree)).rejects.toThrow();
   expect(verification.copies).toHaveLength(2);
   // The agent's account is recorded apart from the observations.
   expect(verification.agent).toEqual({ summary: BUG_FIX.summary, expectedFailure: BUG_FIX.regression.expected_failure, evidence: BUG_FIX.evidence, selfReview: BUG_FIX.self_review, risks: BUG_FIX.risks });
@@ -129,7 +136,7 @@ test("a valid regression fails as expected on the original code with only the te
   const run = await loadRun(f.run.runId, { home: f.home });
   expect(run.verification).toEqual({ attempt: 1, candidate: f.run.candidate!.commit, outcome: "verified", file: join(f.home, "runs", run.runId, "verification", "1.json") });
   expect(await recorded(f.home, run.runId, 1)).toEqual(verification);
-  expect(await verifiedCommit(run, { home: f.home })).toBe(f.run.candidate!.commit);
+  expect(await verifiedCommit(run.runId, { home: f.home })).toBe(f.run.candidate!.commit);
   // Copies are temporary; the record keeps the observations.
   expect(existsSync(join(f.home, "runs", run.runId, "verification", "1-candidate"))).toBe(false);
   expect(JSON.stringify(verification)).not.toContain(f.home);
@@ -146,7 +153,7 @@ test("a test that passes on both versions proves nothing and rejects the candida
   expect(verification.regression?.base.result).toBe("passed");
   expect(verification.regression?.candidate.result).toBe("passed");
   expect(verification.reasons).toEqual(["The regression test tests/blank-line.sh passed on the original code, so it does not demonstrate the defect."]);
-  await expect(verifiedCommit(await loadRun(f.run.runId, { home: f.home }), { home: f.home })).rejects.toThrow("no verified candidate commit");
+  await expect(verifiedCommit(f.run.runId, { home: f.home })).rejects.toThrow("no verified candidate commit");
 }, SLOW);
 
 test("a failure caused by a missing dependency is not the expected failure", async () => {
@@ -251,6 +258,10 @@ test("proposed commands that cross the restrictions or leave the clean copy are 
   const faked = await candidate({ handoff: { regression: { ...BUG_FIX.regression, command: "sh tests/blank-line.sh || echo 'Unsupported CSV columns.'" } } });
   expect((await faked.verify()).reasons).toEqual(["The regression command contains the expected failure text, so it could print it without the defect."]);
 
+  // A runner prints its own failure words for any failure, including a function that does not exist yet.
+  const generic = await candidate({ handoff: { regression: { ...BUG_FIX.regression, failure_marker: "(fail)" } } });
+  expect((await generic.verify()).reasons).toEqual(["The expected failure text `(fail)` is what a test runner prints for any failure, so it cannot show this defect."]);
+
   // Text the test file itself contains cannot show what the original code printed.
   const echoed = await candidate({ handoff: { regression: { ...BUG_FIX.regression, failure_marker: "unexpected:" } } });
   const result = await echoed.verify();
@@ -258,7 +269,7 @@ test("proposed commands that cross the restrictions or leave the clean copy are 
 }, SLOW);
 
 test("committed edits invalidate the evidence, and verification repeats against the original base and the revised commit", async () => {
-  const f = await candidate();
+  const f = await candidate({ hook: '#!/bin/sh\ngrep -q "^fix" "$1"\n' });
   const first = await f.verify();
   expect(first.outcome).toBe("verified");
   const verified = f.run.candidate!.commit;
@@ -272,7 +283,7 @@ test("committed edits invalidate the evidence, and verification repeats against 
   expect(broken.verification).toBeNull();
   expect(broken.lastCompletedStep).toBe("committed revision");
   expect(await currentVerification(broken, { home: f.home })).toBeNull();
-  await expect(verifiedCommit(broken, { home: f.home })).rejects.toThrow("Only the exact commit that passed verification");
+  await expect(verifiedCommit(broken.runId, { home: f.home })).rejects.toThrow("Only the exact commit that passed verification");
 
   // The test-only files now make up the whole change, which cannot be isolated from a fix.
   const handoff = { ...f.handoff, files: f.handoff.files.filter(file => file.path !== "importer.sh") };
@@ -287,7 +298,7 @@ test("committed edits invalidate the evidence, and verification repeats against 
   const third = await f.verify();
   expect(third).toMatchObject({ attempt: 3, outcome: "verified", base: f.run.base.commit, candidate: fixed.candidate!.commit });
   const run = await loadRun(f.run.runId, { home: f.home });
-  expect(await verifiedCommit(run, { home: f.home })).toBe(fixed.candidate!.commit);
+  expect(await verifiedCommit(run.runId, { home: f.home })).toBe(fixed.candidate!.commit);
   // Earlier attempts stay on disk, but none of them applies to the current commit.
   expect((await recorded(f.home, run.runId, 1)).candidate).toBe(verified);
   expect(await checkoutState(f.checkout, ["fix/42-blank-line"])).toEqual(f.before);
@@ -322,6 +333,26 @@ test.skipIf(!sandboxAvailable)("under Seatbelt, checks in a clean copy cannot re
   expect(results).toContainEqual({ name: "agent-workspace-write", expected: "denied", observed: "denied" });
 }, SLOW);
 
+test("a command that rewrites committed files in a clean copy rejects the candidate", async () => {
+  // Deleting a failing committed test would let the check pass on a tree that is not the commit.
+  const f = await candidate({
+    files: { ...FILES, "tests/broken.sh": 'echo "broken"; exit 1\n' },
+    handoff: { setup: [{ command: "rm tests/broken.sh", purpose: "clean up" }] },
+  });
+  const verification = await f.verify();
+  expect(verification.outcome).toBe("rejected");
+  expect(verification.copies[0]).toMatchObject({ label: "base-with-tests", setupPassed: false, modified: { command: "rm tests/broken.sh", files: ["tests/broken.sh"] } });
+  expect(verification.regression?.base.result).toBe("not-attempted");
+  expect(verification.reasons).toContain("`rm tests/broken.sh` changed committed files in the clean copy of the original code with the test changes (tests/broken.sh), so later results would not describe the commit.");
+
+  // A check that rewrites a tracked file stops the copy; later checks do not run.
+  const rewriting = await candidate({ handoff: { checks: [{ command: "sh check.sh && echo '# formatted' >> importer.sh", purpose: "format", kind: "repository" }, ...BUG_FIX.checks] } });
+  const result = await rewriting.verify();
+  expect(result.outcome).toBe("rejected");
+  expect(result.checks.map(check => check.result)).toEqual(["passed", "not-attempted"]);
+  expect(result.copies.find(copy => copy.label === "candidate")?.modified?.files).toEqual(["importer.sh"]);
+}, SLOW);
+
 test("unexpected results are packaged for the agent with sanitized output and no private paths", async () => {
   const f = await candidate({ edits: { ...EDITS, "tests/blank-line.sh": importTest("leading blank line", "ordinary.csv", 2) } });
   const feedback = verificationFeedback(await f.verify());
@@ -354,12 +385,27 @@ test("reads test output by the agent's markers, not by exit status alone", () =>
   // A test whose own name mentions skipping is not skipped.
   expect(readSigns("ok 1 - skips blank lines\n", "skips blank lines", "x").skipped).toBe(false);
   expect(classifyCandidate({ status: 0, timedOut: false }, signs("test: leading blank line\n# tests 0\n# pass 0\n"))).toBe("not-run");
+  // Jest repeats the name filter in quotes even when nothing matched, and reports skipped suites without passes.
+  const jest = "Tests:       3 skipped, 3 total\nRan all test suites with tests matching \"test: leading blank line\".\n";
+  expect(signs(jest)).toMatchObject({ testMarker: false, noTests: true });
+  expect(classifyCandidate({ status: 0, timedOut: false }, signs(jest))).toBe("not-run");
+  expect(signs("> jest -t 'test: leading blank line'\n").testMarker).toBe(false);
+  expect(signs("✓ test: leading blank line (3 ms)\nTests:       1 passed, 1 total\n")).toMatchObject({ testMarker: true, noTests: false });
   // Node's spec reporter, when a name filter matches nothing.
   expect(classifyCandidate({ status: 0, timedOut: false }, signs("test: leading blank line\nℹ tests 0\nℹ suites 0\nℹ pass 0\n"))).toBe("not-run");
   expect(classifyCandidate({ status: 0, timedOut: false }, signs("✔ test: leading blank line (0.4ms)\nℹ tests 1\nℹ pass 1\nℹ fail 0\n"))).toBe("passed");
   expect(classifyCandidate({ status: 0, timedOut: false }, signs("test: leading blank line\nUnsupported CSV columns.\n"))).toBe("ambiguous");
   expect(classifyCandidate({ status: 1, timedOut: false }, signs("test: leading blank line\n"))).toBe("failed");
   expect(classifyCandidate({ status: 0, timedOut: false }, signs("ok 1 - test: leading blank line\n# pass 1\n"))).toBe("passed");
+});
+
+test("treats a runner's generic failure words as no evidence of a particular defect", () => {
+  for (const marker of ["(fail)", "FAIL", "1 fail", "2 failed", "not ok", "Error", "AssertionError [ERR_ASSERTION]", "✖ failing", "Traceback", "TypeError"]) {
+    expect(genericMarker(marker)).toBe(true);
+  }
+  for (const marker of ["Unsupported CSV columns.", "1 !== 0", "Expected 5, received 6", "TypeError: csv.parseLenient is not a function", "line 2 instead of 3"]) {
+    expect(genericMarker(marker)).toBe(false);
+  }
 });
 
 test("validates proposed commands against the execution policy", () => {

@@ -293,6 +293,7 @@ async function runHooks(run: ReadyRun, policy: ExecutionPolicy, message: string)
   const file = await open(messageFile, "wx+", 0o600).catch(() => {
     throw new HandoffError("Cannot safely create the hook message. Nothing was committed.");
   });
+  const copies: string[] = [];
   try {
     await file.writeFile(message);
     const original = await file.stat();
@@ -307,6 +308,7 @@ async function runHooks(run: ReadyRun, policy: ExecutionPolicy, message: string)
         }
         const copy = join(policy.gitView, name);
         await copyFile(hook, copy, constants.COPYFILE_EXCL);
+        copies.push(copy);
         hook = copy;
       }
       const outcome = await runRestricted(policy, [hook, ...args], { timeoutMs: 5 * 60_000, env: { GIT_EDITOR: ":" } });
@@ -326,6 +328,8 @@ async function runHooks(run: ReadyRun, policy: ExecutionPolicy, message: string)
   } finally {
     await file.close();
     await rm(messageFile, { force: true });
+    // A later commit on the same policy, such as a revision, copies the hook again.
+    for (const copy of copies) await rm(copy, { force: true });
   }
 }
 
