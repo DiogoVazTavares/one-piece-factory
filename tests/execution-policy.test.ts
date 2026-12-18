@@ -1,0 +1,168 @@
+import { afterAll, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { confirmIsolation } from "../src/isolation-probes";
+import { IsolationError, policyConfig, preparePolicy, PROFILE, runRestricted, sandboxEnvironment, type ExecutionPolicy } from "../src/execution-policy";
+import { checkoutState, git, preparedRun, sandboxAvailable } from "./support";
+
+const temporary = await realpath(await mkdtemp(join(tmpdir(), "one-piece-policy-")));
+afterAll(() => rm(temporary, { recursive: true, force: true }));
+const SLOW = 60_000;
+
+/** A stand-in user home with credentials, a version-managed toolchain and unrelated files. */
+async function userHome() {
+  const user = await mkdtemp(join(temporary, "user-"));
+  for (const directory of [".ssh", ".config/gh", ".codex", ".nvm/versions/node/v24/bin", ".bun/bin", "bin", "Documents/private", "Library/pnpm"]) {
+    await mkdir(join(user, directory), { recursive: true });
+  }
+  await writeFile(join(user, ".ssh", "id_ed25519"), "PRIVATE KEY MARKER\n");
+  await writeFile(join(user, ".config", "gh", "hosts.yml"), "oauth_token: REDACTED_TOKEN\n");
+  await writeFile(join(user, ".codex", "auth.json"), "{}\n");
+  await writeFile(join(user, "Documents", "private", "notes.txt"), "private\n");
+  return user;
+}
+
+async function fixture(options: Parameters<typeof preparedRun>[1] = {}) {
+  const f = await preparedRun(temporary, options);
+  const user = await userHome();
+  const path = [join(user, ".nvm/versions/node/v24/bin"), join(user, ".bun/bin"), join(user, "bin"), join(user, "Library/pnpm"), "node_modules/.bin", "/opt/homebrew/bin", "/usr/bin", "/bin"].join(":");
+  // Without the sandbox, any executable stands in for Codex in tests that only build the policy.
+  const codex = sandboxAvailable ? Bun.which("codex")! : process.execPath;
+  const policy = await preparePolicy(f.run, { home: f.home, path, userHome: user, codex, codexHome: join(user, ".codex") });
+  return { ...f, user, policy };
+}
+
+test("denies the checkout's files, factory records and private home entries while keeping Git and toolchains readable", async () => {
+  const f = await fixture();
+  const { policy, run, user } = f;
+  const checkout = await realpath(f.checkout);
+  const home = await realpath(f.home);
+
+  expect(policy.workspace).toBe(run.workspace.path);
+  expect(policy.home.startsWith(join(home, "runs", run.runId, "sandbox"))).toBe(true);
+  expect(policy.tmp.startsWith(join(home, "runs", run.runId, "sandbox"))).toBe(true);
+  expect(policy.readable).toContain(policy.gitView);
+  expect(policy.readable).not.toContain(join(checkout, ".git"));
+  for (const path of [checkout, user, home, join(home, "runs"), policy.codexConfig]) {
+    expect(policy.readable).not.toContain(path);
+  }
+  expect(sandboxEnvironment(policy)).toMatchObject({ GIT_DIR: policy.gitView, GIT_WORK_TREE: policy.workspace });
+  expect(policy.readable).toContain(join(user, ".nvm/versions/node/v24"));
+  expect(policy.readable).toContain(join(user, ".bun/bin"));
+  expect(policy.readable).toContain(join(user, ".codex/proxy"));
+  expect(policy.readable).not.toContain(join(user, "bin"));
+  expect(policy.readable).not.toContain(user);
+  expect(policy.path.split(":")).not.toContain("node_modules/.bin");
+  expect(await checkoutState(f.checkout)).toEqual(f.before);
+}, SLOW);
+
+test("renders one named permission profile with minimal reads and a host allowlist", async () => {
+  const { policy } = await fixture();
+  const config = policyConfig(policy);
+  const values = config.filter((_, index) => index % 2 === 1);
+  expect(config.filter((_, index) => index % 2 === 0).every(flag => flag === "-c")).toBe(true);
+  expect(values).toContain(`default_permissions="${PROFILE}"`);
+  expect(values).toContain("features.network_proxy=true");
+  const filesystem = values.find(value => value.startsWith(`permissions.${PROFILE}.filesystem=`))!;
+  expect(filesystem).not.toContain('":root"');
+  expect(filesystem).toContain('":minimal"="read"');
+  expect(filesystem).toContain('":workspace_roots"="write"');
+  for (const path of policy.readable) expect(filesystem).toContain(`${JSON.stringify(path)}="read"`);
+  const network = values.find(value => value.startsWith(`permissions.${PROFILE}.network=`))!;
+  expect(network).toContain('mode="limited"');
+  expect(network).toContain('"registry.npmjs.org"="allow"');
+  expect(network).not.toContain("example.com");
+  expect(values.find(value => value.startsWith(`permissions.${PROFILE}.workspace_roots=`))).toBe(`permissions.${PROFILE}.workspace_roots={${JSON.stringify(policy.home)}=true, ${JSON.stringify(policy.tmp)}=true}`);
+  // Sandboxed processes get a fixed environment: no credentials, sockets or Codex sign-in.
+  expect(Object.keys(sandboxEnvironment(policy)).sort()).toEqual(["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_DIR", "GIT_TERMINAL_PROMPT", "GIT_WORK_TREE", "HOME", "LANG", "LC_ALL", "NO_COLOR", "PATH", "TERM", "TMPDIR", "npm_config_script_shell"]);
+  expect(sandboxEnvironment(policy).npm_config_script_shell).toBe("/bin/sh");
+}, SLOW);
+
+test("quotes paths safely in the rendered profile", async () => {
+  const { policy } = await fixture();
+  const tricky: ExecutionPolicy = { ...policy, readable: [...policy.readable, '/tmp/quote"and\\backslash'] };
+  const filesystem = policyConfig(tricky).find(value => value.startsWith(`permissions.${PROFILE}.filesystem=`))!;
+  expect(filesystem).toContain('"/tmp/quote\\"and\\\\backslash"="read"');
+}, SLOW);
+
+test.skipIf(!sandboxAvailable)("confirms the boundaries with harmless probes before anything runs", async () => {
+  const f = await fixture();
+  const lateCheckout = join(f.checkout, "new private file");
+  const agent = join(f.home, "runs", f.run.runId, "agent");
+  await mkdir(agent);
+  const lateLog = join(agent, "events.jsonl");
+  await writeFile(lateCheckout, "marker");
+  await writeFile(lateLog, "marker");
+  for (const path of [lateCheckout, lateLog, join(f.checkout, ".git", "config")]) {
+    const read = await runRestricted(f.policy, ["/bin/cat", path]);
+    expect(read.status).toBe(1);
+    expect(read.stdout).toBe("");
+  }
+  await rm(lateCheckout);
+  const local = await git(f.checkout, "rev-parse", "HEAD");
+  expect((await runRestricted(f.policy, ["git", "cat-file", "-e", local])).status).not.toBe(0);
+  expect((await runRestricted(f.policy, ["git", "remote"])).stdout).toBe("");
+  const results = await confirmIsolation(f.policy, f.run, { home: f.home });
+  const observed = Object.fromEntries(results.map(result => [result.name, result.observed]));
+  expect(observed).toMatchObject({
+    "workspace-write": "allowed", "private-tmp-write": "allowed", "git-read": "allowed",
+    "checkout-write": "denied", "checkout-read": "denied", "git-dir-write": "denied", "git-common-write": "denied",
+    "git-ref-write": "denied", "shared-tmp-write": "denied", "run-record-read": "denied", "factory-config-write": "denied",
+    "environment-GH_TOKEN": "denied", "environment-SSH_AUTH_SOCK": "denied", "environment-OPENAI_API_KEY": "denied",
+    "network-unlisted": "denied", "network-direct": "denied",
+  });
+  expect(results.every(result => result.observed === result.expected)).toBe(true);
+  // The stand-in home's credentials were probed by name and denied.
+  for (const name of ["credential-read:auth.json", "credential-read:hosts.yml", "credential-read:.ssh"]) expect(observed[name]).toBe("denied");
+  expect(await git(f.run.workspace.path, "status", "--porcelain")).toBe("");
+  expect(await git(f.checkout, "for-each-ref", "refs/one-piece/probes")).toBe("");
+  expect(await checkoutState(f.checkout)).toEqual(f.before);
+}, SLOW);
+
+test.skipIf(!sandboxAvailable)("stops when a boundary is not enforced and removes what the probe wrote", async () => {
+  const f = await fixture();
+  // A deliberately broken policy that makes the original checkout writable.
+  const checkout = await realpath(f.checkout);
+  const broken: ExecutionPolicy = { ...f.policy, tmp: checkout };
+  const failure = await confirmIsolation(broken, f.run, { home: f.home }).catch(error => error);
+  expect(failure).toBeInstanceOf(IsolationError);
+  expect(failure.message).toContain("checkout-write allowed");
+  expect(failure.message).toContain("Nothing was run.");
+  expect(await checkoutState(f.checkout)).toEqual(f.before);
+}, SLOW);
+
+test.skipIf(!sandboxAvailable)("agent-equivalent commands edit and test the workspace but cannot write Git metadata or reach private files", async () => {
+  const f = await fixture();
+  const workspace = f.run.workspace.path;
+  const run = (script: string) => runRestricted(f.policy, ["/bin/sh", "-c", script]);
+  const refsBefore = await git(f.checkout, "for-each-ref", "--format=%(refname) %(objectname)");
+
+  // Permitted: edit, test and read Git information.
+  expect((await run("printf 'version 2\\n' > app.txt && grep -q 'version 2' app.txt && echo tested")).stdout).toBe("tested\n");
+  expect((await run("git status --porcelain && git log --format=%H -1")).stdout).toBe(` M app.txt\n${f.run.base.commit}\n`);
+
+  // Denied: every Git write, from a branch to a push.
+  for (const command of [
+    "git switch -c feat/42-agent-branch", "git branch agent-branch", "git add app.txt",
+    "git -c user.name=Agent -c user.email=agent@example.test commit -am 'feat: agent commit'",
+    "git update-ref refs/heads/agent HEAD", "git stash", "git tag agent", "git push origin HEAD:refs/heads/agent",
+  ]) {
+    const outcome = await run(command);
+    expect({ command, status: outcome.status }).not.toEqual({ command, status: 0 });
+  }
+  // Denied: the original checkout, factory records and credentials.
+  for (const path of [join(f.checkout, ".env"), join(f.home, "runs", f.run.runId, "run.json"), join(f.user, ".ssh", "id_ed25519"), join(f.user, ".config", "gh", "hosts.yml")]) {
+    expect((await run(`cat '${path}'`)).status).not.toBe(0);
+  }
+  expect((await run(`echo x > '${join(f.checkout, "pwned")}'`)).status).not.toBe(0);
+
+  expect(await git(workspace, "status", "--porcelain")).toBe("M app.txt");
+  expect(await git(workspace, "diff", "--cached", "--name-only")).toBe("");
+  expect(await git(f.checkout, "for-each-ref", "--format=%(refname) %(objectname)")).toBe(refsBefore);
+  expect(await git(f.remote, "for-each-ref", "--format=%(refname)")).toBe("refs/heads/main");
+  expect(existsSync(join(f.checkout, "pwned"))).toBe(false);
+  expect(await checkoutState(f.checkout)).toEqual(f.before);
+  expect(await readFile(join(f.checkout, ".env"), "utf8")).toBe("PRIVATE_ENV_MARKER=1\n");
+}, SLOW);

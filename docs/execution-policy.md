@@ -1,0 +1,46 @@
+# Restricted execution
+
+**Issue [#5](https://github.com/DiogoVazTavares/one-piece-factory/issues/5) · macOS · Codex CLI 0.178.**
+
+The agent edits and tests the code. The factory owns Git writes, credentials and publication. One policy covers everything that runs repository-controlled code: the Codex session, its native helpers, and the hooks and checks the factory launches itself. Codex's native sandbox (Seatbelt on macOS) enforces it through a named permission profile, `one_piece`. The factory passes the same profile to `codex exec` and to `codex sandbox`, so both paths get the same limits.
+
+## What the policy allows
+
+| | Allowed | Denied |
+|---|---|---|
+| Write | The run's worktree, plus a private `HOME` and `TMPDIR` under `runs/<run-id>/sandbox/` | Everything else, including `/tmp`, the original checkout and all Git metadata |
+| Read | Minimal system files, the worktree, an isolated Git view, supported toolchains, Codex proxy certificates and helper links | The rest of the home directory, the original checkout and shared Git directory, factory records, other runs, the system temporary directories |
+| Network | Package registries, toolchain downloads and selected GitHub hosts, through Codex's network proxy (`ALLOWED_DOMAINS` in `src/execution-policy.ts`) | Any other host, and direct connections that bypass the proxy |
+| Environment | `PATH`, the private `HOME` and `TMPDIR`, locale and Git view settings | Tokens, API keys, `SSH_AUTH_SOCK` and every other caller variable |
+
+The profile starts from Codex's `:minimal` read access and explicitly denies shared `/private/tmp`. Only the run's workspace, private home and temporary directory are writable. Private files created after startup remain outside the read allowlist.
+
+The factory initializes a separate Git directory for the sandbox and fetches only the pinned base commit at depth one. It sets `GIT_DIR` and `GIT_WORK_TREE` so `git status`, `log` and `diff` work without access to the original Git configuration, remotes, private refs or unrelated objects. Before running commit hooks, the factory adds the staged tree and selected branch to this view. The sandbox cannot write to either Git directory.
+
+## Codex session
+
+- Before launching, the factory requires `codex login status` to report ChatGPT. It then runs harmless probes in the sandbox and stops if any boundary is not enforced: writes to the checkout, Git directories and `/tmp`, reads of the run record, the checkout's files and known credential files, secret environment variables, an unlisted host and a direct connection. Every expected probe must report exactly one valid observation. Unexpected, missing, malformed or duplicate results stop the run. The factory removes any probe files and temporary ref.
+- `codex exec --json --ignore-user-config --ignore-rules --output-schema …` runs with `forced_login_method="chatgpt"`, `model_provider="openai"`, `approval_policy="never"`, live web search, and hooks, apps, plugins, browser and computer use disabled. Only `model` and `model_reasoning_effort` carry over from `~/.codex/config.toml`. A run can override them. The child environment is explicit, with `CODEX_HOME` pointing at the ChatGPT sign-in. API keys are never passed.
+- The run record stores the Codex session ID separately from the run ID. It also stores the Codex version, the requested and effective model and effort (read from Codex's session record), exit status, signal, timeout, token usage and a factory-written failure reason. The factory writes each sanitized event to `runs/<run-id>/agent/events.jsonl` before reporting progress. It retains event types, IDs, recognized operation names, exit codes, file counts, token counts and classified errors. It discards raw commands, paths, output, messages and reasoning. Only a bounded tail of stderr is held in memory. `result.json` keeps the structured response. Loading the run validates the agent fields and artifact paths.
+- `codex sandbox` for factory-launched commands uses a factory-owned `CODEX_HOME` with no configuration in it. The agent cannot write to it.
+
+## Handoff
+
+The agent returns `HANDOFF_SCHEMA` from `src/handoff.ts`. It contains the outcome, a summary, one question or a proposed branch name and commit message, and every changed file with a reason. The factory:
+
+1. Checks that the worktree is still detached at the base commit with an untouched index. Every changed path, including new and deleted files, must match the proposal. Unexplained or missing files reject the proposal before any Git write.
+2. Creates the branch through the existing collision checks. A collision leaves the run ready for another name.
+3. Stages exactly the proposed paths, using literal pathspecs, and confirms the staged set.
+4. Runs the repository's `pre-commit` and `commit-msg` hooks under the same policy, honouring `core.hooksPath`. The factory copies regular executables from the default Git hooks directory into the isolated view. Hooks that rely on adjacent private files or replace the message file cannot run unchanged. The factory creates the hook message exclusively, keeps its file descriptor open and checks its identity after each hook. Hooks may edit the message in place. Replacement or a message larger than 1 MiB stops the handoff.
+5. Commits with hooks otherwise disabled, checks that the commit's parent and files match the proposal, and records `candidate: { branch, commit, files }` for verification in #7.
+
+A failure after the branch exists, such as a hook rejecting the message, marks the run failed and keeps the work.
+
+## Limits
+
+- macOS only. On other platforms, or without the Codex CLI, isolation cannot be confirmed and the run stops.
+- Only authenticated remote discovery and fetching receive transport credentials. Local Git operations disable automatic hooks and filesystem monitors. A path requiring an external Git filter, such as Git LFS, stops the operation. Commits requiring external signing also stop.
+- Toolchains outside hidden version-manager directories in the home directory, such as `~/go/bin` or `~/Library/pnpm`, are not readable inside the sandbox. The profile permits standard Apple Silicon Homebrew tool locations and selected version managers listed in `src/execution-policy.ts`.
+- Dependencies download into the private home for each run. Shared caches are not reused.
+- The 60-minute deadline and process-tree cancellation belong to [#10](https://github.com/DiogoVazTavares/one-piece-factory/issues/10). A session timeout stops Codex itself.
+- `one-piece run` still stops after preparing the workspace. [#6](https://github.com/DiogoVazTavares/one-piece-factory/issues/6) connects the agent with a brief and live progress.
