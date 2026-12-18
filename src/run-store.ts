@@ -11,6 +11,28 @@ export class WorkspaceError extends Error {
 export class ExistingWorkError extends Error {}
 
 type Base = { remote: string; branch: string; commit: string; ref: string };
+
+/** What the factory observed about the Codex session. The session ID is Codex's, not the run's. */
+export type AgentRecord = {
+  sessionId: string | null;
+  codexVersion: string;
+  /** Preferences carried over from the user's Codex configuration, and the values Codex reported using. */
+  requested: { model: string | null; effort: string | null };
+  effective: { model: string | null; effort: string | null } | null;
+  startedAt: string;
+  finishedAt: string;
+  exit: { status: number | null; signal: string | null; timedOut: boolean };
+  usage: { inputTokens: number; cachedInputTokens: number; outputTokens: number } | null;
+  /** A factory-written reason when the session produced no usable result. */
+  failure: string | null;
+  /** Sanitized event stream and the structured result, inside the run directory. */
+  eventsFile: string;
+  resultFile: string | null;
+};
+
+/** The local commit the factory created from the agent's proposal. */
+export type Candidate = { branch: string; commit: string; files: string[] };
+
 type RunDetails = {
   schema: 1;
   runId: string;
@@ -21,6 +43,8 @@ type RunDetails = {
   issue: { number: number; url: string; title: string; snapshot: string };
   checkout: string;
   workspace: { path: string; branch: string | null };
+  agent?: AgentRecord | null;
+  candidate?: Candidate | null;
 };
 
 export type ReadyRun = RunDetails & { state: "ready"; base: Base; failure: null };
@@ -136,10 +160,15 @@ function isRun(value: unknown, home: string, runId: string): value is RunRecord 
   if (!object(workspace) || (workspace.branch !== null && !text(workspace.branch))
     || workspace.path !== workspacePath(home, repository.nameWithOwner, issue.number, runId)) return false;
   if (base !== null && !isBase(base, runId)) return false;
+  if (value.agent !== undefined && value.agent !== null && !object(value.agent)) return false;
+  const { candidate } = value;
+  if (candidate !== undefined && candidate !== null && (!object(candidate) || candidate.branch !== workspace.branch
+    || !text(candidate.commit) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(candidate.commit)
+    || !Array.isArray(candidate.files) || !candidate.files.every(text))) return false;
   if (state === "ready") return failure === null && base !== null;
-  if (workspace.branch !== null) return false;
-  if (state === "failed") return object(failure) && text(failure.step) && text(failure.reason);
-  return state === "preparing" && failure === null;
+  // A run can fail after its branch was created, for example when a hook rejects the commit.
+  if (state === "failed") return object(failure) && text(failure.step) && text(failure.reason) && (workspace.branch === null || base !== null);
+  return state === "preparing" && failure === null && workspace.branch === null;
 }
 
 export async function loadRun(runId: string, options: { home?: string } = {}): Promise<RunRecord> {

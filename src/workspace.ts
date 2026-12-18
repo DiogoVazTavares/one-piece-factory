@@ -20,7 +20,7 @@ function gitFailure(stderr: string) {
 }
 
 // Repository hooks, background maintenance and locale must not affect factory Git operations.
-const GIT = ["git", "-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0", "-c", "maintenance.auto=false"];
+export const GIT = ["git", "-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0", "-c", "maintenance.auto=false"];
 
 function git(cwd: string, args: string[], obstacle: string, timeoutMs = 30_000) {
   return runCommand([...GIT, ...args], obstacle, timeoutMs, {

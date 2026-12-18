@@ -4,7 +4,7 @@ Turn one GitHub issue into a verified draft pull request for human review.
 
 The [three phases](CODE_FACTORY.md#three-phases) start with reliable delivery on explicit request. We’ll use controlled trials to learn which engineering skills improve the work, then consider opt-in ticket selection across projects. You decide what to merge.
 
-**In development.** The CLI installs locally, validates commands, checks GitHub issue eligibility and prepares an isolated worktree with a run record. The agent is not connected yet; after preparing the workspace the run exits unsuccessfully and keeps it.
+**In development.** The CLI installs locally, validates commands, checks GitHub issue eligibility and prepares an isolated worktree with a run record. The restricted Codex runner and the factory-owned Git handoff exist as modules, but `one-piece run` does not launch the agent yet. After preparing the workspace, the run exits unsuccessfully and keeps it.
 
 ## Install on macOS
 
@@ -50,12 +50,15 @@ Until restart and cleanup arrive, remove a preserved run manually: `git worktree
 
 The planned runner then gives the agent (Codex) the isolated worktree. The agent edits and tests the code. The factory creates the branch and commit, verifies the committed change independently and opens a draft PR. If work stalls, it reports why and preserves the work. You decide whether to merge.
 
+[Restricted execution](docs/execution-policy.md) describes how that works now. Codex must be signed in with ChatGPT and runs under a native Seatbelt permission profile. The profile confines writes to the worktree and a private home. It denies the original checkout, Git metadata, credentials and factory records, and allows only package-registry hosts. Harmless probes confirm these boundaries before the agent starts. The agent proposes a branch name, commit message and changed files. The factory checks them against the actual changes, creates the branch, stages only those files and runs the repository's hooks under the same restrictions. It then commits and records the branch and commit ID.
+
 The factory will use strict TypeScript and Bun for execution, package management and tests. Each target repository keeps its own tools and conventions. No factory configuration is required in the target repository.
 
 - [Factory and Agent responsibilities](RESPONSIBILITIES.html) compares the agreed design with earlier options. Open the file locally in a browser to try the CSV scenarios.
 - [Milestone one](MILESTONE_1.md) covers the CLI, implementation plan, acceptance trials and `budget` pilot.
 - [Design and roadmap](CODE_FACTORY.md) explains the architecture and later milestones.
 - [Sandcastle compatibility](docs/sandcastle.md) records the local execution test and the decision for issue #5.
+- [Restricted execution](docs/execution-policy.md) covers the permission profile, isolation probes, Codex session and Git handoff.
 - [Design history](DESIGN_HISTORY.md) records decisions, alternatives and trade-offs.
 - [Git workflow](docs/git-workflow.md) covers branch names, commits and pull requests.
 
@@ -78,6 +81,17 @@ another branch. They prove the worktree starts at the fetched remote commit, tha
 duplicate and simultaneous submissions create one workspace, that branch collisions
 change nothing, and that the checkout survives setup and failure.
 The supported run options are parsed now; their lifecycle behavior arrives with the runner.
+Execution-policy, handoff and agent tests use the same fixture. On macOS with the Codex CLI
+installed, they enforce the real Seatbelt profile. They show that agent-equivalent commands can
+edit and test but cannot branch, stage, commit or push, and cannot read the checkout's files or
+credentials. They also show that repository hooks launched by the factory are confined the same
+way, and that a deliberately weakened policy stops the run. Elsewhere, these tests are skipped.
+A scripted Codex executable covers authentication, arguments, environment, events and failures.
+One opt-in test runs a real Codex session on your ChatGPT plan:
+
+```sh
+ONE_PIECE_LIVE_CODEX=1 bun test tests/live-codex.test.ts
+```
 
 The [disposable acceptance fixture](acceptance/README.md) provides a deterministic
 ledger, seeded GitHub scenarios, and setup/reset instructions for milestone trials.

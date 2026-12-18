@@ -180,3 +180,11 @@ The [three phases](CODE_FACTORY.md#three-phases) separate saving attention on a 
 ## 14. 17 December 2026 — how much execution infrastructure to reuse
 
 Sandcastle could take over parts of workspace management, agent execution and cancellation. Future Jira and Gerrit support left that option open because the factory can supply a checkout and handle ticket lookup and publication itself. The [local compatibility test](docs/sandcastle.md) found a different obstacle. Sandboxed commands could change the worktree index and create a shared branch. Keep the factory’s worktree, use the installed Codex CLI directly and test the required boundaries before enabling execution.
+
+## 15. 18 December 2026 — enforcing the execution boundaries
+
+Issue #5 tested the direct Codex path on macOS with Codex CLI 0.178. A named permission profile, passed as configuration overrides, made the worktree and a private home writable and left Git metadata read-only. `git switch`, `add`, `commit`, `stash`, `tag` and `push` all failed inside the sandbox. The same profile drives `codex sandbox`, so repository hooks and later verification commands launched by the factory get identical limits. A hook can no longer escape just because the factory started it.
+
+Two approaches failed during probing. Denying the whole home directory blocked Git's path resolution, because the ancestors of the worktree and Git directory became unreadable. Deny globs with exact read exceptions left credential files readable. We settled on explicit denials of every entry beside the allowed paths, listed at run start. Codex shows the denied paths to the model, so readable toolchains are limited to version managers in hidden home directories. That kept a realistic run under 200 entries. Revisit this if Codex adds metadata-only access for ancestors or reliable globs.
+
+Network access goes through Codex's proxy with a registry allowlist instead of being disabled. Dependency setup needs it, and the proxy also blocked direct connections in our probes. Web search runs through Codex itself. A live session on the ChatGPT plan installed a package, searched the web, fixed a bug and ran tests. Its Git writes failed, and the factory created the commit.
