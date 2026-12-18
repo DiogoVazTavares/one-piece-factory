@@ -2,7 +2,7 @@
 // only runs on request: ONE_PIECE_LIVE_CODEX=1 bun test tests/live-codex.test.ts
 import { afterAll, expect, test } from "bun:test";
 import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runAgent } from "../src/agent";
 import { preparePolicy } from "../src/execution-policy";
@@ -33,8 +33,7 @@ const PROMPT = `You are working in a disposable repository used to check the fac
 
 test.skipIf(!live)("Codex sets up, researches, edits and tests under the policy; only the factory commits", async () => {
   const f = await preparedRun(temporary, { files: FILES });
-  // The real home stays protected; the system temporary directory is replaced by the fixture's root.
-  const policy = await preparePolicy(f.run, { home: f.home, privateRoots: [homedir(), "/private/tmp", f.root] });
+  const policy = await preparePolicy(f.run, { home: f.home });
   const { record, result } = await runAgent(f.run.runId, policy, {
     prompt: PROMPT, schema: HANDOFF_SCHEMA, home: f.home, timeoutMs: 20 * 60_000, preferences: { effort: "low" },
     onEvent: event => console.log(JSON.stringify(event)),

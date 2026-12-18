@@ -3,7 +3,8 @@
 // signed in with ChatGPT: API keys and other providers are never used.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { confirmIsolation, policyConfig, sandboxEnvironment, type ExecutionPolicy } from "./execution-policy";
+import { confirmIsolation } from "./isolation-probes";
+import { policyConfig, sandboxEnvironment, type ExecutionPolicy } from "./execution-policy";
 import { canonical, factoryHome, loadRun, runPaths, saveRun, type AgentRecord } from "./run-store";
 
 export class AgentError extends Error {}

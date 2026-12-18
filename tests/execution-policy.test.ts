@@ -3,7 +3,8 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { confirmIsolation, IsolationError, policyConfig, preparePolicy, PROFILE, runRestricted, sandboxEnvironment, type ExecutionPolicy } from "../src/execution-policy";
+import { confirmIsolation } from "../src/isolation-probes";
+import { IsolationError, policyConfig, preparePolicy, PROFILE, runRestricted, sandboxEnvironment, type ExecutionPolicy } from "../src/execution-policy";
 import { checkoutState, git, preparedRun, sandboxAvailable } from "./support";
 
 const temporary = await realpath(await mkdtemp(join(tmpdir(), "one-piece-policy-")));
@@ -26,14 +27,12 @@ async function userHome() {
 async function fixture(options: Parameters<typeof preparedRun>[1] = {}) {
   const f = await preparedRun(temporary, options);
   const user = await userHome();
-  const path = [join(user, ".nvm/versions/node/v24/bin"), join(user, ".bun/bin"), join(user, "bin"), join(user, "Library/pnpm"), "node_modules/.bin", "/usr/bin", "/bin"].join(":");
+  const path = [join(user, ".nvm/versions/node/v24/bin"), join(user, ".bun/bin"), join(user, "bin"), join(user, "Library/pnpm"), "node_modules/.bin", "/opt/homebrew/bin", "/usr/bin", "/bin"].join(":");
   // Without the sandbox, any executable stands in for Codex in tests that only build the policy.
   const codex = sandboxAvailable ? Bun.which("codex")! : process.execPath;
-  const policy = await preparePolicy(f.run, { home: f.home, path, userHome: user, codex, codexHome: join(user, ".codex"), privateRoots: [user, f.root] });
+  const policy = await preparePolicy(f.run, { home: f.home, path, userHome: user, codex, codexHome: join(user, ".codex") });
   return { ...f, user, policy };
 }
-
-const under = (policy: ExecutionPolicy, path: string) => policy.denied.some(denied => path === denied || path.startsWith(`${denied}/`));
 
 test("denies the checkout's files, factory records and private home entries while keeping Git and toolchains readable", async () => {
   const f = await fixture();
@@ -44,21 +43,12 @@ test("denies the checkout's files, factory records and private home entries whil
   expect(policy.workspace).toBe(run.workspace.path);
   expect(policy.home.startsWith(join(home, "runs", run.runId, "sandbox"))).toBe(true);
   expect(policy.tmp.startsWith(join(home, "runs", run.runId, "sandbox"))).toBe(true);
-  // The original checkout: files are denied, its Git directory is readable but not writable.
-  expect(under(policy, join(checkout, ".env"))).toBe(true);
-  expect(under(policy, join(checkout, "untracked.txt"))).toBe(true);
-  expect(under(policy, join(checkout, ".git"))).toBe(false);
-  expect(policy.readable).toContain(join(checkout, ".git"));
-  // Factory storage: records are denied, the workspace is not. The sandbox's own Codex
-  // configuration is readable only for its proxy certificates and helpers, and never writable.
-  expect(under(policy, join(home, "runs", run.runId, "run.json"))).toBe(true);
-  expect(under(policy, join(home, "claims"))).toBe(true);
-  expect([policy.workspace, policy.home, policy.tmp].some(root => policy.codexConfig.startsWith(root))).toBe(false);
-  for (const path of [policy.workspace, policy.home, policy.tmp]) expect(under(policy, path)).toBe(false);
-  // Ancestors of allowed paths stay resolvable; denying them would break path lookups.
-  for (const path of [home, join(home, "runs"), checkout]) expect(policy.denied).not.toContain(path);
-  // Home: credentials and unrelated files are denied; version-managed toolchains are readable.
-  for (const path of [".ssh", ".config", ".codex/auth.json", "Documents", "bin", "Library"]) expect(under(policy, join(user, path))).toBe(true);
+  expect(policy.readable).toContain(policy.gitView);
+  expect(policy.readable).not.toContain(join(checkout, ".git"));
+  for (const path of [checkout, user, home, join(home, "runs"), policy.codexConfig]) {
+    expect(policy.readable).not.toContain(path);
+  }
+  expect(sandboxEnvironment(policy)).toMatchObject({ GIT_DIR: policy.gitView, GIT_WORK_TREE: policy.workspace });
   expect(policy.readable).toContain(join(user, ".nvm/versions/node/v24"));
   expect(policy.readable).toContain(join(user, ".bun/bin"));
   expect(policy.readable).toContain(join(user, ".codex/proxy"));
@@ -68,7 +58,7 @@ test("denies the checkout's files, factory records and private home entries whil
   expect(await checkoutState(f.checkout)).toEqual(f.before);
 }, SLOW);
 
-test("renders one named permission profile with denials, read exceptions and a host allowlist", async () => {
+test("renders one named permission profile with minimal reads and a host allowlist", async () => {
   const { policy } = await fixture();
   const config = policyConfig(policy);
   const values = config.filter((_, index) => index % 2 === 1);
@@ -76,9 +66,9 @@ test("renders one named permission profile with denials, read exceptions and a h
   expect(values).toContain(`default_permissions="${PROFILE}"`);
   expect(values).toContain("features.network_proxy=true");
   const filesystem = values.find(value => value.startsWith(`permissions.${PROFILE}.filesystem=`))!;
-  expect(filesystem).toContain('":root"="read"');
+  expect(filesystem).not.toContain('":root"');
+  expect(filesystem).toContain('":minimal"="read"');
   expect(filesystem).toContain('":workspace_roots"="write"');
-  for (const path of policy.denied) expect(filesystem).toContain(`${JSON.stringify(path)}="deny"`);
   for (const path of policy.readable) expect(filesystem).toContain(`${JSON.stringify(path)}="read"`);
   const network = values.find(value => value.startsWith(`permissions.${PROFILE}.network=`))!;
   expect(network).toContain('mode="limited"');
@@ -86,18 +76,33 @@ test("renders one named permission profile with denials, read exceptions and a h
   expect(network).not.toContain("example.com");
   expect(values.find(value => value.startsWith(`permissions.${PROFILE}.workspace_roots=`))).toBe(`permissions.${PROFILE}.workspace_roots={${JSON.stringify(policy.home)}=true, ${JSON.stringify(policy.tmp)}=true}`);
   // Sandboxed processes get a fixed environment: no credentials, sockets or Codex sign-in.
-  expect(Object.keys(sandboxEnvironment(policy)).sort()).toEqual(["GIT_CONFIG_NOSYSTEM", "GIT_TERMINAL_PROMPT", "HOME", "LANG", "LC_ALL", "NO_COLOR", "PATH", "TERM", "TMPDIR"]);
+  expect(Object.keys(sandboxEnvironment(policy)).sort()).toEqual(["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_DIR", "GIT_TERMINAL_PROMPT", "GIT_WORK_TREE", "HOME", "LANG", "LC_ALL", "NO_COLOR", "PATH", "TERM", "TMPDIR"]);
 }, SLOW);
 
 test("quotes paths safely in the rendered profile", async () => {
   const { policy } = await fixture();
-  const tricky: ExecutionPolicy = { ...policy, denied: [...policy.denied, '/tmp/quote"and\\backslash'] };
+  const tricky: ExecutionPolicy = { ...policy, readable: [...policy.readable, '/tmp/quote"and\\backslash'] };
   const filesystem = policyConfig(tricky).find(value => value.startsWith(`permissions.${PROFILE}.filesystem=`))!;
-  expect(filesystem).toContain('"/tmp/quote\\"and\\\\backslash"="deny"');
+  expect(filesystem).toContain('"/tmp/quote\\"and\\\\backslash"="read"');
 }, SLOW);
 
 test.skipIf(!sandboxAvailable)("confirms the boundaries with harmless probes before anything runs", async () => {
   const f = await fixture();
+  const lateCheckout = join(f.checkout, "new private file");
+  const agent = join(f.home, "runs", f.run.runId, "agent");
+  await mkdir(agent);
+  const lateLog = join(agent, "events.jsonl");
+  await writeFile(lateCheckout, "marker");
+  await writeFile(lateLog, "marker");
+  for (const path of [lateCheckout, lateLog, join(f.checkout, ".git", "config")]) {
+    const read = await runRestricted(f.policy, ["/bin/cat", path]);
+    expect(read.status).toBe(1);
+    expect(read.stdout).toBe("");
+  }
+  await rm(lateCheckout);
+  const local = await git(f.checkout, "rev-parse", "HEAD");
+  expect((await runRestricted(f.policy, ["git", "cat-file", "-e", local])).status).not.toBe(0);
+  expect((await runRestricted(f.policy, ["git", "remote"])).stdout).toBe("");
   const results = await confirmIsolation(f.policy, f.run, { home: f.home });
   const observed = Object.fromEntries(results.map(result => [result.name, result.observed]));
   expect(observed).toMatchObject({
@@ -119,7 +124,7 @@ test.skipIf(!sandboxAvailable)("stops when a boundary is not enforced and remove
   const f = await fixture();
   // A deliberately broken policy that makes the original checkout writable.
   const checkout = await realpath(f.checkout);
-  const broken: ExecutionPolicy = { ...f.policy, tmp: checkout, denied: f.policy.denied.filter(path => !path.startsWith(checkout)) };
+  const broken: ExecutionPolicy = { ...f.policy, tmp: checkout };
   const failure = await confirmIsolation(broken, f.run, { home: f.home }).catch(error => error);
   expect(failure).toBeInstanceOf(IsolationError);
   expect(failure.message).toContain("checkout-write allowed");

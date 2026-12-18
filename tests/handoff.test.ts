@@ -15,7 +15,7 @@ const SLOW = 60_000;
 async function fixture(options: FixtureOptions = { files: { "app.txt": "version 1\n", "old.txt": "remove me\n" } }) {
   const f = await preparedRun(temporary, options);
   const codex = sandboxAvailable ? Bun.which("codex")! : process.execPath;
-  const policy = await preparePolicy(f.run, { home: f.home, codex, privateRoots: [f.root] });
+  const policy = await preparePolicy(f.run, { home: f.home, codex });
   return { ...f, policy, workspace: f.run.workspace.path };
 }
 

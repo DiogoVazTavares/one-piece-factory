@@ -6,7 +6,7 @@ import { AgentError, readPreferences, runAgent } from "../src/agent";
 import { IsolationError, preparePolicy } from "../src/execution-policy";
 import { HANDOFF_SCHEMA } from "../src/handoff";
 import { loadRun } from "../src/workspace";
-import { checkoutState, preparedRun } from "./support";
+import { checkoutState, git, preparedRun } from "./support";
 
 const temporary = await realpath(await mkdtemp(join(tmpdir(), "one-piece-agent-")));
 afterAll(() => rm(temporary, { recursive: true, force: true }));
@@ -31,8 +31,12 @@ if (args[0] === "sandbox") {
   // Reports enforced boundaries, except any hole the scenario opens. Real enforcement is
   // covered by the execution-policy tests on macOS.
   const allowed = ["workspace-write", "private-tmp-write", "git-read", ...(scenario.holes ?? [])];
-  for (const name of ["workspace-write", "private-tmp-write", "git-read", "checkout-write", "git-dir-write", "git-common-write", "git-ref-write", "shared-tmp-write", "run-record-read", "factory-config-write", "network-unlisted", "network-direct"]) {
-    console.log(name + (allowed.includes(name) ? " allowed" : " denied"));
+  const script = args[args.indexOf("/bin/sh") + 2];
+  for (const [,name] of script.matchAll(/^probe (\\S+) /gm)) {
+    if (name === scenario.omit) continue;
+    const line = name + (allowed.includes(name) ? " allowed" : " denied");
+    console.log(name === scenario.malformed ? name + " unknown" : line);
+    if (name === scenario.duplicate) console.log(line);
   }
   process.exit(0);
 }
@@ -78,7 +82,7 @@ async function fixture(scenario: Record<string, unknown>) {
     'approval_policy = "on-request"', 'sandbox_mode = "danger-full-access"',
     "[mcp_servers.private]", 'command = "private-server"',
   ].join("\n"));
-  const policy = await preparePolicy(f.run, { home: f.home, codex, codexHome, privateRoots: [f.root] });
+  const policy = await preparePolicy(f.run, { home: f.home, codex, codexHome });
   const calls = async () => (await readFile(join(bin, "calls.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line) as { args: string[]; env: Record<string, string>; stdin: string });
   return { ...f, policy, codexHome, calls };
 }
@@ -111,6 +115,12 @@ test("stops before launching when the restrictions cannot be confirmed", async (
   const failure = await runAgent(f.run.runId, f.policy, { prompt: "work", schema: HANDOFF_SCHEMA, home: f.home }).catch(error => error);
   expect(failure).toBeInstanceOf(IsolationError);
   expect(failure.message).toContain("git-ref-write allowed");
+  // Positive control: the same ref must be writable outside Seatbelt.
+  const sandbox = (await f.calls()).find(call => call.args[0] === "sandbox")!;
+  const ref = sandbox.args.find(arg => arg.startsWith("refs/one-piece/probes/"))!;
+  await git(f.policy.gitView, "update-ref", ref, "HEAD");
+  expect(await git(f.policy.gitView, "rev-parse", ref)).toBe(f.run.base.commit);
+  await git(f.policy.gitView, "update-ref", "-d", ref);
   expect((await f.calls()).map(call => call.args[0])).not.toContain("exec");
   expect((await loadRun(f.run.runId, { home: f.home })).agent ?? null).toBeNull();
 }, SLOW);
@@ -201,4 +211,12 @@ test("stops a session that outlives its deadline", async () => {
   expect(failure).toBeInstanceOf(AgentError);
   expect(failure.message).toContain("deadline");
   expect((await loadRun(f.run.runId, { home: f.home })).agent?.exit.timedOut).toBe(true);
+}, SLOW);
+
+test("refuses incomplete, duplicate and malformed isolation results before exec", async () => {
+  for (const scenario of [{ omit: "network-direct" }, { duplicate: "private-tmp-write" }, { malformed: "environment-GH_TOKEN" }]) {
+    const f = await fixture(scenario);
+    await expect(runAgent(f.run.runId, f.policy, { prompt: "work", schema: HANDOFF_SCHEMA, home: f.home })).rejects.toThrow("incomplete or invalid");
+    expect((await f.calls()).map(call => call.args[0])).not.toContain("exec");
+  }
 }, SLOW);

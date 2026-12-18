@@ -9,6 +9,7 @@ import { runCommand } from "./command";
 import { runRestricted, type ExecutionPolicy } from "./execution-policy";
 import { canonical, factoryHome, loadRun, runPaths, saveRun, WorkspaceError, type ReadyRun, type RunRecord } from "./run-store";
 import { factoryGit } from "./factory-git";
+import { prepareHookView } from "./git-view";
 import { selectBranch } from "./workspace";
 
 export class HandoffError extends Error {}
@@ -175,6 +176,7 @@ export async function commitHandoff(runId: string, handoff: Handoff, policy: Exe
     if (staged.join("\0") !== files.join("\0")) throw new HandoffError("The staged files differ from the proposal. Nothing was committed.");
 
     step = "running the repository's commit hooks";
+    await prepareHookView(run, policy.gitView);
     const message = await runHooks(run, policy, handoff.commitMessage);
 
     step = "creating the commit";
