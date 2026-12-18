@@ -32,3 +32,14 @@ test("dependency comments can only be requested for a matching issue on the orig
     expect(() => dependencyRepository("github.com", { number: 1, title: "Test", state: "closed", body: null, url })).toThrow("resolved dependency");
   }
 });
+
+test("a restart's brief names the earlier attempts' branches, always lists them and explains collisions", () => {
+  const now = new Date("2026-12-18T10:00:00Z");
+  const occupied = [...Array.from({ length: 250 }, (_, index) => `chore/${index}`), "attempt-one"];
+  const input = { repository: "example/project", issue: eligible.snapshot, comments: [], dependencies: [], occupied, deadline: now, now };
+  const brief = buildBrief({ ...input, earlier: ["attempt-one"] });
+  expect(brief).toContain("This is a fresh attempt. Earlier attempts at this issue stopped unsuccessfully and are kept for the maintainer on `attempt-one`.");
+  expect(brief).toContain("- attempt-one\n");
+  expect(brief).toContain("propose the conventional name anyway");
+  expect(buildBrief(input)).not.toContain("fresh attempt");
+});

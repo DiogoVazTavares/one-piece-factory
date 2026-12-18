@@ -13,7 +13,8 @@ import { createSupervisor, stepFailure, supervise } from "./supervisor";
 export { ExistingWorkError, factoryHome, loadRun, WorkspaceError, type RunRecord, type RunState } from "./run-store";
 
 export class BranchCollisionError extends WorkspaceError {}
-export type WorkspaceOptions = { home?: string; cwd?: string; now?: () => Date };
+/** restart: begin a fresh attempt after the issue's latest run stopped unsuccessfully. */
+export type WorkspaceOptions = { home?: string; cwd?: string; now?: () => Date; restart?: boolean };
 
 function gitFailure(stderr: string) {
   if (/could not read Username|Authentication failed|Permission denied \(publickey/i.test(stderr)) return "Git authentication failed. Check the remote's credentials.";
@@ -76,7 +77,9 @@ async function defaultBranch(checkout: string, remote: string): Promise<string> 
 
 /**
  * Claims the issue, fetches the remote default branch and adds a detached worktree at
- * that exact commit. A repeat or simultaneous submission throws ExistingWorkError.
+ * that exact commit. A repeat or simultaneous submission throws ExistingWorkError. With
+ * `restart`, a stopped unsuccessful attempt is followed by a new run and workspace, and is
+ * left as it was; an active run is never replaced.
  */
 export async function prepareWorkspace(issue: EligibleIssue, options: WorkspaceOptions = {}): Promise<ReadyRun> {
   const now = options.now ?? (() => new Date());
@@ -84,14 +87,14 @@ export async function prepareWorkspace(issue: EligibleIssue, options: WorkspaceO
     const home = await canonical(options.home ?? factoryHome());
     const top = await git(options.cwd ?? process.cwd(), ["rev-parse", "--show-toplevel"], "Run one-piece from a Git checkout (not a bare repository).");
     const checkout = await realpath(top.replace(/\n$/, ""));
-    return await prepareRun(home, checkout, issue, now);
+    return await prepareRun(home, checkout, issue, now, options.restart === true);
   } catch (error) {
     throw storageError(error);
   }
 }
 
-async function prepareRun(home: string, checkout: string, issue: EligibleIssue, now: () => Date): Promise<ReadyRun> {
-  const started = await startRun(home, checkout, issue, now);
+async function prepareRun(home: string, checkout: string, issue: EligibleIssue, now: () => Date, restart: boolean): Promise<ReadyRun> {
+  const started = await startRun(home, checkout, issue, now, { restart });
   let run = started.run;
   const { runId } = run;
   const ref = `refs/one-piece/runs/${runId}/base`;
@@ -119,6 +122,8 @@ async function prepareRun(home: string, checkout: string, issue: EligibleIssue, 
   } catch (error) {
     const failure = stepFailure(step, error, storageError(error).message);
     // Without a workspace there is no work to protect, so a later submission may try again.
+    // The claim is withdrawn before the failure is saved: a restart that reads the failure
+    // then sees the withdrawal.
     if (!existsSync(run.workspace.path)) {
       if (fetchStarted) {
         // Fetch may have written the ref even if its completion was interrupted.

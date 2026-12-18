@@ -4,7 +4,7 @@ Turn one GitHub issue into a verified draft pull request for human review.
 
 The [three phases](CODE_FACTORY.md#three-phases) start with reliable delivery on explicit request. We’ll use controlled trials to learn which engineering skills improve the work, then consider opt-in ticket selection across projects. You decide what to merge.
 
-**In development.** The CLI installs locally, validates commands, checks GitHub issue eligibility, prepares an isolated worktree with a run record and hands the issue to one restricted Codex session with live progress. It ends with a locally committed candidate or the agent's one question. Independent verification and publication are not connected yet, so every run still exits unsuccessfully and keeps its workspace.
+**In development.** The CLI installs locally, validates commands, checks GitHub issue eligibility, prepares an isolated worktree with a run record and hands the issue to one restricted Codex session with live progress. It ends with a locally committed candidate or the agent's one question. `--restart` begins a fresh attempt after an unsuccessful run and keeps the earlier one intact. Independent verification and publication are not connected yet, so every run still exits unsuccessfully and keeps its workspace.
 
 ## Install on macOS
 
@@ -46,7 +46,32 @@ For an eligible issue, the factory then prepares an isolated workspace:
 - It claims the repository and issue atomically (`claims/<host>/<owner>/<repo>/<issue>.json`), so a repeat or simultaneous submission reports the existing run and workspace and starts nothing. If setup fails before a worktree exists, the claim is released and the failed record is kept.
 - The worktree starts without a branch. An exclusive `runs/<run-id>/branch.lock` file prevents concurrent branch selections. The factory rejects invalid names and collisions with local or remote branches, including `a` versus `a/b`. If selection is interrupted, check the workspace HEAD and run record before removing a stale lock. Only remove it once the selecting process has stopped.
 
-Until restart and cleanup arrive, remove a preserved run manually: `git worktree remove <workspace>`, `git update-ref -d refs/one-piece/runs/<run-id>/base`, then delete its `runs/<run-id>` directory and claim file.
+Remove a preserved run manually: `git worktree remove <workspace>`, `git update-ref -d refs/one-piece/runs/<run-id>/base`, then delete its `runs/<run-id>` directory and claim file. Remove the restart markers that name it, too.
+
+### Restarting an unsuccessful run
+
+An ordinary resubmission never starts a second attempt. It reports the latest run, its workspace, branch and record, and says whether it is still running. To try again from scratch, pass `--restart`:
+
+```sh
+one-piece run 42 --restart
+```
+
+- The factory checks eligibility again first, so an open PR for the issue, including one from an earlier attempt, stops the restart. It then gives the new attempt its own run ID, worktree and base ref, fetched from the current default branch.
+- Only a run that has stopped unsuccessfully can be restarted: it failed, asked a question, or its process ended before it finished, for example a committed candidate awaiting verification or an interrupted run. Each run records the process carrying it (`owner`). A run whose process is still alive is active, and a restart cannot replace it. If the process cannot be checked, the run counts as active until five minutes after its 60-minute deadline.
+- The earlier attempt is left exactly as it was: its record, issue snapshot, worktree and uncommitted files, base ref, branch and commits. The new run's `run.json` names it in `restartOf`.
+- The factory records each restart atomically in `claims/<host>/<owner>/<repo>/<issue>.restarts/<earlier-run-id>.json`, which names the new run. A run is restarted at most once, so of several simultaneous restarts exactly one begins and the others report it. A restart that fails before its worktree exists removes its marker, and the earlier attempt is the latest again.
+- Existing branches are never overwritten. The brief names the earlier attempts' branches and tells the agent to choose another name the repository's conventions allow. If no such name exists, the factory reports the collision and keeps the work.
+
+To locate every attempt at an issue:
+
+```sh
+cat ~/.one-piece/claims/github.com/<owner>/<repo>/42.json          # the first attempt's run ID
+ls ~/.one-piece/claims/github.com/<owner>/<repo>/42.restarts/      # one marker per restarted run
+cat ~/.one-piece/claims/github.com/<owner>/<repo>/42.restarts/<run-id>.json  # the attempt that followed it
+git worktree list                                                  # each attempt's workspace, from the checkout
+```
+
+The restart's output names the earlier run, workspace and branch next to the new ones. Resubmitting without `--restart` then reports the latest attempt and lists the earlier run IDs. Restarts never change the submitting checkout's files, index, HEAD or branches; `tests/restart.test.ts` compares the checkout and the earlier attempt before and after.
 
 Then one Codex session implements the issue in the worktree:
 
@@ -55,7 +80,7 @@ Then one Codex session implements the issue in the worktree:
 - Progress goes to stderr and is derived only from the factory's steps and the sanitized Codex events: no extra model calls. A terminal shows one status line with elapsed time, commands, failures, edited files and plan steps. Captured output gets plain timestamped lines without control sequences. `--verbose` adds each sanitized event. Progress excludes raw commands, paths, messages and command output from the session. The CLI escapes control characters in external values, including branch names and paths in diagnostics.
 - The agent returns a structured result. A change must include the change type, branch name, commit message, every changed file with its reason, checks for the factory to run, evidence, a self-review, risks and a suggested PR title and body. A bug fix also names its regression test, a command that runs only that test, the test-only files and the expected failure on the original code. Anything missing or malformed stops the run before any Git write.
 - For a valid change, the factory checks the files against the workspace, creates the branch, runs the repository's hooks under the same restrictions and commits locally. stdout shows the candidate commit, the proposed checks and regression test, and the agent's report, labelled as not yet independently verified.
-- If a material product decision is unresolved, the agent returns one question instead. The factory records `needs-clarification` with the question and preserves any edits without committing. A repeat submission repeats the question. A handoff that mixes a question and a proposed change fails validation.
+- If a material product decision is unresolved, the agent returns one question instead. The factory records `needs-clarification` with the question and preserves any edits without committing. A repeat submission repeats the question. Answer it on the issue, then resubmit with `--restart`. A handoff that mixes a question and a proposed change fails validation.
 - Any other stop records the step and a factory-written reason, keeps the workspace and prints the last completed step and both paths.
 - One 60-minute deadline runs from submission through every stage. Ctrl+C (or SIGTERM/SIGHUP), the deadline and Codex quota exhaustion all stop the run the same way: the factory freezes and kills tracked processes, including detached descendants it can identify (see [cleanup limits](docs/execution-policy.md#process-cleanup-limits)), records the reason as `stoppedBy` with any uncertain remote effects, keeps the workspace and reports the run ID, last completed step, workspace and record. Quota exhaustion never retries or falls back to an API key or another provider. A second Ctrl+C exits immediately.
 
@@ -95,8 +120,13 @@ change nothing, and that the checkout survives setup and failure.
 Stop tests interrupt a scripted Codex and GitHub CLI that each start a child and a
 grandchild, trigger a short deadline and a quota event, and verify no process survives
 and the original checkout is unchanged.
-`--verbose` selects detailed progress. `--restart` and `--no-attribution` are parsed; their
-behavior arrives with restart and publication.
+`--verbose` selects detailed progress and `--restart` starts a fresh attempt. `--no-attribution` is parsed;
+its behavior arrives with publication.
+Restart tests drive the CLI against the same fixture. They show that an ordinary resubmission
+reports existing work, that a restart after failure, a question or an interrupted run creates a
+new run and workspace, that an active run cannot be replaced, and that simultaneous restarts and
+submissions start at most one attempt. They compare the earlier attempt and the checkout before
+and after.
 Execution-policy, handoff and agent tests use the same fixture. On macOS with the Codex CLI
 installed, they enforce the real Seatbelt profile. They show that agent-equivalent commands can
 edit and test but cannot branch, stage, commit or push, and cannot read the checkout's files or

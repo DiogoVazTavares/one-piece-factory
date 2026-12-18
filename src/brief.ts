@@ -13,6 +13,8 @@ export type BriefInput = {
   comments: IssueComment[];
   /** Branch names that exist locally or on the remote. */
   occupied: string[];
+  /** Branches of earlier, unsuccessful attempts at this issue, which this attempt restarts. */
+  earlier?: string[];
   deadline: Date;
   now: Date;
 };
@@ -39,17 +41,19 @@ function discussion({ comments, dependencies }: BriefInput) {
   return quoted;
 }
 
-function occupiedNames(names: string[], issue: number) {
+function occupiedNames(names: string[], issue: number, earlier: string[]) {
   if (names.length === 0) return "No branches are occupied.";
-  // Large repositories: names mentioning the issue are the likeliest collisions.
+  // Large repositories: names mentioning the issue, and earlier attempts', are the likeliest collisions.
   const listed = names.length <= LIMITS.branches ? names
-    : names.filter(name => new RegExp(`(^|[^0-9])${issue}([^0-9]|$)`).test(name)).slice(0, LIMITS.branches);
+    : names.filter(name => earlier.includes(name) || new RegExp(`(^|[^0-9])${issue}([^0-9]|$)`).test(name)).slice(0, LIMITS.branches);
   const note = listed.length < names.length ? `\n(${names.length - listed.length} other existing branches are not listed.)` : "";
   return `${listed.map(name => `- ${name}`).join("\n") || "- (none mention this issue)"}${note}`;
 }
 
 export function buildBrief(input: BriefInput): string {
   const { issue } = input;
+  const earlier = input.earlier ?? [];
+  const restart = earlier.length === 0 ? "" : `\n\nThis is a fresh attempt. Earlier attempts at this issue stopped unsuccessfully and are kept for the maintainer on ${earlier.map(name => `\`${name}\``).join(", ")}. Their work is not in this workspace. Do not reuse their branch names.`;
   const boundary = `ISSUE-${randomBytes(6).toString("hex")}`;
   const minutes = Math.max(1, Math.floor((input.deadline.getTime() - input.now.getTime()) / 60_000));
   if (issue.body && issue.body.length > LIMITS.body) {
@@ -92,8 +96,8 @@ You may delegate parts of the work to native helper agents, up to ${DELEGATION.m
 
 ## Branch
 
-Propose a branch name that follows the repository's conventions. The factory creates it after checking for collisions. A name is unavailable if it already exists, or if it is a path prefix of an existing branch or has one as a prefix (\`a\` and \`a/b\` collide). These branches exist:
-${occupiedNames(input.occupied, issue.number)}
+Propose a branch name that follows the repository's conventions. The factory creates it after checking for collisions and never overwrites an existing branch. A name is unavailable if it already exists, or if it is a path prefix of an existing branch or has one as a prefix (\`a\` and \`a/b\` collide). Where the conventions allow variations, choose an unoccupied one. If they allow no unoccupied name, propose the conventional name anyway and say so in risks: the factory reports the collision and keeps the work.${restart} These branches exist:
+${occupiedNames(input.occupied, issue.number, earlier)}
 
 ## Result
 
