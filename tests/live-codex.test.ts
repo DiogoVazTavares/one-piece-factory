@@ -1,7 +1,9 @@
 // A real Codex session in a disposable repository. It uses the maintainer's ChatGPT plan, so it
 // only runs on request: ONE_PIECE_LIVE_CODEX=1 bun test tests/live-codex.test.ts
 import { afterAll, expect, test } from "bun:test";
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { createInterface } from "node:readline";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runAgent } from "../src/agent";
@@ -83,25 +85,64 @@ test.skipIf(!live)("Codex sets up, researches, edits and tests under the policy;
 
 type SessionContext = { id: string; parent: string | null; depth: number | null; context: Record<string, unknown> };
 
-/** The first turn context of the lead session and every helper it spawned, from Codex's session records. */
-async function sessionContexts(sessionId: string): Promise<SessionContext[]> {
-  const home = process.env.CODEX_HOME || join(process.env.HOME!, ".codex");
-  const found: SessionContext[] = [];
-  for await (const path of new Bun.Glob("**/rollout-*.jsonl").scan({ cwd: join(home, "sessions"), absolute: true })) {
-    const text = await readFile(path, "utf8");
-    if (!text.includes(sessionId)) continue;
-    let session: Partial<SessionContext> = {};
-    for (const line of text.split("\n").filter(Boolean)) {
-      const entry = JSON.parse(line);
-      if (entry.type === "session_meta" && !session.id) {
-        const spawn = entry.payload?.source?.subagent?.thread_spawn;
-        session = { id: entry.payload.id, parent: spawn?.parent_thread_id ?? null, depth: spawn?.depth ?? null };
+/** Stop as soon as the session is unrelated or its first turn context is known. */
+async function firstContext(path: string, lead: string): Promise<SessionContext | null> {
+  const stream = createReadStream(path);
+  try {
+    let session: Omit<SessionContext, "context"> | undefined;
+    for await (const line of createInterface({ input: stream })) {
+      if (!line) continue;
+      const { type, payload } = JSON.parse(line);
+      if (type === "session_meta" && !session) {
+        const spawn = payload.source?.subagent?.thread_spawn;
+        if (payload.id !== lead && spawn?.parent_thread_id !== lead) return null;
+        session = { id: payload.id, parent: spawn?.parent_thread_id ?? null, depth: spawn?.depth ?? null };
       }
-      if (entry.type === "turn_context") { found.push({ ...session, context: entry.payload } as SessionContext); break; }
+      if (type === "turn_context" && session) return { ...session, context: payload };
+    }
+    return null;
+  } finally {
+    stream.destroy();
+  }
+}
+
+function sessionDay(date: Date) {
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, "0")).join("/");
+}
+
+async function sessionContexts(root: string, lead: string, start: Date, end: Date) {
+  const found: SessionContext[] = [];
+  // A run lasts at most an hour but can cross midnight. Account for local and UTC session dates.
+  const days = new Set([start, end].flatMap(date => [sessionDay(date), date.toISOString().slice(0, 10).replaceAll("-", "/")]));
+  for (const day of days) {
+    for await (const path of new Bun.Glob(day + "/rollout-*.jsonl").scan({ cwd: root, absolute: true })) {
+      const { birthtimeMs } = await stat(path);
+      if (birthtimeMs < start.getTime() || birthtimeMs >= end.getTime() + 1) continue;
+      const session = await firstContext(path, lead);
+      if (session) found.push(session);
     }
   }
   return found;
 }
+
+test("session discovery reads only this run's lead and helper metadata", async () => {
+  const root = await mkdtemp(join(temporary, "sessions-"));
+  const start = new Date(Date.now() - 60_000);
+  const dir = join(root, sessionDay(start));
+  await mkdir(dir, { recursive: true });
+  const old = join(root, "2020/01/01");
+  await mkdir(old, { recursive: true });
+  await writeFile(join(old, "rollout-old.jsonl"), "not a session to parse");
+  for (const [id, parent] of [["lead", null], ["helper", "lead"], ["other", null]]) {
+    const source = { subagent: { thread_spawn: { parent_thread_id: parent, depth: 1 } } };
+    const meta = JSON.stringify({ type: "session_meta", payload: { id, source } });
+    const turn = JSON.stringify({ type: "turn_context", payload: { approval_policy: "never" } });
+    await writeFile(join(dir, "rollout-" + id + ".jsonl"), [meta, ...(id === "other" ? [] : [turn]), "unread tail"].join("\n"));
+  }
+  const sessions = await sessionContexts(root, "lead", start, new Date(Date.now() + 1000));
+  expect(sessions.map(session => session.id).sort()).toEqual(["helper", "lead"]);
+  expect(sessions.find(session => session.id === "helper")?.context.approval_policy).toBe("never");
+});
 
 const ISSUE = {
   number: 42, title: "Totals are one too high", state: "open", url: "https://github.com/example/project/issues/42", labels: ["bug"],
@@ -137,10 +178,12 @@ test.skipIf(!live)("implements an issue from the factory brief, with a helper in
   // approval policy, sandbox and permission profile, one level deep.
   const events = (await readFile(run.agent!.eventsFile, "utf8")).trim().split("\n").map(line => JSON.parse(line));
   expect(events.some(event => event.item?.type === "collab_tool_call" && event.item?.tool === "spawn_agent")).toBe(true);
-  const sessions = await sessionContexts(run.agent!.sessionId!);
-  const helpers = sessions.filter(session => session.parent === run.agent!.sessionId);
+  const home = process.env.CODEX_HOME || join(process.env.HOME!, ".codex");
+  const agent = run.agent!;
+  const sessions = await sessionContexts(join(home, "sessions"), agent.sessionId!, new Date(agent.startedAt), new Date(agent.finishedAt));
+  const helpers = sessions.filter(session => session.parent === agent.sessionId);
   expect(helpers.length).toBeGreaterThan(0);
-  const lead = sessions.find(session => session.id === run.agent!.sessionId)!;
+  const lead = sessions.find(session => session.id === agent.sessionId)!;
   for (const helper of helpers) {
     expect(helper.depth).toBe(1);
     for (const key of ["approval_policy", "sandbox_policy", "permission_profile", "file_system_sandbox_policy", "cwd"]) {
