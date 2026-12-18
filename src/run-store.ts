@@ -198,7 +198,8 @@ function isFailure(value: unknown): value is Failure {
 function isRun(value: unknown, home: string, runId: string): value is RunRecord {
   if (!object(value) || value.schema !== 1 || value.runId !== runId) return false;
   const { repository, issue, workspace, base, failure, state } = value;
-  if (!text(value.createdAt) || !text(value.updatedAt) || !text(value.lastCompletedStep)
+  if (!text(value.createdAt) || !Number.isFinite(Date.parse(value.createdAt))
+    || !text(value.updatedAt) || !Number.isFinite(Date.parse(value.updatedAt)) || !text(value.lastCompletedStep)
     || !text(value.checkout) || !isAbsolute(value.checkout)) return false;
   if (!object(repository) || !text(repository.host) || !text(repository.nameWithOwner) || !text(repository.url)) return false;
   if (!object(issue) || typeof issue.number !== "number" || !Number.isSafeInteger(issue.number) || issue.number <= 0
@@ -298,14 +299,15 @@ async function latestAttempt(home: string, repository: EligibleIssue["repository
   const root = await readPointer(claim);
   if (!root) return null;
   let head: Pointer = { path: claim, runId: root };
-  const runIds = [root];
+  const seen = new Set([root]);
+  const directory = restartsPath(home, repository, issue);
   while (true) {
-    const path = join(restartsPath(home, repository, issue), `${head.runId}.json`);
+    const path = join(directory, `${head.runId}.json`);
     const next = await readPointer(path);
-    if (!next) return { head, runIds };
-    if (runIds.includes(next)) throw new WorkspaceError("The issue's restart records form a loop.");
+    if (!next) return { head, runIds: [...seen] };
+    if (seen.has(next)) throw new WorkspaceError("The issue's restart records form a loop.");
     head = { path, runId: next };
-    runIds.push(next);
+    seen.add(next);
   }
 }
 
@@ -356,7 +358,7 @@ export async function releaseClaim(path: string, runId: string) {
  * unsuccessfully. The restart marker is created atomically, so of several simultaneous
  * restarts exactly one succeeds. Nothing belonging to the earlier attempt is changed.
  */
-async function claimRestart(home: string, run: PreparingRun, now: () => Date): Promise<{ run: PreparingRun; claim: string; previous: RunRecord | null }> {
+async function claimRestart(home: string, run: PreparingRun, now: () => Date, restartAt: Date) {
   const issue = { ...run.issue, repository: run.repository };
   // An attempt that fails before creating its workspace withdraws its claim; look again.
   for (let round = 0; round < 5; round++) {
@@ -364,26 +366,30 @@ async function claimRestart(home: string, run: PreparingRun, now: () => Date): P
     let previous: RunRecord;
     try {
       attempts = await latestAttempt(home, run.repository, run.issue.number);
-      if (!attempts) return { run, claim: await claimIssue(home, run, now, true), previous: null };
+      if (!attempts) return { run, claim: await claimIssue(home, run, now, true) };
       previous = await loadRun(attempts.head.runId, { home });
     } catch (error) {
       if (error instanceof ExistingWorkError) throw error;
       throw await describeExistingWork(home, issue, now, true);
     }
-    if (await isActive(previous, now) || !RESTARTABLE.has(previous.state)) throw await describeExistingWork(home, issue, now, true);
+    // A faster submission may already have finished while this one was checking GitHub.
+    // Only restart work that had stopped before this request began.
+    if (Date.parse(previous.updatedAt) >= restartAt.getTime() || !RESTARTABLE.has(previous.state) || await isActive(previous, now)) {
+      throw await describeExistingWork(home, issue, now, true);
+    }
     // The earlier attempt saves its failure only after withdrawing, so this sees any withdrawal.
     if (await readPointer(attempts.head.path).catch(() => null) !== previous.runId) continue;
 
     const restarted = await saveRun(home, { ...run, restartOf: previous.runId, lastCompletedStep: "recorded restart" }, now);
     const marker = join(restartsPath(home, run.repository, run.issue.number), `${previous.runId}.json`);
     const pointer = { runId: run.runId, restartOf: previous.runId, createdAt: run.createdAt };
-    if (await linkPointer(marker, pointer)) return { run: restarted, claim: marker, previous };
+    if (await linkPointer(marker, pointer)) return { run: restarted, claim: marker };
     throw await describeExistingWork(home, issue, now, true);
   }
   throw new ExistingWorkError(`Existing work for ${run.issue.url} kept changing while restarting. Check it, then resubmit.`);
 }
 
-export async function startRun(home: string, checkout: string, issue: EligibleIssue, now: () => Date, options: { restart?: boolean } = {}) {
+export async function startRun(home: string, checkout: string, issue: EligibleIssue, now: () => Date, restartAt: Date | null) {
   await prepareStorage(home, checkout, issue);
   const createdAt = now();
   const runId = makeRunId(createdAt);
@@ -401,9 +407,9 @@ export async function startRun(home: string, checkout: string, issue: EligibleIs
   try {
     await writeJSON(paths.snapshot, issue.snapshot);
     await saveRun(home, run, now);
-    if (options.restart) return { ...await claimRestart(home, run, now), record: paths.record };
+    if (restartAt) return { ...await claimRestart(home, run, now, restartAt), record: paths.record };
     const claim = await claimIssue(home, run, now, false);
-    return { run, claim, record: paths.record, previous: null };
+    return { run, claim, record: paths.record };
   } catch (error) {
     // No claim was acquired. Remove only this submission's private directory.
     await rm(paths.directory, { recursive: true, force: true }).catch(() => undefined);
@@ -411,17 +417,17 @@ export async function startRun(home: string, checkout: string, issue: EligibleIs
   }
 }
 
-/** The attempts this run restarted, most recent first. Unreadable records end the list. */
-export async function earlierAttempts(home: string, run: RunRecord): Promise<RunRecord[]> {
-  const found: RunRecord[] = [];
-  let next = run.restartOf ?? null;
-  while (next && found.length < 100 && !found.some(attempt => attempt.runId === next)) {
-    const attempt = await loadRun(next, { home }).catch(() => null);
-    if (!attempt) break;
-    found.push(attempt);
-    next = attempt.restartOf ?? null;
+/** Use the same claim chain for the brief and for resubmission diagnostics. */
+export async function earlierBranches(home: string, run: RunRecord): Promise<string[]> {
+  if (!run.restartOf) return [];
+  const attempts = await latestAttempt(home, run.repository, run.issue.number);
+  if (attempts?.head.runId !== run.runId) throw new WorkspaceError("The issue's latest attempt changed.");
+  const branches: string[] = [];
+  for (const id of attempts.runIds.slice(0, -1).reverse()) {
+    const { workspace } = await loadRun(id, { home });
+    if (workspace.branch) branches.push(workspace.branch);
   }
-  return found;
+  return branches;
 }
 
 export async function withBranchLock(home: string, runId: string, select: (run: ReadyRun) => Promise<ReadyRun>) {

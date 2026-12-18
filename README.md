@@ -46,7 +46,9 @@ For an eligible issue, the factory then prepares an isolated workspace:
 - It claims the repository and issue atomically (`claims/<host>/<owner>/<repo>/<issue>.json`), so a repeat or simultaneous submission reports the existing run and workspace and starts nothing. If setup fails before a worktree exists, the claim is released and the failed record is kept.
 - The worktree starts without a branch. An exclusive `runs/<run-id>/branch.lock` file prevents concurrent branch selections. The factory rejects invalid names and collisions with local or remote branches, including `a` versus `a/b`. If selection is interrupted, check the workspace HEAD and run record before removing a stale lock. Only remove it once the selecting process has stopped.
 
-Remove a preserved run manually: `git worktree remove <workspace>`, `git update-ref -d refs/one-piece/runs/<run-id>/base`, then delete its `runs/<run-id>` directory and claim file. Remove the restart markers that name it, too.
+**Manual cleanup applies to the whole issue.** Wait for every attempt to stop and prevent new submissions during cleanup. The claim points to the first attempt and each restart marker points to the next. Deleting a claim or an intermediate marker can hide a later active run and allow duplicate work. Keep the entire chain while you need any attempt.
+
+When retiring the whole history, first list all attempts as shown below and back up any work you want to keep. For each attempt, remove its worktree with `git worktree remove <workspace>` if present, then remove its base ref with `git update-ref -d refs/one-piece/runs/<run-id>/base`. If Git refuses to remove a dirty worktree, stop and preserve the edits. Once all worktrees are removed, delete the corresponding run directories, the issue’s restart markers and finally its claim file. Leave branches intact.
 
 ### Restarting an unsuccessful run
 
@@ -59,7 +61,7 @@ one-piece run 42 --restart
 - The factory checks eligibility again first, so an open PR for the issue, including one from an earlier attempt, stops the restart. It then gives the new attempt its own run ID, worktree and base ref, fetched from the current default branch.
 - Only a run that has stopped unsuccessfully can be restarted: it failed, asked a question, or its process ended before it finished, for example a committed candidate awaiting verification or an interrupted run. Each run records the process carrying it (`owner`). A run whose process is still alive is active, and a restart cannot replace it. If the process cannot be checked, the run counts as active until five minutes after its 60-minute deadline.
 - The earlier attempt is left exactly as it was: its record, issue snapshot, worktree and uncommitted files, base ref, branch and commits. The new run's `run.json` names it in `restartOf`.
-- The factory records each restart atomically in `claims/<host>/<owner>/<repo>/<issue>.restarts/<earlier-run-id>.json`, which names the new run. A run is restarted at most once, so of several simultaneous restarts exactly one begins and the others report it. A restart that fails before its worktree exists removes its marker, and the earlier attempt is the latest again.
+- The factory records each restart atomically in `claims/<host>/<owner>/<repo>/<issue>.restarts/<earlier-run-id>.json`, which names the new run. A restart can only follow an attempt whose last recorded update predates the request. If another attempt starts and fails while GitHub checks are in progress, the delayed request reports that attempt and stops. A restart that fails before its worktree exists removes its marker, and the earlier attempt is the latest again.
 - Existing branches are never overwritten. The brief names the earlier attempts' branches and tells the agent to choose another name the repository's conventions allow. If no such name exists, the factory reports the collision and keeps the work.
 
 To locate every attempt at an issue:

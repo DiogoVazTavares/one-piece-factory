@@ -25,27 +25,32 @@ export function parseElapsed(text: string): number | null {
   return (((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds)) * 1000;
 }
 
+function processExists(pid: number): boolean | null {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (hasCode(error, "ESRCH")) return false;
+    return hasCode(error, "EPERM") ? true : null;
+  }
+}
+
 /**
  * True when the owner is running, false when it has certainly stopped and null when this
  * cannot be determined. A process ID reused by an unrelated process counts as stopped:
  * that process started at a different time.
  */
 export async function ownerAlive(owner: Owner, now = () => new Date()): Promise<boolean | null> {
-  try {
-    process.kill(owner.pid, 0);
-  } catch (error) {
-    if (hasCode(error, "ESRCH")) return false;
-    // EPERM: a process exists but belongs to someone else; check its start time below.
-    if (!hasCode(error, "EPERM")) return null;
-  }
+  const exists = processExists(owner.pid);
+  if (exists !== true) return exists;
   try {
     const child = Bun.spawn(["ps", "-o", "etime=", "-p", String(owner.pid)], {
       stdin: "ignore", stdout: "pipe", stderr: "ignore", env: { PATH: "/bin:/usr/bin", LC_ALL: "C" },
     });
     const timer = setTimeout(() => child.kill(), 5_000);
     const [status, output] = await Promise.all([child.exited, new Response(child.stdout).text()]).finally(() => clearTimeout(timer));
-    // ps exits unsuccessfully when the process ended between the two checks.
-    if (status !== 0 && output.trim() === "") return false;
+    // A timeout or inspection failure alone says nothing about the owner's liveness.
+    if (status !== 0) return processExists(owner.pid) === false ? false : null;
     const elapsed = parseElapsed(output);
     if (elapsed === null) return null;
     const started = now().getTime() - elapsed;

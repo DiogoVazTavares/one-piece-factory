@@ -133,6 +133,7 @@ async function submit(command: Extract<Command, { kind: "run" }>, options: MainO
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
   for (const signal of signals) process.on(signal, interrupt);
   let stage = "checking issue eligibility";
+  const submittedAt = new Date();
   try {
     const result: ImplementationResult = await supervise(supervisor, async () => {
       progress.step("Checking issue eligibility");
@@ -140,7 +141,7 @@ async function submit(command: Extract<Command, { kind: "run" }>, options: MainO
       console.log(line(`Eligible: ${issue.url} — ${issue.title}`));
       stage = "preparing the workspace";
       progress.step(command.restart ? "Preparing a fresh attempt in a new isolated workspace" : "Preparing an isolated workspace");
-      const run = await prepareWorkspace(issue, { restart: command.restart });
+      const run = await prepareWorkspace(issue, { restart: command.restart, submittedAt });
       if (run.restartOf) {
         const previous = await loadRun(run.restartOf).catch(() => null);
         console.log(line(`Restarting after run ${run.restartOf}${previous ? ` (${previous.state}): ${where(previous)}` : ""}. It is kept unchanged.`));

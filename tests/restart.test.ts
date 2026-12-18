@@ -1,8 +1,9 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import { chmod, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { isActive } from "../src/run-store";
 import { ownerAlive, parseElapsed } from "../src/liveness";
 import { ExistingWorkError, loadRun, prepareWorkspace, selectBranch, type RunRecord } from "../src/workspace";
 import { checkoutFixture, checkoutState, eligible, git, url } from "./support";
@@ -21,6 +22,15 @@ async function fixture(options: { codexDelay?: number } = {}) {
   await writeFile(gh, `#!${process.execPath} --no-env-file
 const args = process.argv.slice(2);
 const connection = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } };
+const fs = require("node:fs");
+const root = ${JSON.stringify(f.root)};
+if (args[0] === "repo" && fs.existsSync(root + "/pause")) {
+  fs.renameSync(root + "/pause", root + "/waiting");
+  while (fs.existsSync(root + "/waiting")) await Bun.sleep(20);
+}
+if (args.some(a => a.includes("closedByPullRequestsReferences(")) && fs.existsSync(root + "/pr")) {
+  connection.nodes.push({ number: 9, state: "OPEN", url: "${url}/pull/9" });
+}
 let reply;
 if (args[0] === 'repo') reply = { nameWithOwner: 'example/project', url: ${JSON.stringify(url)} };
 else if (args.includes('graphql')) reply = { data: { repository: { issue: args.some(a => a.includes('timelineItems(')) ? { timelineItems: connection } : { closedByPullRequestsReferences: connection } } } };
@@ -288,3 +298,70 @@ test("liveness distinguishes a running owner from a stopped or reused process ID
   // The same process ID with another start time belongs to a different process.
   expect(await ownerAlive({ pid: process.pid, startedAt: new Date(Date.parse(startedAt) - 3_600_000).toISOString() })).toBe(false);
 });
+
+test("a delayed restart cannot follow a faster restart that already failed", async () => {
+  const f = await fixture();
+  await submit(f);
+  await writeFile(join(f.root, "pause"), "");
+  const waiting = join(f.root, "waiting");
+  const delayed = submit(f, "--restart");
+  try {
+    for (let i = 0; i < 500 && !existsSync(waiting); i++) await Bun.sleep(20);
+    expect(existsSync(waiting)).toBe(true);
+    const winner = await submit(f, "--restart");
+    expect(winner.stdout).toContain("Restarting after run");
+    expect((await runs(f))[1]!.state).toBe("failed");
+  } finally {
+    await rm(waiting, { force: true });
+  }
+  const loser = await delayed;
+  expect(loser.stderr).toContain("Existing work");
+  expect(loser.stderr).toContain((await runs(f))[1]!.runId);
+  expect(await worktrees(f)).toHaveLength(2);
+  expect(await runs(f)).toHaveLength(2);
+}, SLOW);
+
+test("an open PR added after failure blocks restart before workspace creation", async () => {
+  const f = await fixture();
+  await submit(f);
+  const original = await runs(f);
+  expect(original[0]!.state).toBe("failed");
+  await writeFile(join(f.root, "pr"), "");
+  const result = await submit(f, "--restart");
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("Active pull request");
+  expect(result.stderr).toContain(`${url}/pull/9`);
+  expect(await runs(f)).toEqual(original);
+  expect(await worktrees(f)).toHaveLength(1);
+}, SLOW);
+
+test("missing and uninspectable owners stay active until the deadline plus grace", async () => {
+  const f = await fixture();
+  const run = await prepareWorkspace(eligible, { cwd: f.checkout, home: f.home });
+  const spawn = Bun.spawn;
+  const ps = spyOn(Bun, "spawn").mockImplementation(() => spawn(["/usr/bin/false"], { stdout: "pipe" }));
+  try {
+    expect(await ownerAlive(run.owner!)).toBeNull();
+    for (const attempt of [run, { ...run, owner: null }]) {
+      for (const offset of [-1000, 0, 1000]) {
+        const now = () => new Date(Date.parse(run.createdAt) + 65 * 60_000 + offset);
+        expect(await isActive(attempt, now)).toBe(offset < 0);
+      }
+    }
+  } finally {
+    ps.mockRestore();
+  }
+  const record = join(f.home, "runs", run.runId, "run.json");
+  await writeFile(record, JSON.stringify({ ...run, owner: null, createdAt: "invalid" }));
+  await expect(loadRun(run.runId, { home: f.home })).rejects.toThrow("valid run record");
+}, SLOW);
+
+test("timing out while inspecting a live owner gives an unknown result", async () => {
+  const spawn = Bun.spawn;
+  const ps = spyOn(Bun, "spawn").mockImplementation(() => spawn(["/bin/sleep", "30"], { stdout: "pipe" }));
+  try {
+    expect(await ownerAlive({ pid: process.pid, startedAt: new Date(performance.timeOrigin).toISOString() })).toBeNull();
+  } finally {
+    ps.mockRestore();
+  }
+}, 10_000);

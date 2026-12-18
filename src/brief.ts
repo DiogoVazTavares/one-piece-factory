@@ -43,9 +43,11 @@ function discussion({ comments, dependencies }: BriefInput) {
 
 function occupiedNames(names: string[], issue: number, earlier: string[]) {
   if (names.length === 0) return "No branches are occupied.";
-  // Large repositories: names mentioning the issue, and earlier attempts', are the likeliest collisions.
+  // Prioritize branches from earlier attempts and names mentioning this issue.
+  const prior = new Set(earlier);
+  const mentionsIssue = new RegExp(`(^|[^0-9])${issue}([^0-9]|$)`);
   const listed = names.length <= LIMITS.branches ? names
-    : names.filter(name => earlier.includes(name) || new RegExp(`(^|[^0-9])${issue}([^0-9]|$)`).test(name)).slice(0, LIMITS.branches);
+    : names.filter(name => prior.has(name) || mentionsIssue.test(name)).slice(0, LIMITS.branches);
   const note = listed.length < names.length ? `\n(${names.length - listed.length} other existing branches are not listed.)` : "";
   return `${listed.map(name => `- ${name}`).join("\n") || "- (none mention this issue)"}${note}`;
 }

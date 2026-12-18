@@ -14,7 +14,7 @@ export { ExistingWorkError, factoryHome, loadRun, WorkspaceError, type RunRecord
 
 export class BranchCollisionError extends WorkspaceError {}
 /** restart: begin a fresh attempt after the issue's latest run stopped unsuccessfully. */
-export type WorkspaceOptions = { home?: string; cwd?: string; now?: () => Date; restart?: boolean };
+export type WorkspaceOptions = { home?: string; cwd?: string; now?: () => Date; restart?: boolean; submittedAt?: Date };
 
 function gitFailure(stderr: string) {
   if (/could not read Username|Authentication failed|Permission denied \(publickey/i.test(stderr)) return "Git authentication failed. Check the remote's credentials.";
@@ -83,18 +83,19 @@ async function defaultBranch(checkout: string, remote: string): Promise<string> 
  */
 export async function prepareWorkspace(issue: EligibleIssue, options: WorkspaceOptions = {}): Promise<ReadyRun> {
   const now = options.now ?? (() => new Date());
+  const restartAt = options.restart ? options.submittedAt ?? now() : null;
   try {
     const home = await canonical(options.home ?? factoryHome());
     const top = await git(options.cwd ?? process.cwd(), ["rev-parse", "--show-toplevel"], "Run one-piece from a Git checkout (not a bare repository).");
     const checkout = await realpath(top.replace(/\n$/, ""));
-    return await prepareRun(home, checkout, issue, now, options.restart === true);
+    return await prepareRun(home, checkout, issue, now, restartAt);
   } catch (error) {
     throw storageError(error);
   }
 }
 
-async function prepareRun(home: string, checkout: string, issue: EligibleIssue, now: () => Date, restart: boolean): Promise<ReadyRun> {
-  const started = await startRun(home, checkout, issue, now, { restart });
+async function prepareRun(home: string, checkout: string, issue: EligibleIssue, now: () => Date, restartAt: Date | null): Promise<ReadyRun> {
+  const started = await startRun(home, checkout, issue, now, restartAt);
   let run = started.run;
   const { runId } = run;
   const ref = `refs/one-piece/runs/${runId}/base`;

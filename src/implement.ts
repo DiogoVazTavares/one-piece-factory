@@ -10,7 +10,7 @@ import { dependencyRepository, EligibilityError, readIssueComments, type IssueCo
 import { IsolationError, preparePolicy, type PolicyOptions } from "./execution-policy";
 import { commitHandoff, HANDOFF_SCHEMA, HandoffError, parseHandoff, type ChangeHandoff } from "./handoff";
 import type { Progress } from "./progress";
-import { canonical, earlierAttempts, factoryHome, loadRun, runPaths, saveRun, WorkspaceError, type ClarificationRun, type ReadyRun, type RunRecord } from "./run-store";
+import { canonical, earlierBranches, factoryHome, loadRun, runPaths, saveRun, WorkspaceError, type ClarificationRun, type ReadyRun, type RunRecord } from "./run-store";
 import { checkpoint, currentSupervisor, RUN_DEADLINE_MS, RunStopped, stepFailure } from "./supervisor";
 import { existingBranches } from "./workspace";
 export { RUN_DEADLINE_MS } from "./supervisor";
@@ -73,7 +73,7 @@ export async function implementIssue(prepared: ReadyRun, options: ImplementOptio
     }
     advance("listing existing branches");
     const occupied = await existingBranches(prepared);
-    const earlier = (await earlierAttempts(home, prepared)).flatMap(attempt => attempt.workspace.branch ? [attempt.workspace.branch] : []);
+    const earlier = await earlierBranches(home, prepared);
     advance("building the brief");
     const prompt = buildBrief({ repository: prepared.repository.nameWithOwner, issue, comments, dependencies, occupied, earlier, deadline, now: now() });
     await writeFile(join(paths.directory, "brief.md"), prompt, { mode: 0o600 });
