@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { createGitView } from "./git-view";
 import { canonical, factoryHome, runPaths, type ReadyRun } from "./run-store";
+import { checkpoint, RunStopped, spawn, terminate } from "./supervisor";
 
 export const PROFILE = "one_piece";
 
@@ -197,18 +198,20 @@ export async function runRestricted(policy: ExecutionPolicy, command: string[], 
   const env = { ...sandboxEnvironment(policy), ...options.env, CODEX_HOME: policy.codexConfig };
   let child;
   try {
-    child = Bun.spawn([policy.codex, "sandbox", ...policyConfig(policy), "-P", PROFILE, "-C", cwd, "--", ...command], {
-      cwd, env, stdin: "ignore", stdout: "pipe", stderr: "pipe",
+    child = spawn([policy.codex, "sandbox", ...policyConfig(policy), "-P", PROFILE, "-C", cwd, "--", ...command], {
+      cwd, env, stdin: "ignore",
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof RunStopped) throw error;
     throw new IsolationError("Cannot launch the Codex sandbox.");
   }
   let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, options.timeoutMs ?? 120_000);
+  const timer = setTimeout(() => { timedOut = true; terminate(child.pid); }, options.timeoutMs ?? 120_000);
   try {
     const [stdout, stderr, status] = await Promise.all([
       new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
     ]);
+    checkpoint();
     return { status: child.signalCode ? null : status, signal: child.signalCode ?? null, timedOut, stdout, stderr };
   } finally {
     clearTimeout(timer);

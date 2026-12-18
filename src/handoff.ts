@@ -11,6 +11,7 @@ import { canonical, factoryHome, loadRun, runPaths, saveRun, WorkspaceError, typ
 import { factoryGit } from "./factory-git";
 import { prepareHookView } from "./git-view";
 import { selectBranch } from "./workspace";
+import { checkpoint, RunStopped, stepFailure } from "./supervisor";
 
 export class HandoffError extends Error {}
 
@@ -313,7 +314,8 @@ export async function commitHandoff(runId: string, handoff: Proposal | QuestionH
   if (loaded.state !== "ready" || loaded.workspace.branch !== null) throw new HandoffError(`Run ${runId} cannot take a commit in its current state.`);
   if (loaded.workspace.path !== policy.workspace) throw new HandoffError("The execution policy belongs to another workspace.");
   function checkDeadline() {
-    if (options.deadline && now() >= options.deadline) throw new HandoffError("The run's deadline passed. Nothing was committed.");
+    checkpoint();
+    if (options.deadline && now() >= options.deadline) throw new RunStopped("deadline", "The run's deadline passed. Nothing was committed.");
   }
   await checkProposal(loaded, handoff);
   checkDeadline();
@@ -354,11 +356,13 @@ export async function commitHandoff(runId: string, handoff: Proposal | QuestionH
     if ((await workspaceChanges(workspace)).length > 0) throw new HandoffError("The workspace changed while the factory was committing.");
 
     run = await loadRun(runId, { home }) as ReadyRun;
+    checkpoint();
     return await saveRun<ReadyRun>(home, { ...run, candidate: { branch: handoff.branch, commit, files }, lastCompletedStep: "committed candidate" }, now);
   } catch (error) {
-    const reason = error instanceof HandoffError || error instanceof WorkspaceError ? error.message : "The handoff failed unexpectedly.";
+    const known = error instanceof HandoffError || error instanceof WorkspaceError || error instanceof RunStopped;
+    const failure = stepFailure(step, error, known ? error.message : "The handoff failed unexpectedly.");
     const latest = await loadRun(runId, { home }).catch(() => null);
-    if (latest) await saveRun(home, { ...latest, state: "failed", failure: { step, reason } } as RunRecord, now).catch(() => undefined);
-    throw error instanceof HandoffError || error instanceof WorkspaceError ? error : new HandoffError(reason);
+    if (latest) await saveRun(home, { ...latest, state: "failed", failure } as RunRecord, now).catch(() => undefined);
+    throw known ? error : new HandoffError(failure.reason);
   }
 }
