@@ -29,6 +29,8 @@ export type AgentRecord = {
   finishedAt: string;
   exit: { status: number | null; signal: string | null; timedOut: boolean };
   usage: { inputTokens: number; cachedInputTokens: number; outputTokens: number } | null;
+  /** Command executions the factory saw complete in the event stream. Older records have none. */
+  commands?: number;
   /** A factory-written reason when the session produced no usable result. */
   failure: string | null;
   /** Sanitized event stream and the structured result, inside the run directory. */
@@ -237,6 +239,7 @@ function isAgent(value: unknown, directory: string): value is AgentRecord {
     && object(exit) && (exit.status === null || count(exit.status)) && nullableText(exit.signal)
     && typeof exit.timedOut === "boolean" && (exit.status === null || exit.signal === null)
     && (usage === null || (object(usage) && count(usage.inputTokens) && count(usage.cachedInputTokens) && count(usage.outputTokens)))
+    && (value.commands === undefined || count(value.commands))
     && nullableText(value.failure) && value.eventsFile === join(directory, "events.jsonl")
     && (value.resultFile === null || value.resultFile === join(directory, "result.json"));
 }

@@ -46,6 +46,8 @@ const question = {
 };
 
 const started = { type: "thread.started", thread_id: SESSION };
+// A command the agent ran to inspect the repository, as Codex reports it.
+const inspected = { type: "item.completed", item: { id: "item_5", type: "command_execution", command: "rg rounding", aggregated_output: "", exit_code: 1, status: "completed" } };
 const message = (result: unknown) => ({ type: "item.completed", item: { id: "item_9", type: "agent_message", text: JSON.stringify(result) } });
 const completed = { type: "turn.completed", usage: { input_tokens: 1200, cached_input_tokens: 800, output_tokens: 300 } };
 const work = [
@@ -153,8 +155,9 @@ test("a malformed result stops before any Git write and keeps the agent's edits"
 }, SLOW);
 
 test("an unresolved product decision records one question and preserves the work", async () => {
-  const f = await fixture({ edits: { "notes.md": "investigation\n" }, events: [started, completed, message(question)] });
+  const f = await fixture({ edits: { "notes.md": "investigation\n" }, events: [started, inspected, completed, message(question)] });
   const result = await implementIssue(f.run, f.options);
+  expect(result).toMatchObject({ observedCommands: 1 });
   expect(result).toMatchObject({
     outcome: "question", question: "Should totals round half up or half to even?", summary: "The issue allows two rounding rules.",
     evidence: [{ command: "rg rounding", observed: "No rounding rule is documented." }], risks: ["Rounding could affect totals."],
@@ -162,6 +165,7 @@ test("an unresolved product decision records one question and preserves the work
 
   const run = await loadRun(f.run.runId, { home: f.home });
   expect(run).toMatchObject({ state: "needs-clarification", question: "Should totals round half up or half to even?", lastCompletedStep: "agent asked a question", failure: null });
+  expect(run.agent?.commands).toBe(1);
   expect(run.workspace.branch).toBeNull();
   expect(await readFile(join(run.workspace.path, "notes.md"), "utf8")).toBe("investigation\n");
   // A repeat submission reports the waiting question instead of starting again.
@@ -170,6 +174,21 @@ test("an unresolved product decision records one question and preserves the work
   expect(repeat.message).toContain("(needs-clarification");
   expect(repeat.message).toContain("The agent asked: Should totals round half up or half to even?");
   expect(await checkoutState(f.checkout)).toEqual(f.before);
+}, SLOW);
+
+// A live agent can return a question, even with claimed evidence, without running anything (#38).
+test("a question asked without any observed command is not treated as a product decision", async () => {
+  const result = await submit({ events: [started, completed, message(question)] });
+  expect(result.status).toBe(1);
+  expect(result.stdout).not.toContain("Question for the maintainer:");
+  expect(result.stderr).toContain("stopped while validating the agent's result: The agent returned a question without running any command, so it is not treated as a product decision.");
+  expect(result.stderr).toContain('It asked: "Should totals round half up or half to even?"');
+  expect(result.stderr).toContain("Resubmit with --restart for a fresh attempt.");
+  const [runId] = /Run (\S+) stopped/.exec(result.stderr)!.slice(1);
+  const run = await loadRun(runId!, { home: result.home });
+  expect(run).toMatchObject({ state: "failed", failure: { step: "validating the agent's result" } });
+  expect(run.agent?.commands).toBe(0);
+  expect(await checkoutState(result.checkout)).toEqual(result.before);
 }, SLOW);
 
 test("stops and records the step when the issue cannot be read, the deadline passed or Codex fails", async () => {
@@ -269,7 +288,8 @@ test("one-piece run publishes the verified candidate as one draft, with the agen
     `Independent verification (run by the factory) of ${commit} against base `,
     "    Original code with the test changes: reproduced (exit 1)", "    Candidate: passed (exit 0)",
     "  Passed [repository] sh check.sh: exit 0", "  Result: verified. Only this exact commit is eligible for publication.", "risks above",
-    "Agent's report (its own account, separate from the factory's verification):", "  - Callers relying on the old offset change behavior.", "Suggested pull request: fix: start totals at zero"]) {
+    "Agent's report (its own account, separate from the factory's verification):", "  Evidence (as the agent reports it):", "  Commands the factory observed during the session: 1",
+    "  - Callers relying on the old offset change behavior.", "Suggested pull request: fix: start totals at zero"]) {
     expect(result.stdout).toContain(text);
   }
   // Captured output gets plain progress lines without terminal control sequences.
@@ -318,6 +338,8 @@ test("one-piece run --verbose reports the agent's question with sanitized event 
   const result = await submit({ events: [...work, completed, message(question)] }, ["--verbose"]);
   expect(result.status).toBe(1);
   expect(result.stdout).toContain("Question for the maintainer: Should totals round half up or half to even?\n");
+  expect(result.stdout).toContain("Evidence the agent reported (not observed by the factory):");
+  expect(result.stdout).toContain("Commands the factory observed during the session: 1");
   expect(result.stdout).toContain("rg rounding");
   expect(result.stdout).toContain("No rounding rule is documented.");
   expect(result.stdout).toContain("Rounding could affect totals.");
@@ -369,7 +391,7 @@ test("a result that expires during validation cannot create a branch or commit",
 }, SLOW);
 
 test("the CSV brief includes the decision on the closed blocker, even in another repository", async () => {
-  const f = await fixture({ events: [started, completed, message(question)] });
+  const f = await fixture({ events: [started, inspected, completed, message(question)] });
   const blocker = { number: 41, state: "closed", url: "https://github.com/example/spec/issues/41", title: "Choose CSV columns", body: "Choose the order." };
   await writeFile(f.run.issue.snapshot, JSON.stringify({
     ...eligible.snapshot, title: "Export orders as CSV", body: "Use the columns from the blocker.", dependencies: [blocker],
@@ -534,7 +556,7 @@ test("a buffered quota event cannot override an earlier interrupt", async () => 
 
 for (const result of [question, change]) {
   test(`a stop during the final ${result.outcome} write wins over normal reporting`, async () => {
-    const f = await fixture({ edits: EDITS, events: [started, completed, message(result)] });
+    const f = await fixture({ edits: EDITS, events: [started, inspected, completed, message(result)] });
     const supervisor = createSupervisor({ deadline: new Date(Date.now() + SLOW) });
     const record = join(f.home, "runs", f.run.runId, "run.json");
     // saveRun asks for a timestamp immediately before each atomic write.

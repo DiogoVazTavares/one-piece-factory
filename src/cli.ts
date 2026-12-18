@@ -93,7 +93,8 @@ function details(result: ImplementationResult) {
   if (result.outcome === "question") {
     console.log(`Question for the maintainer: ${line(result.question)}`);
     console.log(`Agent summary:\n${indent(result.summary)}`);
-    if (result.evidence.length) console.log(`What the agent inspected:\n${result.evidence.map(item => `  - ${line(item.command)}\n${indent(item.observed)}`).join("\n")}`);
+    if (result.evidence.length) console.log(`Evidence the agent reported (not observed by the factory):\n${result.evidence.map(item => `  - ${line(item.command)}\n${indent(item.observed)}`).join("\n")}`);
+    console.log(`Commands the factory observed during the session: ${result.observedCommands}`);
     if (result.risks.length) console.log(`Risks the agent noted:\n${result.risks.map(risk => `  - ${line(risk)}`).join("\n")}`);
     diagnostic(`Run ${run.runId} stopped: the agent needs a product decision before implementing. Nothing was committed.`
       + ` Workspace preserved: ${run.workspace.path}. Record: ${result.record}.`
@@ -115,7 +116,8 @@ function details(result: ImplementationResult) {
   }
   console.log("Agent's report (its own account, separate from the factory's verification):");
   console.log(`  Summary:\n${indent(handoff.summary)}`);
-  console.log(`  Evidence:\n${handoff.evidence.map(item => `  - ${line(item.command)}\n${indent(item.observed)}`).join("\n")}`);
+  console.log(`  Evidence (as the agent reports it):\n${handoff.evidence.map(item => `  - ${line(item.command)}\n${indent(item.observed)}`).join("\n")}`);
+  console.log(`  Commands the factory observed during the session: ${run.agent?.commands ?? "not recorded"}`);
   console.log(`  Self-review:\n${indent(handoff.selfReview)}`);
   console.log(`  Risks:${handoff.risks.length ? `\n${handoff.risks.map(risk => `  - ${line(risk)}`).join("\n")}` : " none reported"}`);
   console.log(`Suggested pull request: ${line(handoff.pullRequest.title)}`);

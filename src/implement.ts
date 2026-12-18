@@ -37,7 +37,7 @@ export type ImplementationResult =
    * `correction` keeps the rejected first attempt.
    */
   | { outcome: "candidate"; run: ReadyRun | FailedRun; record: string; handoff: ChangeHandoff; verification: Verification; correction: Correction | null }
-  | (QuestionHandoff & { run: ClarificationRun; record: string });
+  | (QuestionHandoff & { run: ClarificationRun; record: string; /** Command executions the factory observed before the question. */ observedCommands: number });
 
 /** The first, rejected verification, and the handoff whose candidate it rejected. */
 export type Correction = { rejected: Verification; handoff: ChangeHandoff };
@@ -99,7 +99,7 @@ export async function implementIssue(prepared: ReadyRun, options: ImplementOptio
 
     advance("running Codex");
     progress?.step("Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex");
-    const { result } = await runAgent(runId, policy, {
+    const { result, record: session } = await runAgent(runId, policy, {
       prompt, schema: HANDOFF_SCHEMA, home, now, deadline, ...(options.preferences ? { preferences: options.preferences } : {}),
       onEvent: event => progress?.event(event),
     });
@@ -107,7 +107,12 @@ export async function implementIssue(prepared: ReadyRun, options: ImplementOptio
     advance("validating the agent's result");
     progress?.step("Validating the agent's result");
     const handoff = parseHandoff(result);
+    const observedCommands = session.commands ?? 0;
     if (handoff.outcome === "question") {
+      // A question with no observed investigation is not a product decision, whatever evidence it claims (#38).
+      if (observedCommands === 0) {
+        throw new HandoffError(`The agent returned a question without running any command, so it is not treated as a product decision. It asked: "${handoff.question}" Resubmit with --restart for a fresh attempt.`);
+      }
       const latest = await loadRun(runId, { home });
       if (latest.state !== "ready") throw new WorkspaceError(`Run ${runId} changed state while Codex was working.`);
       checkpoint();
@@ -115,7 +120,7 @@ export async function implementIssue(prepared: ReadyRun, options: ImplementOptio
         ...latest, state: "needs-clarification", question: handoff.question, lastCompletedStep: "agent asked a question",
       }, now);
       checkpoint();
-      return { ...handoff, run, record: paths.record };
+      return { ...handoff, run, record: paths.record, observedCommands };
     }
 
     advance("committing the candidate");
