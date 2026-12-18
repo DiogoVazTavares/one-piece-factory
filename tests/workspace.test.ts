@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { existsSync, mkdirSync, readdirSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { EligibleIssue } from "../src/eligibility";
@@ -57,14 +57,13 @@ async function checkoutState(checkout: string) {
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
 /**
- * A bare repository stands in for GitHub: the checkout's origin keeps the GitHub URL
- * and a local insteadOf rule routes Git to the bare copy. The checkout sits on a
+ * A local SSH stand-in serves a bare repository through Git's upload-pack. The checkout sits on a
  * local branch with staged, unstaged and untracked changes, and its origin/main is
  * stale, so only a real fetch yields the expected base commit.
  */
 async function fixture(options: { remote?: boolean } = {}) {
   const root = await mkdtemp(join(temporary, "case-"));
-  const remote = join(root, "remote.git");
+  const remote = join(root, "PRIVATE_REMOTE_PATH.git");
   const seed = join(root, "seed");
   const checkout = join(root, "checkout");
   const home = join(root, "home");
@@ -79,8 +78,11 @@ async function fixture(options: { remote?: boolean } = {}) {
   await git(root, "clone", "--quiet", remote, checkout);
   await identity(checkout);
   if (options.remote !== false) {
-    await git(checkout, "config", `url.${remote}.insteadOf`, url);
-    await git(checkout, "remote", "set-url", "origin", url);
+    const ssh = join(bin, "ssh");
+    await writeFile(ssh, '#!/bin/sh\nexec git upload-pack "$(dirname "$0")/../PRIVATE_REMOTE_PATH.git"\n');
+    await chmod(ssh, 0o755);
+    await git(checkout, "config", "core.sshCommand", `"${ssh}"`);
+    await git(checkout, "remote", "set-url", "origin", "git@github.com:example/project.git");
   } else await git(checkout, "remote", "remove", "origin");
   await git(checkout, "switch", "--quiet", "-c", "local-work");
   await commit(checkout, "local.txt", "committed locally\n", "local work");
@@ -196,8 +198,8 @@ test("simultaneous submissions create exactly one run and workspace", async () =
 
 test("a setup failure records a sanitized reason, preserves the checkout and releases the issue", async () => {
   const f = await fixture();
-  const missing = join(f.root, "PRIVATE_REMOTE_PATH.git");
-  await git(f.checkout, "config", "--rename-section", `url.${f.remote}`, `url.${missing}`);
+  const missing = join(f.root, "missing.git");
+  await rename(f.remote, missing);
   const before = await checkoutState(f.checkout);
 
   const result = await submit(f);
@@ -215,7 +217,7 @@ test("a setup failure records a sanitized reason, preserves the checkout and rel
   expect(await checkoutState(f.checkout)).toEqual(before);
 
   // Nothing was left to protect, so the issue can be submitted again once fixed.
-  await git(f.checkout, "config", "--rename-section", `url.${missing}`, `url.${f.remote}`);
+  await rename(missing, f.remote);
   const retry = await submit(f);
   expect(retry.stdout).toContain(`Base: origin/main at ${f.base}`);
 }, SLOW);
@@ -268,6 +270,9 @@ test("selects a valid branch later, carrying workspace edits and leaving the che
 test("rejects invalid and colliding branch names without overwriting anything", async () => {
   const f = await fixture();
   const run = await prepareWorkspace(eligible, { cwd: f.checkout, home: f.home });
+  await git(f.checkout, "branch", "local-parent/nested");
+  await git(f.seed, "push", "--quiet", f.remote, "main:remote-parent/nested");
+  const before = await checkoutState(f.checkout);
   const branches = await git(f.checkout, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads");
   const remoteBranches = await git(f.remote, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads");
 
@@ -275,6 +280,8 @@ test("rejects invalid and colliding branch names without overwriting anything", 
     await expect(selectBranch(run.runId, name, { home: f.home })).rejects.toThrow("not a valid Git branch name");
   }
   for (const [name, where] of [
+    ["local-parent", "local branch local-parent/nested"],
+    ["remote-parent", "branch remote-parent/nested on remote origin"],
     ["local-work", "local branch local-work"],
     ["main/topic", "local branch main"],
     ["feature", "branch feature on remote origin"],
@@ -289,7 +296,7 @@ test("rejects invalid and colliding branch names without overwriting anything", 
   expect(await git(f.remote, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads")).toBe(remoteBranches);
   await expect(git(run.workspace.path, "symbolic-ref", "-q", "HEAD")).rejects.toThrow();
   expect((await loadRun(run.runId, { home: f.home })).workspace.branch).toBeNull();
-  expect(await checkoutState(f.checkout)).toEqual(f.before);
+  expect(await checkoutState(f.checkout)).toEqual(before);
 
   // After a collision the agent can still choose a valid alternative.
   expect((await selectBranch(run.runId, "feat/42-alternative", { home: f.home })).workspace.branch).toBe("feat/42-alternative");
@@ -298,8 +305,120 @@ test("rejects invalid and colliding branch names without overwriting anything", 
 test("only a ready workspace can take a branch", async () => {
   const f = await fixture();
   const missing = join(f.root, "missing.git");
-  await git(f.checkout, "config", "--rename-section", `url.${f.remote}`, `url.${missing}`);
+  await rename(f.remote, missing);
   const failed = await prepareWorkspace(eligible, { cwd: f.checkout, home: f.home }).catch(error => error as WorkspaceError);
   expect(failed).toBeInstanceOf(WorkspaceError);
   await expect(selectBranch((failed as WorkspaceError).runId!, "feat/42-x", { home: f.home })).rejects.toThrow("is failed");
+}, SLOW);
+
+test("keeps all factory storage outside the checkout, including symlinked directories", async () => {
+  const f = await fixture();
+  for (const directory of ["..factory", "runs", "worktrees", "claims", "claims/github.com/example"]) {
+    const home = directory === "..factory" ? join(f.checkout, directory) : await mkdtemp(join(f.root, "home-"));
+    if (directory !== "..factory") {
+      const link = join(home, directory);
+      await mkdir(join(link, ".."), { recursive: true });
+      await symlink(f.checkout, link);
+    }
+    await expect(prepareWorkspace(eligible, { cwd: f.checkout, home })).rejects.toBeInstanceOf(WorkspaceError);
+    expect(await checkoutState(f.checkout)).toEqual(f.before);
+  }
+}, SLOW);
+
+test("only accepts the effective fetch URL for the issue's host and repository", async () => {
+  const f = await fixture();
+  const origin = "git@github.com:example/project.git";
+  const wrong = "git@other.invalid:example/project.git";
+  const reject = async () => {
+    await expect(prepareWorkspace(eligible, { cwd: f.checkout, home: f.home })).rejects.toThrow("No Git remote");
+    expect(await linkedWorktrees(f)).toBe(0);
+  };
+  await git(f.checkout, "remote", "set-url", "origin", "git@github.com:someone-else/project.git");
+  await reject();
+  await git(f.checkout, "remote", "set-url", "origin", wrong);
+  await reject();
+  await git(f.checkout, "remote", "set-url", "--add", "origin", origin);
+  await reject();
+  await git(f.checkout, "config", "--replace-all", "remote.origin.url", origin);
+  await git(f.checkout, "config", `url.${wrong}.insteadOf`, origin);
+  await reject();
+  await git(f.checkout, "config", "--unset", `url.${wrong}.insteadOf`);
+  const run = await prepareWorkspace(eligible, { cwd: f.checkout, home: f.home });
+  await git(f.checkout, "remote", "set-url", "origin", wrong);
+  await expect(selectBranch(run.runId, "feat/42-test", { home: f.home })).rejects.toThrow("remote");
+  expect((await loadRun(run.runId, { home: f.home })).workspace.branch).toBeNull();
+  expect(await checkoutState(f.checkout)).toEqual(f.before);
+}, SLOW);
+
+test("reports an unusable home without leaking filesystem diagnostics", async () => {
+  const f = await fixture();
+  f.home = join(f.root, "PRIVATE_HOME");
+  await writeFile(f.home, "occupied");
+  const result = await submit(f);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("Cannot prepare the workspace");
+  expect(result.stderr).not.toContain("PRIVATE_HOME");
+  expect(result.stderr).not.toContain("EEXIST");
+  expect(await checkoutState(f.checkout)).toEqual(f.before);
+}, SLOW);
+
+test("a failed record write immediately after claiming releases the issue for retry", async () => {
+  const f = await fixture();
+  const claim = join(f.home, "claims/github.com/example/project/42.json");
+  let injected = false;
+  const now = () => {
+    if (!injected && existsSync(claim)) {
+      // Block both the next atomic rename and the attempt to record its failure.
+      const runs = join(f.home, "runs");
+      const record = join(runs, readdirSync(runs)[0]!, "run.json");
+      renameSync(record, record + ".saved");
+      mkdirSync(record);
+      injected = true;
+    }
+    return new Date();
+  };
+  const options = { cwd: f.checkout, home: f.home };
+  await expect(prepareWorkspace(eligible, { ...options, now })).rejects.toBeInstanceOf(WorkspaceError);
+  expect(injected).toBe(true);
+  expect(existsSync(claim)).toBe(false);
+  expect(await linkedWorktrees(f)).toBe(0);
+  expect((await prepareWorkspace(eligible, options)).state).toBe("ready");
+}, SLOW);
+
+test("two simultaneous branch selections create exactly one recorded branch", async () => {
+  const f = await fixture();
+  const run = await prepareWorkspace(eligible, { cwd: f.checkout, home: f.home });
+  const names = ["feat/42-first", "feat/42-second"];
+  const results = await Promise.allSettled(names.map(name => selectBranch(run.runId, name, { home: f.home })));
+  expect(results.filter(result => result.status === "fulfilled")).toHaveLength(1);
+  const selected = (await loadRun(run.runId, { home: f.home })).workspace.branch;
+  if (!selected) throw new Error("No branch was recorded");
+  expect(names).toContain(selected);
+  expect(results.find(result => result.status === "rejected")?.reason).toBeInstanceOf(WorkspaceError);
+  expect(await git(f.checkout, "for-each-ref", "--format=%(refname:strip=2)", "refs/heads/feat")).toBe(selected);
+  expect(await git(run.workspace.path, "symbolic-ref", "HEAD")).toBe(`refs/heads/${selected}`);
+}, SLOW);
+
+test("verifies the full branch ref when a tag has the same name", async () => {
+  const f = await fixture();
+  const name = "feat/42-tag";
+  await git(f.checkout, "tag", name);
+  const run = await prepareWorkspace(eligible, { cwd: f.checkout, home: f.home });
+  await selectBranch(run.runId, name, { home: f.home });
+  expect((await loadRun(run.runId, { home: f.home })).workspace.branch).toBe(name);
+  expect(await git(run.workspace.path, "symbolic-ref", "HEAD")).toBe(`refs/heads/${name}`);
+  expect(await git(f.checkout, "rev-parse", `refs/tags/${name}`)).toBe(f.before.commit);
+}, SLOW);
+
+test("rejects malformed or inconsistent run records before using them", async () => {
+  const f = await fixture();
+  const run = await prepareWorkspace(eligible, { cwd: f.checkout, home: f.home });
+  const record = join(f.home, "runs", run.runId, "run.json");
+  for (const changes of [{ base: null }, { state: "failed" }, { state: "unknown" },
+    { base: { ...run.base, remote: 42 } }, { workspace: { path: f.checkout, branch: null } }]) {
+    await writeFile(record, JSON.stringify({ ...run, ...changes }));
+    await expect(loadRun(run.runId, { home: f.home })).rejects.toBeInstanceOf(WorkspaceError);
+  }
+  await writeFile(record, "{");
+  await expect(loadRun(run.runId, { home: f.home })).rejects.toBeInstanceOf(WorkspaceError);
 }, SLOW);

@@ -39,7 +39,7 @@ export async function main(args: readonly string[]): Promise<number> {
         console.log(`Eligible: ${issue.url} — ${issue.title}`);
         const run = await prepareWorkspace(issue);
         console.log(`Run ${run.runId}: workspace ${run.workspace.path}`);
-        console.log(`Base: ${run.base!.remote}/${run.base!.branch} at ${run.base!.commit}`);
+        console.log(`Base: ${run.base.remote}/${run.base.branch} at ${run.base.commit}`);
         console.error("Agent execution is not implemented yet. The workspace is preserved; resubmitting reports it as existing work.");
         return 1;
       }
