@@ -5,7 +5,7 @@
 // against GitHub before anything is retried, so a retry cannot create a second branch or draft.
 // The factory never merges, never rebases and never waits for CI.
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DraftBodyError, pullRequestBody } from "./draft-body";
 import { EligibilityError, dependencyRepository, type EligibleIssue, type IssueComment, type IssueSnapshot } from "./eligibility";
 import { factoryGit } from "./factory-git";
@@ -154,10 +154,10 @@ async function confirmLink(github: GitHub, repository: Repository, number: numbe
   throw new PublishStepError(unavailable ? `Cannot confirm the link to issue #${issue} with GitHub.` : `GitHub does not list issue #${issue} among the issues this draft closes.`);
 }
 
-function git(cwd: string, args: string[], obstacle: string, timeoutMs = 60_000) {
+function git(cwd: string, args: string[], obstacle: string, timeoutMs = 60_000, stdin?: Uint8Array) {
   return factoryGit(args, obstacle, timeoutMs, {
     cwd, env: { LC_ALL: "C" }, fail: message => new PublishStepError(message), classify: () => undefined,
-  });
+  }, stdin);
 }
 
 async function remoteBranch(run: ReadyRun, branch: string): Promise<string | null> {
@@ -200,6 +200,36 @@ function names(paths: string[]) {
   return paths.length <= 5 ? paths.join(", ") : `${paths.slice(0, 5).join(", ")} and ${paths.length - 5} more`;
 }
 
+/** Return a reason to keep the workspace unless every match comes from a published rule. */
+async function checkIgnoredOutput(workspace: string, commit: string, paths: string[]): Promise<string | null> {
+  const unknown = "cannot verify the workspace's ignore rules";
+  // A lossy UTF-8 conversion could identify a different file.
+  if (paths.some(path => path.includes("\ufffd"))) return unknown;
+  const input = new TextEncoder().encode(paths.join("\0") + "\0");
+  const matches = await git(workspace, ["check-ignore", "--verbose", "--stdin", "-z"], unknown, 60_000, input);
+  // Git emits source, line number, pattern and input path, each terminated by NUL.
+  const fields = matches.split("\0");
+  if (fields.pop() !== "" || fields.length !== paths.length * 4) return unknown;
+  const sources = new Set<string>();
+  const local: string[] = [];
+  for (const [i, path] of paths.entries()) {
+    const source = fields[i * 4];
+    if (!source || fields[i * 4 + 3] !== path) return unknown;
+    if (source === ".gitignore" || (basename(source) === ".gitignore" && path.startsWith(dirname(source) + "/"))) {
+      sources.add(source);
+    } else local.push(path);
+  }
+  if (local.length) return `${names(local)} ${local.length === 1 ? "is" : "are"} ignored only by local exclude rules and ${local.length === 1 ? "was" : "were"} never published`;
+
+  // Status can hide local edits (e.g. skip-worktree). Compare the actual bytes once per source.
+  for (const source of sources) {
+    const published = await git(workspace, ["rev-parse", "--verify", `${commit}:${source}`], unknown);
+    const current = await git(workspace, ["hash-object", "--no-filters", "--", source], unknown);
+    if (current.trim() !== published.trim()) return `${source} differs from the published commit`;
+  }
+  return null;
+}
+
 /**
  * Removes the workspace once everything in it is published. Output ignored by a .gitignore in
  * the published commit, such as `__pycache__` from running tests, is the project's build output
@@ -215,15 +245,8 @@ async function removeWorkspace(run: ReadyRun, commit: string): Promise<Cleanup> 
     if (entries.some(entry => !entry.startsWith("!! "))) return { removed: false, detail: `retained ${workspace}: it has changes that were not published` };
     const ignored = entries.map(entry => entry.slice(3));
     if (ignored.length) {
-      const published = new Set((await git(workspace, ["ls-files", "-z"], "Cannot read the workspace's ignore rules.")).split("\0")
-        .filter(path => path === ".gitignore" || path.endsWith("/.gitignore")));
-      // Each line is `<source>:<line>:<pattern>\t<path>`; the source is the file whose rule matched.
-      const matches = (await git(workspace, ["check-ignore", "--verbose", "--", ...ignored], "Cannot read the workspace's ignore rules.")).split("\n").filter(Boolean);
-      const local = ignored.length === matches.length ? matches.flatMap(match => {
-        const source = /^(.*?):\d+:.*\t(.*)$/s.exec(match);
-        return source && published.has(source[1]!) ? [] : [source?.[2] ?? match];
-      }) : ignored;
-      if (local.length) return { removed: false, detail: `retained ${workspace}: ${names(local)} ${local.length === 1 ? "is" : "are"} ignored only by local exclude rules and was never published` };
+      const reason = await checkIgnoredOutput(workspace, commit, ignored);
+      if (reason) return { removed: false, detail: `retained ${workspace}: ${reason}` };
       discarded = ignored;
     }
     const head = (await git(workspace, ["rev-parse", "--verify", "HEAD"], "Cannot read the workspace HEAD.")).trim();

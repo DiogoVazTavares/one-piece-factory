@@ -5,7 +5,7 @@ const prefix = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=f
 
 /** Only remote transport gets the caller's network credentials. Local operations
  * must never invoke a filter from the user's or repository's Git configuration. */
-export async function factoryGit(args: string[], obstacle: string, timeout: number, options: CommandOptions) {
+export async function factoryGit(args: string[], obstacle: string, timeout: number, options: CommandOptions, stdin?: Uint8Array) {
   const remote = args[0] === "ls-remote" || args[0] === "fetch" || args[0] === "push";
   const local = { ...options, localOnly: true };
   const overrides: string[] = [];
@@ -37,5 +37,5 @@ export async function factoryGit(args: string[], obstacle: string, timeout: numb
       overrides.push("-c", "commit.gpgSign=false");
     }
   }
-  return runCommand([...prefix, ...overrides, ...args], obstacle, timeout, remote ? options : local);
+  return runCommand([...prefix, ...overrides, ...args], obstacle, timeout, remote ? options : local, stdin);
 }

@@ -120,7 +120,7 @@ export function stepFailure(step: string, error: unknown, reason: string) {
  * Launches a process in its own process group, tracked by the current supervisor. Anything
  * the process leaves behind in its group is killed when it exits.
  */
-export function spawn<const In extends "ignore" | "pipe">(command: string[], options: { cwd?: string; env?: Record<string, string>; stdin: In }) {
+export function spawn<const In extends "ignore" | "pipe" | Uint8Array>(command: string[], options: { cwd?: string; env?: Record<string, string>; stdin: In }) {
   const supervisor = currentSupervisor();
   checkpoint();
   const tag = process.platform === "linux" ? crypto.randomUUID() : "";

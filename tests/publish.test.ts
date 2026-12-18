@@ -435,6 +435,28 @@ test("keeps files ignored only by local exclude rules, which may be private", as
   expect(await readFile(notes, "utf8")).toBe("unpublished");
 }, SLOW);
 
+test("keeps a private file when an unpublished .gitignore change is hidden from status", async () => {
+  const f = await verifiedRun([], { ".gitignore": "build/\n" });
+  const workspace = f.run.workspace.path;
+  await git(workspace, "update-index", "--skip-worktree", ".gitignore");
+  await writeFile(join(workspace, ".gitignore"), "private-notes.txt\n");
+  const notes = join(workspace, "private-notes.txt");
+  await writeFile(notes, "unpublished");
+  const result = await publish(f.runId, { home: f.home, github: fakeGitHub(f.remote).github });
+  expect(result.cleanup.removed).toBe(false);
+  expect(result.cleanup.detail).toContain(".gitignore differs from the published commit");
+  expect(await readFile(notes, "utf8")).toBe("unpublished");
+}, SLOW);
+
+test("discards output matched by a nested non-ASCII .gitignore path", async () => {
+  const f = await verifiedRun([], { "計算/.gitignore": "*.pyc\n" });
+  const workspace = f.run.workspace.path;
+  await writeFile(join(workspace, "計算/test.pyc"), "generated");
+  const result = await publish(f.runId, { home: f.home, github: fakeGitHub(f.remote).github });
+  expect(result.cleanup).toEqual({ removed: true, detail: `removed ${workspace}, discarding ignored build output: 計算/test.pyc` });
+  expect(existsSync(workspace)).toBe(false);
+}, SLOW);
+
 // Running a project's tests leaves output its .gitignore excludes, such as __pycache__ (#33).
 test("discards build output the published .gitignore excludes and removes the workspace", async () => {
   const f = await verifiedRun([], { ".gitignore": "build/\n__pycache__/\n" });
