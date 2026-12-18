@@ -155,6 +155,8 @@ export function sandboxEnvironment(policy: ExecutionPolicy): Record<string, stri
   return {
     PATH: policy.path, HOME: policy.home, TMPDIR: policy.tmp,
     LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8", TERM: "dumb", NO_COLOR: "1",
+    // npm otherwise searches PATH for sh, including inaccessible ancestor directories.
+    npm_config_script_shell: "/bin/sh",
     GIT_DIR: policy.gitView, GIT_WORK_TREE: policy.workspace, GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1",
   };

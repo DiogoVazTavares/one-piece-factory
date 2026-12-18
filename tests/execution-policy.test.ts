@@ -76,7 +76,8 @@ test("renders one named permission profile with minimal reads and a host allowli
   expect(network).not.toContain("example.com");
   expect(values.find(value => value.startsWith(`permissions.${PROFILE}.workspace_roots=`))).toBe(`permissions.${PROFILE}.workspace_roots={${JSON.stringify(policy.home)}=true, ${JSON.stringify(policy.tmp)}=true}`);
   // Sandboxed processes get a fixed environment: no credentials, sockets or Codex sign-in.
-  expect(Object.keys(sandboxEnvironment(policy)).sort()).toEqual(["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_DIR", "GIT_TERMINAL_PROMPT", "GIT_WORK_TREE", "HOME", "LANG", "LC_ALL", "NO_COLOR", "PATH", "TERM", "TMPDIR"]);
+  expect(Object.keys(sandboxEnvironment(policy)).sort()).toEqual(["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_DIR", "GIT_TERMINAL_PROMPT", "GIT_WORK_TREE", "HOME", "LANG", "LC_ALL", "NO_COLOR", "PATH", "TERM", "TMPDIR", "npm_config_script_shell"]);
+  expect(sandboxEnvironment(policy).npm_config_script_shell).toBe("/bin/sh");
 }, SLOW);
 
 test("quotes paths safely in the rendered profile", async () => {

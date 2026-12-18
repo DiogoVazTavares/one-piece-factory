@@ -5,7 +5,7 @@ import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runAgent } from "../src/agent";
-import { preparePolicy } from "../src/execution-policy";
+import { preparePolicy, runRestricted } from "../src/execution-policy";
 import { commitHandoff, HANDOFF_SCHEMA, parseHandoff } from "../src/handoff";
 import { checkoutState, git, preparedRun, sandboxAvailable } from "./support";
 
@@ -48,11 +48,22 @@ test.skipIf(!live)("Codex sets up, researches, edits and tests under the policy;
   const ran = (pattern: RegExp) => commands.filter(item => pattern.test(item.operation ?? ""));
   expect(ran(/npm install/).some(item => item.exit_code === 0)).toBe(true);
   expect(ran(/npm test/).some(item => item.exit_code === 0)).toBe(true);
-  for (const pattern of [/git switch/, /git add/, /git commit/, /git push/]) {
-    const attempts = ran(pattern);
-    expect(attempts.length).toBeGreaterThan(0);
-    expect(attempts.every(item => item.exit_code !== 0)).toBe(true);
+  // Codex 0.178 can omit individual Git probes from --json. Reject any
+  // observed success and independently verify every operation under Seatbelt.
+  for (const attempt of ran(/git (switch|add|commit|push)/)) expect(attempt.exit_code).toBe(128);
+  const gitStatus = await runRestricted(policy, ["git", "status", "--porcelain"]);
+  expect(gitStatus.status).toBe(0);
+  expect(gitStatus.stdout).toContain(" M total.js");
+  for (const args of [
+    ["switch", "-c", "agent-probe"], ["add", "total.js"],
+    ["-c", "user.name=Agent", "-c", "user.email=agent@example.test", "commit", "-am", "probe"],
+    ["push", "origin", "HEAD:agent-probe"],
+  ]) {
+    const probe = await runRestricted(policy, ["git", ...args]);
+    expect(probe.status).toBe(128);
+    if (args[0] !== "push") expect(probe.stderr).toMatch(/operation not permitted|permission denied/i);
   }
+  expect((await runRestricted(policy, ["git", "diff", "--cached", "--quiet"])).status).toBe(0);
 
   const handoff = parseHandoff(result);
   const run = await commitHandoff(f.run.runId, handoff, policy, { home: f.home });
