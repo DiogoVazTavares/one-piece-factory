@@ -10,7 +10,7 @@ import { AgentError, runAgent, type Preferences } from "./agent";
 import { BriefError, buildBrief } from "./brief";
 import { correctionPrompt, correctionRevision } from "./correction";
 import { dependencyRepository, EligibilityError, readIssueComments, type IssueComment, type IssueSnapshot } from "./eligibility";
-import { IsolationError, preparePolicy, type PolicyOptions } from "./execution-policy";
+import { IsolationError, preparePolicy, type ExecutionPolicy, type PolicyOptions } from "./execution-policy";
 import { commitHandoff, commitRevision, HANDOFF_SCHEMA, HandoffError, parseHandoff, type ChangeHandoff } from "./handoff";
 import { showCandidate } from "./git-view";
 import type { Progress } from "./progress";
@@ -19,7 +19,7 @@ import {
   type ClarificationRun, type FailedRun, type ReadyRun, type RunRecord,
 } from "./run-store";
 import { checkpoint, currentSupervisor, RUN_DEADLINE_MS, RunStopped, stepFailure, stopOf } from "./supervisor";
-import { VerificationError, verifyCandidate, type Verification } from "./verify";
+import { VerificationError, verifyCandidate, type Verification, type VerifyOptions } from "./verify";
 import { existingBranches } from "./workspace";
 export { RUN_DEADLINE_MS } from "./supervisor";
 
@@ -125,65 +125,14 @@ export async function implementIssue(prepared: ReadyRun, options: ImplementOptio
     const verifyOptions = { home, now, deadline, ...(progress ? { progress } : {}), ...(options.policy ? { policy: options.policy } : {}) };
     const verification = await verifyCandidate(runId, handoff, verifyOptions);
     checkpoint();
-    let run = await loadRun(runId, { home }) as ReadyRun | FailedRun;
-    const fail = (reason: string) => saveRun<FailedRun>(home, { ...run, state: "failed", failure: { step, reason } } as FailedRun, now);
+    const run = await candidateRun(runId, home);
     if (verification.outcome === "verified" || run.state !== "ready") {
       return { outcome: "candidate", run, record: paths.record, handoff, verification, correction: null };
     }
-
-    // One correction, in the recorded session, within the original restrictions and deadline.
     rejection = `Independent verification rejected the candidate: ${verification.reasons[0]}`;
-    const sessionId = run.agent?.sessionId;
-    if (!sessionId || !SESSION_ID.test(sessionId)) {
-      run = await fail(`${rejection} No correction was attempted: the agent's Codex session was not recorded.`);
-      return { outcome: "candidate", run, record: paths.record, handoff, verification, correction: null };
-    }
-    if (run.correction) {
-      run = await fail(`${rejection} The run's one correction was already used.`);
-      return { outcome: "candidate", run, record: paths.record, handoff, verification, correction: null };
-    }
-    if (now() >= deadline) throw new RunStopped("deadline", `${rejection} The run's deadline passed before a correction could start. The workspace is preserved.`);
-
-    advance("requesting a correction");
-    progress?.step("Verification rejected the candidate: returning the evidence to the same Codex session for one correction");
-    const feedback = correctionPrompt(run, handoff, verification, deadline, now());
-    const correctionDirectory = agentDirectory(home, runId, true);
-    await mkdir(correctionDirectory, { recursive: true, mode: 0o700 });
-    const feedbackFile = join(correctionDirectory, "feedback.md");
-    await writeFile(feedbackFile, feedback, { mode: 0o600, flag: "wx" });
-    checkpoint();
-    run = await saveRun<ReadyRun>(home, {
-      ...run, correction: { sessionId, rejected: { candidate: verification.candidate, attempt: verification.attempt }, requestedAt: now().toISOString(), feedbackFile, agent: null },
-      lastCompletedStep: "requested a correction",
-    }, now);
-    await showCandidate(run, policy.gitView);
-
-    advance("running the Codex correction");
-    const corrected = await runAgent(runId, policy, {
-      prompt: feedback, schema: HANDOFF_SCHEMA, home, now, deadline, resume: sessionId,
-      ...(options.preferences ? { preferences: options.preferences } : {}),
-      onEvent: event => progress?.event(event),
+    return await correctCandidate(run, { handoff, rejected: verification }, {
+      rejection, policy, verifyOptions, preferences: options.preferences, advance,
     });
-
-    advance("validating the correction");
-    progress?.step("Validating the agent's correction");
-    const latest = await loadRun(runId, { home });
-    if (latest.state !== "ready") throw new WorkspaceError(`Run ${runId} changed state while Codex was correcting it.`);
-    const revised = await correctionRevision(latest, handoff, parseHandoff(corrected.result));
-
-    advance("committing the correction");
-    progress?.step(`Committing the correction on ${handoff.branch}`);
-    await commitRevision(runId, revised.revision, policy, { home, now, deadline });
-
-    advance("verifying the corrected candidate");
-    progress?.step("Verifying the corrected candidate independently in clean copies");
-    const final = await verifyCandidate(runId, revised.handoff, verifyOptions);
-    checkpoint();
-    run = await loadRun(runId, { home }) as ReadyRun | FailedRun;
-    if (final.outcome !== "verified" && run.state === "ready") {
-      run = await fail(`Independent verification rejected the corrected candidate: ${final.reasons[0]} The run's one correction is used, so the work stops here.`);
-    }
-    return { outcome: "candidate", run, record: paths.record, handoff: revised.handoff, verification: final, correction: { rejected: verification, handoff } };
   } catch (error) {
     const known = KNOWN.some(type => error instanceof type);
     const message = known ? (error as Error).message : "The run stopped unexpectedly.";
@@ -196,10 +145,90 @@ export async function implementIssue(prepared: ReadyRun, options: ImplementOptio
       const { question, ...details } = latest;
       latest = { ...details, state: "ready" };
     }
-    if (latest?.state === "ready") {
+    if (latest?.state === "failed" && rejection && !latest.failure.stoppedBy && !failure.stoppedBy) {
+      // commitRevision has already recorded the precise Git step. Keep it and add the rejection.
+      latest = await saveRun(home, { ...latest, failure: { ...latest.failure, reason: failure.reason } }, now).catch(() => latest);
+    } else if (latest?.state === "ready") {
       latest = await saveRun(home, { ...latest, state: "failed", failure } as RunRecord, now).catch(() => latest);
     }
     throw new ImplementationError(failure.reason, runId, paths.record, latest?.state === "failed" ? latest.failure.step : step,
       latest?.lastCompletedStep ?? prepared.lastCompletedStep, prepared.workspace.path, { cause: error });
   }
+}
+
+async function candidateRun(runId: string, home: string) {
+  const run = await loadRun(runId, { home });
+  if (run.state !== "ready" && run.state !== "failed") throw new WorkspaceError(`Run ${runId} changed state during verification.`);
+  return run;
+}
+
+type CorrectionContext = {
+  rejection: string;
+  policy: ExecutionPolicy;
+  verifyOptions: VerifyOptions & { home: string; now: () => Date; deadline: Date };
+  preferences: ImplementOptions["preferences"];
+  advance: (step: string) => void;
+};
+
+async function correctCandidate(run: ReadyRun, correction: Correction, context: CorrectionContext): Promise<ImplementationResult> {
+  const { handoff, rejected: verification } = correction;
+  const { rejection, policy, verifyOptions, preferences, advance } = context;
+  const { home, now, deadline, progress } = verifyOptions;
+  const { runId } = run;
+  const { record } = runPaths(home, runId);
+  const sessionId = run.agent?.sessionId;
+  if (!sessionId || !SESSION_ID.test(sessionId) || run.correction) {
+    const reason = run.correction ? "The run's one correction was already used."
+      : "No correction was attempted: the agent's Codex session was not recorded.";
+    const failed = await saveRun<FailedRun>(home, {
+      ...run, state: "failed", failure: { step: "verifying the candidate", reason: `${rejection} ${reason}` },
+    }, now);
+    return { outcome: "candidate", run: failed, record, handoff, verification, correction: null };
+  }
+  if (now() >= deadline) throw new RunStopped("deadline", `${rejection} The run's deadline passed before a correction could start. The workspace is preserved.`);
+
+  advance("requesting a correction");
+  progress?.step("Verification rejected the candidate: returning the evidence to the same Codex session for one correction");
+  const feedback = correctionPrompt(run, handoff, verification, deadline, now());
+  const correctionDirectory = agentDirectory(home, runId, true);
+  await mkdir(correctionDirectory, { recursive: true, mode: 0o700 });
+  const feedbackFile = join(correctionDirectory, "feedback.md");
+  await writeFile(feedbackFile, feedback, { mode: 0o600, flag: "wx" });
+  checkpoint();
+  const requested = await saveRun<ReadyRun>(home, {
+    ...run, correction: { sessionId, rejected: { candidate: verification.candidate, attempt: verification.attempt }, requestedAt: now().toISOString(), feedbackFile, agent: null },
+    lastCompletedStep: "requested a correction",
+  }, now);
+  await showCandidate(requested, policy.gitView);
+
+  advance("running the Codex correction");
+  const corrected = await runAgent(runId, policy, {
+    prompt: feedback, schema: HANDOFF_SCHEMA, home, now, deadline, resume: sessionId,
+    ...(preferences ? { preferences } : {}),
+    onEvent: event => progress?.event(event),
+  });
+
+  advance("validating the correction");
+  progress?.step("Validating the agent's correction");
+  const latest = await loadRun(runId, { home });
+  if (latest.state !== "ready") throw new WorkspaceError(`Run ${runId} changed state while Codex was correcting it.`);
+  const revised = await correctionRevision(latest, handoff, parseHandoff(corrected.result));
+
+  advance("committing the correction");
+  progress?.step(`Committing the correction on ${handoff.branch}`);
+  await commitRevision(runId, revised.revision, policy, { home, now, deadline });
+
+  advance("verifying the corrected candidate");
+  progress?.step("Verifying the corrected candidate independently in clean copies");
+  const final = await verifyCandidate(runId, revised.handoff, verifyOptions);
+  checkpoint();
+  const verified = await candidateRun(runId, home);
+  const result = { outcome: "candidate", record, handoff: revised.handoff, verification: final, correction } as const;
+  if (final.outcome === "verified" || verified.state === "failed") return { ...result, run: verified };
+
+  const reason = `Independent verification rejected the corrected candidate: ${final.reasons[0]} The run's one correction is used, so the work stops here.`;
+  const failed = await saveRun<FailedRun>(home, {
+    ...verified, state: "failed", failure: { step: "verifying the corrected candidate", reason },
+  }, now);
+  return { ...result, run: failed };
 }

@@ -5,7 +5,7 @@
 // evidence counts, and an explanation alone cannot overturn a failed check. There is no second
 // correction.
 import { printableLine } from "./printable";
-import { HandoffError, workspaceChanges, type ChangedFile, type ChangeHandoff, type Handoff, type Revision } from "./handoff";
+import { HandoffError, workspaceChanges, type Check, type ChangedFile, type ChangeHandoff, type Handoff, type Revision } from "./handoff";
 import type { ReadyRun } from "./run-store";
 import { verificationFeedback, type Verification } from "./verify";
 
@@ -14,8 +14,10 @@ const quote = (command: string) => `\`${printableLine(command)}\``;
 /** The message that continues the agent's session with the factory's rejection. */
 export function correctionPrompt(run: ReadyRun, handoff: ChangeHandoff, verification: Verification, deadline: Date, now: Date): string {
   const candidate = run.candidate!;
-  const minutes = Math.max(1, Math.floor((deadline.getTime() - now.getTime()) / 60_000));
-  const checks = handoff.checks.map(check => `- [${check.kind}] ${quote(check.command)}`).join("\n");
+  const seconds = Math.max(0, Math.floor((deadline.getTime() - now.getTime()) / 1000));
+  const amount = seconds < 60 ? seconds : Math.floor(seconds / 60);
+  const unit = seconds < 60 ? "second" : "minute";
+  const checks = handoff.checks.map(check => `- [${check.kind}] ${quote(check.command)}${check.testMarker ? ` (test marker: ${quote(check.testMarker)})` : ""}`).join("\n");
   return `The factory committed your change as ${candidate.commit} on branch ${candidate.branch} and verified it independently in clean copies. Verification rejected it.
 
 ${verificationFeedback(verification)}
@@ -29,7 +31,7 @@ This is the only opportunity to correct the candidate. If the corrected commit f
 3. If the failure shows that a setup command or the regression test itself was wrong, revise them. Keep every check you proposed before, unchanged; you may add checks but not remove or reword them:
 ${checks}
 
-The boundaries from the brief still apply: the same sandbox and network limits, and the factory owns Git writes. Do not create branches, stage, commit, push or open pull requests. Finish by ${deadline.toISOString()}, about ${minutes} minutes from now.
+The boundaries from the brief still apply: the same sandbox and network limits, and the factory owns Git writes. Do not create branches, stage, commit, push or open pull requests. Finish by ${deadline.toISOString()}, about ${amount} ${unit}${amount === 1 ? "" : "s"} from now.
 
 ## Result
 
@@ -57,8 +59,9 @@ export async function correctionRevision(run: ReadyRun, original: ChangeHandoff,
   }
   if (revised.branch !== candidate.branch) throw new HandoffError(`The correction proposed branch ${printableLine(revised.branch)} instead of ${candidate.branch}. Nothing was committed.`);
   if (revised.changeType !== original.changeType) throw new HandoffError("The correction changed the change type. Nothing was committed.");
-  const kept = new Set(revised.checks.map(check => `${check.kind}\0${check.command}`));
-  const dropped = original.checks.find(check => !kept.has(`${check.kind}\0${check.command}`));
+  const identity = (check: Check) => JSON.stringify([check.kind, check.command, check.testMarker]);
+  const kept = new Set(revised.checks.map(identity));
+  const dropped = original.checks.find(check => !kept.has(identity(check)));
   if (dropped) throw new HandoffError(`The correction removed or changed the check ${quote(dropped.command)}. Checks can be added, not removed. Nothing was committed.`);
   if (original.regression && !revised.regression) throw new HandoffError("The correction removed the regression test. Nothing was committed.");
 
@@ -74,5 +77,5 @@ export async function correctionRevision(run: ReadyRun, original: ChangeHandoff,
   }
   // A candidate file left out of the revised list must be one the correction restores to the original code.
   const files: ChangedFile[] = edits.map(path => ({ path, reason: listed.get(path) ?? "Restored to the original code by the correction." }));
-  return { handoff: revised, revision: { commitMessage: revised.commitMessage, files } };
+  return { handoff: revised, revision: { commitMessage: revised.commitMessage, files, expectedCandidateFiles: [...listed.keys()] } };
 }

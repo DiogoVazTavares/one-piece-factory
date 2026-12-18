@@ -329,10 +329,7 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
   } finally {
     clearTimeout(timer);
   }
-  const { usage, failure, message } = session;
-  // A resumed turn must continue the recorded session, never another one.
-  const switched = resume !== undefined && session.sessionId !== null && session.sessionId !== resume;
-  const sessionId = resume ?? session.sessionId;
+  const { sessionId, usage, failure, message } = session;
   // A busy event loop can deliver a completed process before its timeout callback.
   if (options.deadline && now() >= options.deadline) timedOut = true;
 
@@ -340,9 +337,10 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
   let result: unknown = null;
   let reason: string | null = null;
   if (stop) reason = stop.message;
-  else if (switched) reason = "Codex continued a different session than the recorded one.";
   else if (child.signalCode) reason = `Codex was terminated by signal ${child.signalCode}.`;
   else if (failure !== null || status !== 0) reason = classify(`${failure ?? ""}\n${stderr}`);
+  else if (resume !== undefined && sessionId === null) reason = "Codex did not confirm the resumed session ID.";
+  else if (resume !== undefined && sessionId !== resume) reason = "Codex continued a different session than the recorded one.";
   else if (message === null) reason = "Codex finished without a final response.";
   else {
     try { result = JSON.parse(message); } catch { reason = "Codex returned a final response that is not valid JSON."; }

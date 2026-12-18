@@ -5,6 +5,7 @@ import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { ImplementationError, implementIssue } from "../src/implement";
+import { correctionPrompt } from "../src/correction";
 import { createProgress } from "../src/progress";
 import { ExistingWorkError, loadRun, prepareWorkspace } from "../src/workspace";
 import { checkoutFixture, checkoutState, eligible, git, installFakeCodex, preparedRun, SESSION, url } from "./support";
@@ -530,6 +531,9 @@ test("a fixable failure goes back to the recorded session once, and only fresh e
 
   const { run, correction: { rejected } } = result;
   const first = rejected.candidate;
+  const prompt = correctionPrompt({ ...f.run, candidate: { branch: change.branch, commit: first, files: rejected.files } },
+    result.correction.handoff, rejected, new Date(29_000), new Date(0));
+  expect(prompt).toContain("about 29 seconds from now");
   expect(rejected).toMatchObject({ attempt: 1, outcome: "rejected" });
   expect(rejected.reasons[0]).toContain("The regression test tests/zero.sh");
   // The edits were committed on the same branch on top of the rejected candidate and verified afresh.
@@ -599,8 +603,6 @@ test("a correction without edits, with a question, an unexplained file, a droppe
     [resumed({ ...correction, checks: [{ command: "sh tests/zero.sh", purpose: "only the new test", kind: "repository", test_marker: null }] }),
       "The correction removed or changed the check `sh check.sh`. Checks can be added, not removed. Nothing was committed."],
     [resumed({ ...correction, branch: "fix/42-other" }), "The correction proposed branch fix/42-other instead of fix/42-zero-total. Nothing was committed."],
-    [resumed(correction, { "total.sh": FIXED }, [{ type: "thread.started", thread_id: "0190f2a4-9999-7222-8333-944455556666" }, completed, message(correction)]),
-      "Codex continued a different session than the recorded one."],
   ];
   for (const [resume, reason] of cases) {
     const f = await fixture({ ...firstTurn, resume });
@@ -644,4 +646,67 @@ test("one-piece run reports the rejected first verification apart from the corre
   expect(result.stdout.slice(second)).toContain("  Result: verified. Only this exact commit is eligible for publication.");
   expect(result.stderr).toContain("the candidate passed independent verification.");
   expect(await checkoutState(result.checkout, ["fix/42-zero-total"])).toEqual(result.before);
+}, SLOW);
+
+test("a correction cannot replace a skipped acceptance test with a passing test in the same suite", async () => {
+  const proposal = (marker: string | null) => ({
+    ...change, change_type: "other", regression: null,
+    checks: [...change.checks, { command: "sh acceptance.sh", kind: "acceptance", purpose: "required case", test_marker: marker }],
+    changed_files: [{ path: "acceptance.sh", reason: "suite" }, { path: "total.sh", reason: "correct total" }],
+  });
+  for (const marker of ["unrelated case", null]) {
+    const f = await fixture({
+      edits: { "acceptance.sh": 'echo "ok 1 - required case # SKIP"\necho "ok 2 - unrelated case"\n', "total.sh": STILL_OFF },
+      events: [started, completed, message(proposal("required case"))], resume: resumed(proposal(marker)),
+    });
+    await expect(implementIssue(f.run, f.options)).rejects.toThrow("removed or changed the check `sh acceptance.sh`");
+    const run = await loadRun(f.run.runId, { home: f.home });
+    expect(run.verification).toMatchObject({ attempt: 1, outcome: "rejected" });
+    expect(await git(run.workspace.path, "rev-parse", "HEAD")).toBe(run.correction!.rejected.candidate);
+  }
+}, SLOW);
+
+test("a resumed turn must confirm the recorded session and retain the observed identity on failure", async () => {
+  for (const id of [null, "0190f2a4-9999-7222-8333-944455556666"]) {
+    const events = id ? [{ type: "thread.started", thread_id: id }] : [];
+    const f = await fixture({ ...firstTurn, resume: resumed(correction, { "total.sh": FIXED }, [...events, completed, message(correction)]) });
+    await expect(implementIssue(f.run, f.options)).rejects.toThrow(id ? "different session" : "did not confirm");
+    const run = await loadRun(f.run.runId, { home: f.home });
+    expect(run.correction?.agent).toMatchObject({ sessionId: id, resultFile: null });
+    expect(run.verification).toMatchObject({ attempt: 1, outcome: "rejected" });
+  }
+}, SLOW);
+
+test("an omitted candidate file must be restored to the base before committing a correction", async () => {
+  const path = "tests/number.sh";
+  const original = { ...change, changed_files: [...change.changed_files, { path, reason: "clarify test" }] };
+  for (const restored of [false, true]) {
+    const f = await fixture({
+      edits: { ...firstTurn.edits, [path]: FILES[path] + "# first edit\n" }, events: [started, completed, message(original)],
+      resume: resumed(correction, { "total.sh": FIXED, [path]: restored ? FILES[path] : FILES[path] + "# second edit\n" }),
+    });
+    if (restored) {
+      const result = await implementIssue(f.run, f.options);
+      expect(result.run.verification).toMatchObject({ attempt: 2, outcome: "verified" });
+      expect(result.run.candidate?.files).not.toContain(path);
+    } else {
+      await expect(implementIssue(f.run, f.options)).rejects.toThrow("differs from the agent's file list");
+      const run = await loadRun(f.run.runId, { home: f.home });
+      expect(await git(run.workspace.path, "rev-parse", "HEAD")).toBe(run.correction!.rejected.candidate);
+    }
+  }
+}, SLOW);
+
+test("a rejected correction commit retains the original rejection and the precise hook step", async () => {
+  const f = await fixture({ ...firstTurn, resume: resumed(correction) });
+  const hooks = join(f.checkout, ".git", "hooks");
+  await mkdir(hooks, { recursive: true });
+  await writeFile(join(hooks, "commit-msg"), '#!/bin/sh\nif grep -q "remaining offset" "$1"; then exit 1; fi\n', { mode: 0o755 });
+  const error = await implementIssue(f.run, f.options).catch(error => error);
+  expect(error).toBeInstanceOf(ImplementationError);
+  const run = await loadRun(f.run.runId, { home: f.home });
+  expect(run.failure?.step).toBe("running the repository's commit hooks");
+  expect(run.failure?.reason).toBe(error.message);
+  expect(run.failure?.reason).toContain("Independent verification rejected the candidate");
+  expect(run.failure?.reason).toContain("commit-msg hook rejected");
 }, SLOW);

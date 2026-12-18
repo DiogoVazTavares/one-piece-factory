@@ -228,7 +228,13 @@ test("resumes only the run's recorded session, and only for a pending correction
   await expect(runAgent(f.run.runId, f.policy, { ...options, resume: SESSION })).rejects.toThrow("no pending correction");
 
   // A record whose correction names another session, or keeps its files elsewhere, is invalid.
-  for (const correction of [{ ...updated.correction!, sessionId: "0190f2a4-9999-7222-8333-944455556666" }, { ...updated.correction!, feedbackFile: join(f.home, "feedback.md") }]) {
+  const otherSession = "0190f2a4-9999-7222-8333-944455556666";
+  for (const correction of [
+    { ...updated.correction!, sessionId: otherSession },
+    { ...updated.correction!, feedbackFile: join(f.home, "feedback.md") },
+    { ...updated.correction!, agent: { ...record, sessionId: otherSession } },
+    { ...updated.correction!, agent: { ...record, sessionId: null } },
+  ]) {
     await saveRun(f.home, { ...updated, correction }, () => new Date());
     await expect(loadRun(f.run.runId, { home: f.home })).rejects.toThrow("Cannot read a valid run record");
   }

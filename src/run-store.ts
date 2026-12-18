@@ -249,7 +249,8 @@ function isRun(value: unknown, home: string, runId: string): value is RunRecord 
     || !object(correction.rejected) || !text(correction.rejected.candidate) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(correction.rejected.candidate)
     || typeof correction.rejected.attempt !== "number" || !Number.isSafeInteger(correction.rejected.attempt) || correction.rejected.attempt <= 0
     || !text(correction.requestedAt) || correction.feedbackFile !== join(agentDirectory(home, runId, true), "feedback.md")
-    || (correction.agent !== null && !isAgent(correction.agent, agentDirectory(home, runId, true))))) return false;
+    || (correction.agent !== null && (!isAgent(correction.agent, agentDirectory(home, runId, true))
+      || (correction.agent.failure === null && correction.agent.sessionId !== correction.sessionId))))) return false;
   const { candidate } = value;
   if (candidate !== undefined && candidate !== null && (!object(candidate) || candidate.branch !== workspace.branch
     || !text(candidate.commit) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(candidate.commit)
