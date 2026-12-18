@@ -48,8 +48,16 @@ test("parses the agent's handoff and rejects malformed proposals", () => {
     regression: { test: "tests/a.test.ts > totals start at zero", command: "bun test tests/a.test.ts", testFiles: ["tests/a.test.ts"], expectedFailure: "Expected 5, received 6" },
     evidence: valid.evidence, selfReview: "Diff limited to the fix.", risks: [], pullRequest: valid.pull_request,
   });
-  expect(parseHandoff({ ...valid, outcome: "question", question: " Which currency? ", branch: null, commit_message: null, changed_files: [] }))
-    .toEqual({ outcome: "question", summary: "Done.", question: "Which currency?" });
+  const question = {
+    outcome: "question", question: " Which currency? ", summary: "Done.", change_type: null, branch: null,
+    commit_message: null, changed_files: [], checks: [], regression: null, evidence: [], self_review: null, risks: [], pull_request: null,
+  };
+  expect(parseHandoff(question)).toEqual({ outcome: "question", summary: "Done.", question: "Which currency?" });
+  for (const [field, value] of Object.entries({ ...valid, risks: ["risk"] })) {
+    if (["outcome", "summary", "question"].includes(field)) continue;
+    expect(() => parseHandoff({ ...question, [field]: value })).toThrow("change fields");
+  }
+  expect(() => parseHandoff({ ...valid, question: "Which currency?" })).toThrow("blocking question");
   for (const path of ["../outside", "/etc/passwd", ".git/config", "a/../b", "./a", "a/", "", "a\\b"]) {
     expect(() => parseHandoff({ ...valid, changed_files: [{ path, reason: "x" }] })).toThrow(HandoffError);
   }

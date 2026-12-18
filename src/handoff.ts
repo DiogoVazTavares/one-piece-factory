@@ -29,7 +29,7 @@ export type ChangeType = typeof CHANGE_TYPES[number];
 export const HANDOFF_SCHEMA = strict({
   outcome: { type: "string", enum: ["change", "question"], description: "change when files were edited and checked; question when one unresolved product decision blocks the work." },
   summary: string("What was done, or what was learned before stopping."),
-  question: { type: ["string", "null"], description: "The single blocking question, answerable by the maintainer without further context, or null." },
+  question: { type: ["string", "null"], description: "The single blocking question, answerable without further context. Must be null for a change." },
   change_type: nullable({ type: "string", enum: [...CHANGE_TYPES] }, "bug_fix for a reproducible defect; null for a question."),
   branch: { type: ["string", "null"], description: "Proposed branch name following the repository's conventions and avoiding the occupied names, or null for a question." },
   commit_message: { type: ["string", "null"], description: "Proposed commit message following the repository's conventions, or null for a question." },
@@ -103,12 +103,22 @@ function list<T>(value: unknown, field: string, item: (entry: unknown) => T): T[
   return value.map(item);
 }
 
-function entries<T extends string>(value: unknown, field: string, keys: readonly T[], limits: Record<T, [number, boolean]>) {
-  return list(value, field, entry => {
-    const data = object(entry);
-    if (!data) invalid(field);
-    return Object.fromEntries(keys.map(key => [key, text(data[key], field, limits[key][0], limits[key][1])])) as Record<T, string>;
-  });
+function parseCheck(value: unknown): Check {
+  const check = object(value);
+  if (!check) invalid("proposed check");
+  return {
+    command: text(check.command, "proposed check", LIMITS.command, true),
+    purpose: text(check.purpose, "proposed check", LIMITS.text),
+  };
+}
+
+function parseEvidence(value: unknown) {
+  const entry = object(value);
+  if (!entry) invalid("evidence");
+  return {
+    command: text(entry.command, "evidence", LIMITS.command),
+    observed: text(entry.observed, "evidence", LIMITS.text),
+  };
 }
 
 /** A repository-relative path without traversal, absolute or redundant components. */
@@ -131,11 +141,18 @@ export function parseHandoff(value: unknown): Handoff {
   const summary = text(data.summary, "summary", LIMITS.text);
   if (data.outcome === "question") {
     if (!present(data.question)) throw new HandoffError("The agent asked a question without stating it.");
+    const empty = (value: unknown) => Array.isArray(value) && value.length === 0;
+    if (data.change_type !== null || data.branch !== null || data.commit_message !== null
+      || data.regression !== null || data.self_review !== null || data.pull_request !== null
+      || !empty(data.changed_files) || !empty(data.checks) || !empty(data.evidence) || !empty(data.risks)) {
+      throw new HandoffError("The agent asked a question with populated or missing change fields.");
+    }
     return { outcome: "question", summary, question: text(data.question, "question", LIMITS.text) };
   }
   if (data.outcome !== "change" || !present(data.branch) || !present(data.commit_message)) {
     throw new HandoffError("The agent's result does not propose a branch and commit message.");
   }
+  if (data.question !== null) throw new HandoffError("The agent proposed a change with a blocking question.");
   const files = list(data.changed_files, "changed file list", entry => {
     const file = object(entry);
     if (!file || typeof file.path !== "string" || !validPath(file.path) || !present(file.reason)) {
@@ -148,9 +165,9 @@ export function parseHandoff(value: unknown): Handoff {
 
   const changeType = data.change_type;
   if (typeof changeType !== "string" || !(CHANGE_TYPES as readonly string[]).includes(changeType)) invalid("change type");
-  const checks = entries(data.checks, "proposed check", ["command", "purpose"] as const, { command: [LIMITS.command, true], purpose: [LIMITS.text, false] });
+  const checks = list(data.checks, "proposed check", parseCheck);
   if (checks.length === 0) throw new HandoffError("The agent proposed a change without checks for the factory to run.");
-  const evidence = entries(data.evidence, "evidence", ["command", "observed"] as const, { command: [LIMITS.command, false], observed: [LIMITS.text, false] });
+  const evidence = list(data.evidence, "evidence", parseEvidence);
   if (evidence.length === 0) throw new HandoffError("The agent proposed a change without evidence of exercising it.");
   const risks = list(data.risks, "risk list", risk => text(risk, "risk", LIMITS.text));
   const pr = object(data.pull_request);
@@ -158,7 +175,7 @@ export function parseHandoff(value: unknown): Handoff {
   const pullRequest = { title: text(pr.title, "pull request title", LIMITS.line, true), body: text(pr.body, "pull request body", LIMITS.body) };
 
   let regression: Regression | null = null;
-  if (data.regression !== null && data.regression !== undefined) {
+  if (data.regression !== null) {
     const test = object(data.regression);
     if (!test) invalid("regression test");
     const testFiles = list(test.test_files, "regression test file list", path => {

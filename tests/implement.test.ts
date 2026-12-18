@@ -104,6 +104,7 @@ test("commits the agent's proposed change from a brief built from the issue, wit
 
 test("a malformed result stops before any Git write and keeps the agent's edits", async () => {
   const cases: [Record<string, unknown>, string][] = [
+    [{ ...change, question: question.question }, "The agent proposed a change with a blocking question."],
     [{ ...change, checks: [] }, "The agent proposed a change without checks for the factory to run."],
     [{ ...change, regression: null }, "The agent proposed a bug fix without a regression test and expected failure."],
     [{ ...change, change_type: "feature", regression: null, changed_files: [change.changed_files[0]] }, "The workspace has changes the agent did not explain: total.test.js. Nothing was committed."],
