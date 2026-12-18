@@ -1,7 +1,7 @@
 // Runs one Codex session in a prepared workspace under the factory's execution policy. The agent
 // edits and tests; it cannot touch Git metadata, credentials or unlisted hosts. Codex must be
 // signed in with ChatGPT: API keys and other providers are never used.
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { confirmIsolation } from "./isolation-probes";
 import { policyConfig, sandboxEnvironment, type ExecutionPolicy } from "./execution-policy";
@@ -34,12 +34,20 @@ export async function readPreferences(codexHome: string): Promise<Preferences> {
 
 type Outcome = { status: number | null; signal: string | null; stdout: string; stderr: string };
 
+/** Drain even very noisy processes, keeping only the tail for classification. */
+async function diagnosticTail(stream: ReadableStream<Uint8Array>) {
+  const decoder = new TextDecoder();
+  let tail = "";
+  for await (const chunk of stream) tail = (tail + decoder.decode(chunk, { stream: true })).slice(-16_384);
+  return tail + decoder.decode();
+}
+
 async function codex(policy: ExecutionPolicy, args: string[], timeoutMs = 30_000): Promise<Outcome> {
   const env = { ...sandboxEnvironment(policy), CODEX_HOME: policy.codexHome };
   const child = Bun.spawn([policy.codex, ...args], { env, cwd: policy.workspace, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
   try {
-    const [stdout, stderr, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    const [stdout, stderr, status] = await Promise.all([diagnosticTail(child.stdout), diagnosticTail(child.stderr), child.exited]);
     return { status: child.signalCode ? null : status, signal: child.signalCode ?? null, stdout, stderr };
   } finally {
     clearTimeout(timer);
@@ -80,27 +88,43 @@ export function execArguments(policy: ExecutionPolicy, preferences: Preferences,
   ];
 }
 
-type Usage = { inputTokens: number; cachedInputTokens: number; outputTokens: number };
-
 function object(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
-const clip = (value: unknown, length = 200) => typeof value === "string" ? value.slice(0, length) : undefined;
+function usageCounts(value: unknown): AgentRecord["usage"] {
+  const usage = object(value);
+  const count = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : 0;
+  return usage ? {
+    inputTokens: count(usage.input_tokens),
+    cachedInputTokens: count(usage.cached_input_tokens),
+    outputTokens: count(usage.output_tokens),
+  } : null;
+}
 
-/**
- * Keeps the shape of an event without command output, file contents, reasoning or messages,
- * which can contain anything the agent read.
- */
+// Keep only known operation names. Arguments, paths and diagnostics are private.
+function operation(command: unknown) {
+  if (typeof command !== "string") return undefined;
+  return /\b(?:git (?:status|diff|add|switch|commit|push)|(?:npm|bun|yarn|pnpm) (?:install|test))\b/.exec(command)?.[0];
+}
+
 export function sanitizeEvent(event: Record<string, unknown>) {
   const item = object(event.item);
-  const changes = Array.isArray(item?.changes) ? item.changes.map(change => clip(object(change)?.path, 500)).filter(Boolean) : undefined;
+  const label = (value: unknown) => typeof value === "string" && /^[a-z][a-z_.]{0,49}$/.test(value) ? value : undefined;
+  const error = event.type === "turn.failed" || event.type === "error";
   return {
-    type: clip(event.type, 50),
-    ...(event.thread_id !== undefined ? { thread_id: clip(event.thread_id, 100) } : {}),
-    ...(item ? { item: { id: clip(item.id, 100), type: clip(item.type, 50), status: clip(item.status, 50), command: clip(item.command, 500), exit_code: typeof item.exit_code === "number" ? item.exit_code : undefined, changes } } : {}),
-    ...(event.usage !== undefined ? { usage: event.usage } : {}),
-    ...(event.type === "turn.failed" || event.type === "error" ? { error: clip(object(event.error)?.message ?? event.message) } : {}),
+    type: label(event.type) ?? "unknown",
+    thread_id: typeof event.thread_id === "string" && /^[0-9a-f-]{8,64}$/i.test(event.thread_id) ? event.thread_id : undefined,
+    item: item ? {
+      id: typeof item.id === "string" && /^item_\d+$/.test(item.id) ? item.id : undefined,
+      type: label(item.type),
+      status: label(item.status),
+      operation: operation(item.command),
+      exit_code: Number.isSafeInteger(item.exit_code) ? item.exit_code : undefined,
+      changedFiles: Array.isArray(item.changes) ? item.changes.length : undefined,
+    } : undefined,
+    usage: usageCounts(event.usage) ?? undefined,
+    error: error ? classify(String(object(event.error)?.message ?? event.message)) : undefined,
   };
 }
 
@@ -115,7 +139,7 @@ export async function effectiveSettings(codexHome: string, sessionId: string): P
   if (!/^[0-9a-f-]{8,64}$/i.test(sessionId)) return null;
   try {
     for await (const path of new Bun.Glob(`**/rollout-*-${sessionId}.jsonl`).scan({ cwd: join(codexHome, "sessions"), absolute: true })) {
-      for (const line of (await readFile(path, "utf8")).split("\n")) {
+      for await (const line of lines(Bun.file(path).stream())) {
         const entry = object(JSON.parse(line || "null"));
         const payload = object(entry?.payload);
         if (entry?.type === "turn_context" && payload) {
@@ -139,6 +163,48 @@ export type AgentOptions = {
   onEvent?: (event: ReturnType<typeof sanitizeEvent>) => void;
   now?: () => Date;
 };
+
+async function* lines(stream: ReadableStream<Uint8Array>) {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for await (const chunk of stream) {
+    buffer += decoder.decode(chunk, { stream: true });
+    let newline;
+    while ((newline = buffer.indexOf("\n")) !== -1) {
+      yield buffer.slice(0, newline);
+      buffer = buffer.slice(newline + 1);
+    }
+    if (buffer.length > 16 * 1024 * 1024) throw new AgentError("Oversized Codex event.");
+  }
+  buffer += decoder.decode();
+  if (buffer.trim()) yield buffer;
+}
+
+async function readEvents(stream: ReadableStream<Uint8Array>, path: string, onEvent: AgentOptions["onEvent"]) {
+  const file = await open(path, "w", 0o600);
+  let sessionId: string | null = null;
+  let usage: AgentRecord["usage"] = null;
+  let message: string | null = null;
+  let failure: string | null = null;
+  try {
+    for await (const line of lines(stream)) {
+      let event;
+      try { event = object(JSON.parse(line)); } catch { continue; }
+      if (!event) continue;
+      const item = object(event.item);
+      const safe = sanitizeEvent(event);
+      if (safe.type === "thread.started") sessionId = safe.thread_id ?? null;
+      if (safe.type === "turn.completed") usage = safe.usage ?? null;
+      if (safe.type === "turn.failed") failure = String(object(event.error)?.message ?? "turn failed").slice(0, 16_384);
+      if (safe.type === "item.completed" && item?.type === "agent_message" && typeof item.text === "string") message = item.text;
+      await file.writeFile(JSON.stringify(safe) + "\n");
+      onEvent?.(safe);
+    }
+    return { sessionId, usage, message, failure };
+  } finally {
+    await file.close();
+  }
+}
 
 export type AgentResult = { record: AgentRecord; result: unknown };
 
@@ -180,46 +246,21 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
     setTimeout(() => child.kill("SIGKILL"), 10_000).unref();
   }, options.timeoutMs ?? 60 * 60_000);
 
-  // Assigned by the event reader; the casts stop narrowing to the initial null.
-  let sessionId = null as string | null;
-  let usage = null as Usage | null;
-  let message = null as string | null;
-  let failure = null as string | null;
-  const events: string[] = [];
-  const consume = (line: string) => {
-    let event: Record<string, unknown> | null;
-    try { event = object(JSON.parse(line)); } catch { event = null; }
-    if (!event) return;
-    const item = object(event.item);
-    if (event.type === "thread.started" && typeof event.thread_id === "string") sessionId = event.thread_id;
-    if (event.type === "turn.completed") {
-      const reported = object(event.usage);
-      usage = { inputTokens: Number(reported?.input_tokens ?? 0), cachedInputTokens: Number(reported?.cached_input_tokens ?? 0), outputTokens: Number(reported?.output_tokens ?? 0) };
-    }
-    if (event.type === "turn.failed") failure = String(object(event.error)?.message ?? "turn failed");
-    if (event.type === "item.completed" && item?.type === "agent_message" && typeof item.text === "string") message = item.text;
-    const safe = sanitizeEvent(event);
-    events.push(JSON.stringify(safe));
-    options.onEvent?.(safe);
-  };
-
-  const reader = (async () => {
-    const decoder = new TextDecoder();
-    let buffer = "";
-    for await (const chunk of child.stdout) {
-      buffer += decoder.decode(chunk, { stream: true });
-      let newline;
-      while ((newline = buffer.indexOf("\n")) !== -1) {
-        consume(buffer.slice(0, newline));
-        buffer = buffer.slice(newline + 1);
-      }
-    }
-    if (buffer.trim()) consume(buffer);
-  })();
-  // Diagnostics stay private: stderr is only classified, never stored or shown.
-  const [stderr, status] = await Promise.all([new Response(child.stderr).text(), child.exited, reader]);
-  clearTimeout(timer);
-  await writeFile(eventsPath, events.length ? `${events.join("\n")}\n` : "", { mode: 0o600 });
+  let stderr: string;
+  let status: number;
+  let session: Awaited<ReturnType<typeof readEvents>>;
+  try {
+    [stderr, status, session] = await Promise.all([
+      diagnosticTail(child.stderr), child.exited, readEvents(child.stdout, eventsPath, options.onEvent),
+    ]);
+  } catch {
+    child.kill("SIGKILL");
+    await child.exited;
+    throw new AgentError("Cannot record the Codex event stream.");
+  } finally {
+    clearTimeout(timer);
+  }
+  const { sessionId, usage, failure, message } = session;
 
   let result: unknown = null;
   let reason: string | null = null;

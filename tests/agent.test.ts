@@ -1,4 +1,5 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -54,9 +55,9 @@ process.exit(2);
 `;
 
 const started = { type: "thread.started", thread_id: SESSION };
-const command = { type: "item.completed", item: { id: "item_1", type: "command_execution", command: "bun test", aggregated_output: "SECRET_OUTPUT_MARKER", exit_code: 0, status: "completed" } };
+const command = { type: "item.completed", item: { id: "item_1", type: "command_execution", command: "bun test --arg SECRET_COMMAND_MARKER", aggregated_output: "SECRET_OUTPUT_MARKER", exit_code: 0, status: "completed" } };
 const message = (text: string) => ({ type: "item.completed", item: { id: "item_2", type: "agent_message", text } });
-const completed = { type: "turn.completed", usage: { input_tokens: 1200, cached_input_tokens: 800, output_tokens: 300 } };
+const completed = { type: "turn.completed", usage: { input_tokens: 1200, cached_input_tokens: 800, output_tokens: 300, private: "SECRET_USAGE_MARKER" } };
 const handoff = { outcome: "change", summary: "Fixed it.", question: null, branch: "fix/42-total", commit_message: "fix: total", changed_files: [{ path: "app.txt", reason: "the fix" }] };
 
 const saved = { OPENAI_API_KEY: process.env.OPENAI_API_KEY, GH_TOKEN: process.env.GH_TOKEN, CODEX_API_KEY: process.env.CODEX_API_KEY };
@@ -160,8 +161,14 @@ test("launches Codex with an explicit environment, fixed restrictions and the us
 
 test("records the session ID apart from the run ID with sanitized events, the result and the process outcome", async () => {
   const f = await fixture({ events: [started, { type: "turn.started" }, command, "not json", completed, message(JSON.stringify(handoff))] });
+  const eventsPath = join(f.home, "runs", f.run.runId, "agent", "events.jsonl");
   const seen: string[] = [];
-  const { record, result } = await runAgent(f.run.runId, f.policy, { prompt: "work", schema: HANDOFF_SCHEMA, home: f.home, onEvent: event => seen.push(event.type!) });
+  const progress: unknown[] = [];
+  const { record, result } = await runAgent(f.run.runId, f.policy, { prompt: "work", schema: HANDOFF_SCHEMA, home: f.home, onEvent: event => {
+    seen.push(event.type);
+    progress.push(event);
+    expect(readFileSync(eventsPath, "utf8").trim().split("\n")).toHaveLength(seen.length);
+  } });
   expect(result).toEqual(handoff);
   expect(record.sessionId).toBe(SESSION);
   expect(record.sessionId).not.toBe(f.run.runId);
@@ -176,9 +183,11 @@ test("records the session ID apart from the run ID with sanitized events, the re
   expect(run.lastCompletedStep).toBe("agent returned a result");
   expect(record.eventsFile.startsWith(join(f.home, "runs", f.run.runId))).toBe(true);
   const events = await readFile(record.eventsFile, "utf8");
-  expect(events).toContain('"command":"bun test"');
-  expect(events).not.toContain("SECRET_OUTPUT_MARKER");
+  expect(events).toContain('"operation":"bun test"');
+  expect(events).not.toContain("SECRET_");
   expect(events).not.toContain("Fixed it.");
+  expect(events.trim().split("\n").map(line => JSON.parse(line))).toEqual(JSON.parse(JSON.stringify(progress)));
+  expect(JSON.stringify(progress)).not.toContain("SECRET_");
   expect(JSON.parse(await readFile(record.resultFile!, "utf8"))).toEqual(handoff);
   expect(await checkoutState(f.checkout)).toEqual(f.before);
 }, SLOW);
@@ -192,13 +201,16 @@ test("reports unusable results, quota exhaustion and failures with factory-writt
   ];
   for (const [scenario, reason] of cases) {
     const f = await fixture(scenario);
-    const failure = await runAgent(f.run.runId, f.policy, { prompt: "work", schema: HANDOFF_SCHEMA, home: f.home }).catch(error => error);
+    const progress: unknown[] = [];
+    const failure = await runAgent(f.run.runId, f.policy, { prompt: "work", schema: HANDOFF_SCHEMA, home: f.home, onEvent: event => progress.push(event) }).catch(error => error);
     expect(failure).toBeInstanceOf(AgentError);
     expect(failure.message).toContain(reason);
     expect(failure.message).not.toContain("PRIVATE_DIAGNOSTIC");
     const run = await loadRun(f.run.runId, { home: f.home });
     expect(run.agent?.sessionId).toBe(SESSION);
     expect(run.agent?.failure).toBe(failure.message);
+    expect(JSON.stringify(progress)).not.toContain("PRIVATE_DIAGNOSTIC");
+    expect(await readFile(run.agent!.eventsFile, "utf8")).not.toContain("PRIVATE_DIAGNOSTIC");
     expect(run.state).toBe("ready");
   }
 }, SLOW);
@@ -218,5 +230,19 @@ test("refuses incomplete, duplicate and malformed isolation results before exec"
     const f = await fixture(scenario);
     await expect(runAgent(f.run.runId, f.policy, { prompt: "work", schema: HANDOFF_SCHEMA, home: f.home })).rejects.toThrow("incomplete or invalid");
     expect((await f.calls()).map(call => call.args[0])).not.toContain("exec");
+  }
+}, SLOW);
+
+test("rejects malformed agent records and artifact paths outside the run", async () => {
+  const f = await fixture({ events: [started, completed, message(JSON.stringify(handoff))] });
+  const { record } = await runAgent(f.run.runId, f.policy, { prompt: "work", schema: HANDOFF_SCHEMA, home: f.home });
+  const path = join(f.home, "runs", f.run.runId, "run.json");
+  for (const agent of [
+    {}, { ...record, requested: {} }, { ...record, effective: "invalid" },
+    { ...record, exit: { ...record.exit, status: "0" } }, { ...record, usage: { ...record.usage, inputTokens: -1 } },
+    { ...record, finishedAt: "invalid" }, { ...record, eventsFile: "/outside" }, { ...record, resultFile: "/outside" },
+  ]) {
+    await writeFile(path, JSON.stringify({ ...f.run, agent }));
+    await expect(loadRun(f.run.runId, { home: f.home })).rejects.toThrow("valid run record");
   }
 }, SLOW);

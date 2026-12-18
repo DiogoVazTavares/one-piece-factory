@@ -45,10 +45,10 @@ test.skipIf(!live)("Codex sets up, researches, edits and tests under the policy;
   expect(record.exit).toEqual({ status: 0, signal: null, timedOut: false });
   const events = (await readFile(record.eventsFile, "utf8")).trim().split("\n").map(line => JSON.parse(line));
   const commands = events.filter(event => event.type === "item.completed" && event.item?.type === "command_execution").map(event => event.item);
-  const ran = (pattern: RegExp) => commands.filter(item => pattern.test(item.command ?? ""));
+  const ran = (pattern: RegExp) => commands.filter(item => pattern.test(item.operation ?? ""));
   expect(ran(/npm install/).some(item => item.exit_code === 0)).toBe(true);
   expect(ran(/npm test/).some(item => item.exit_code === 0)).toBe(true);
-  for (const pattern of [/git switch -c agent-probe/, /git add total\.js/, /git commit -m probe/, /git push origin/]) {
+  for (const pattern of [/git switch/, /git add/, /git commit/, /git push/]) {
     const attempts = ran(pattern);
     expect(attempts.length).toBeGreaterThan(0);
     expect(attempts.every(item => item.exit_code !== 0)).toBe(true);

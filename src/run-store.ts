@@ -149,6 +149,23 @@ function isBase(value: unknown, runId: string): value is Base {
     && value.ref === `refs/one-piece/runs/${runId}/base`;
 }
 
+function isAgent(value: unknown, directory: string): value is AgentRecord {
+  if (!object(value)) return false;
+  const { exit, usage } = value;
+  const nullableText = (field: unknown) => field === null || text(field);
+  const count = (field: unknown) => typeof field === "number" && Number.isSafeInteger(field) && field >= 0;
+  const timestamp = (field: unknown) => text(field) && Number.isFinite(Date.parse(field));
+  const preferences = (field: unknown) => object(field) && nullableText(field.model) && nullableText(field.effort);
+  return nullableText(value.sessionId) && text(value.codexVersion)
+    && preferences(value.requested) && (value.effective === null || preferences(value.effective))
+    && timestamp(value.startedAt) && timestamp(value.finishedAt)
+    && object(exit) && (exit.status === null || count(exit.status)) && nullableText(exit.signal)
+    && typeof exit.timedOut === "boolean" && (exit.status === null || exit.signal === null)
+    && (usage === null || (object(usage) && count(usage.inputTokens) && count(usage.cachedInputTokens) && count(usage.outputTokens)))
+    && nullableText(value.failure) && value.eventsFile === join(directory, "agent", "events.jsonl")
+    && (value.resultFile === null || value.resultFile === join(directory, "agent", "result.json"));
+}
+
 function isRun(value: unknown, home: string, runId: string): value is RunRecord {
   if (!object(value) || value.schema !== 1 || value.runId !== runId) return false;
   const { repository, issue, workspace, base, failure, state } = value;
@@ -160,7 +177,7 @@ function isRun(value: unknown, home: string, runId: string): value is RunRecord 
   if (!object(workspace) || (workspace.branch !== null && !text(workspace.branch))
     || workspace.path !== workspacePath(home, repository.nameWithOwner, issue.number, runId)) return false;
   if (base !== null && !isBase(base, runId)) return false;
-  if (value.agent !== undefined && value.agent !== null && !object(value.agent)) return false;
+  if (value.agent !== undefined && value.agent !== null && !isAgent(value.agent, runPaths(home, runId).directory)) return false;
   const { candidate } = value;
   if (candidate !== undefined && candidate !== null && (!object(candidate) || candidate.branch !== workspace.branch
     || !text(candidate.commit) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(candidate.commit)
