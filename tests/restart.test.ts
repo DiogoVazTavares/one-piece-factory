@@ -240,6 +240,8 @@ test("a restart after a question or a committed candidate keeps the earlier bran
   const record = join(f.home, "runs", second.runId, "run.json");
   const data = JSON.parse(await readFile(record, "utf8"));
   await writeFile(record, JSON.stringify({ ...data, state: "needs-clarification", question: "Which format?", workspace: { ...data.workspace, branch: null } }));
+  // Its process has finished; this test process recorded itself as the owner.
+  await interrupt(f, second);
   const third = await prepareWorkspace(eligible, { ...options, restart: true });
   expect(third.restartOf).toBe(second.runId);
   expect(await worktrees(f)).toHaveLength(3);
