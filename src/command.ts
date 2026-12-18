@@ -15,6 +15,8 @@ function failureReason(stderr: string, status: number): string {
 export type CommandOptions = {
   /** Working directory for the child; defaults to the factory's current directory. */
   cwd?: string;
+  /** Local Git operations have no access to transport credentials or proxies. */
+  localOnly?: boolean;
   /** Extra variables for the child, added to the allowlisted caller environment. */
   env?: Record<string, string>;
   fail: (message: string) => Error;
@@ -25,7 +27,7 @@ export type CommandOptions = {
 export async function runCommand(command: string[], obstacle: string, timeoutMs: number, options: CommandOptions): Promise<string> {
   const { fail, classify } = options;
   const env: Record<string, string> = { GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" };
-  for (const name of ENVIRONMENT) {
+  for (const name of options.localOnly ? ["PATH", "HOME", "XDG_CONFIG_HOME", "TMPDIR", "SYSTEMROOT"] : ENVIRONMENT) {
     if (process.env[name] !== undefined) env[name] = process.env[name]!;
   }
   Object.assign(env, options.env);

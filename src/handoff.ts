@@ -8,7 +8,8 @@ import { join, posix } from "node:path";
 import { runCommand } from "./command";
 import { runRestricted, type ExecutionPolicy } from "./execution-policy";
 import { canonical, factoryHome, loadRun, runPaths, saveRun, WorkspaceError, type ReadyRun, type RunRecord } from "./run-store";
-import { GIT, selectBranch } from "./workspace";
+import { factoryGit } from "./factory-git";
+import { selectBranch } from "./workspace";
 
 export class HandoffError extends Error {}
 
@@ -74,7 +75,7 @@ export function parseHandoff(value: unknown): Handoff {
 }
 
 function git(cwd: string, args: string[], obstacle: string, env: Record<string, string> = {}) {
-  return runCommand([...GIT, ...args], obstacle, 60_000, {
+  return factoryGit(args, obstacle, 60_000, {
     cwd, env: { LC_ALL: "C", ...env }, fail: message => new HandoffError(message), classify: () => undefined,
   });
 }
@@ -120,7 +121,7 @@ async function runHooks(run: ReadyRun, policy: ExecutionPolicy, message: string)
   // Resolve the repository's own hooks directory, honouring core.hooksPath; factory Git
   // commands otherwise disable hooks.
   const hooks = (await runCommand(["git", "rev-parse", "--path-format=absolute", "--git-path", "hooks"], "Cannot locate the repository hooks.", 30_000, {
-    cwd: workspace, env: { LC_ALL: "C" }, fail: message => new HandoffError(message), classify: () => undefined,
+    cwd: workspace, localOnly: true, env: { LC_ALL: "C" }, fail: message => new HandoffError(message), classify: () => undefined,
   })).trim();
   const messageFile = join(policy.tmp, "COMMIT_EDITMSG");
   await writeFile(messageFile, message, { mode: 0o600 });

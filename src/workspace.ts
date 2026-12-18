@@ -4,7 +4,7 @@
 import { existsSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import type { EligibleIssue } from "./eligibility";
-import { runCommand } from "./command";
+import { factoryGit } from "./factory-git";
 import {
   canonical, factoryHome, releaseClaim, runPaths, saveRun, startRun, storageError,
   withBranchLock, WorkspaceError, type ReadyRun,
@@ -19,11 +19,8 @@ function gitFailure(stderr: string) {
   if (/Repository not found|does not appear to be a git repository|repository .* does not exist/i.test(stderr)) return "Git remote unavailable: it does not exist or your account cannot access it.";
 }
 
-// Repository hooks, background maintenance and locale must not affect factory Git operations.
-export const GIT = ["git", "-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0", "-c", "maintenance.auto=false"];
-
 function git(cwd: string, args: string[], obstacle: string, timeoutMs = 30_000) {
-  return runCommand([...GIT, ...args], obstacle, timeoutMs, {
+  return factoryGit(args, obstacle, timeoutMs, {
     cwd, env: { LC_ALL: "C" }, fail: message => new WorkspaceError(message), classify: gitFailure,
   });
 }
@@ -147,7 +144,7 @@ async function collision(run: ReadyRun, branch: string) {
     patterns.push(`refs/heads/${branch.slice(0, i)}`);
   }
   const { remote } = run.base;
-  const output = await git(workspace, ["ls-remote", "--heads", remote, ...patterns], `Cannot list branches on remote ${remote}.`, 60_000);
+  const output = await git(run.checkout, ["ls-remote", "--heads", remote, ...patterns], `Cannot list branches on remote ${remote}.`, 60_000);
   for (const line of output.split("\n")) {
     const name = line.split("\t")[1]?.replace(/^refs\/heads\//, "");
     if (name && overlaps(name, branch)) return `branch ${name} on remote ${remote}`;

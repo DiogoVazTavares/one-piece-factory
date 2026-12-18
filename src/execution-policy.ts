@@ -9,7 +9,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { runCommand } from "./command";
 import { canonical, factoryHome, runPaths, type ReadyRun } from "./run-store";
-import { GIT } from "./workspace";
+import { factoryGit } from "./factory-git";
 
 export const PROFILE = "one_piece";
 
@@ -337,7 +337,7 @@ export async function confirmIsolation(policy: ExecutionPolicy, run: ReadyRun, o
     for (const directory of [policy.workspace, checkout, gitDir, commonDir, policy.codexConfig, "/tmp"]) {
       await rm(join(directory, probeName), { force: true }).catch(() => undefined);
     }
-    await runCommand([...GIT, "update-ref", "-d", `refs/one-piece/probes/${probeName}`], "", 30_000, {
+    await factoryGit(["update-ref", "-d", `refs/one-piece/probes/${probeName}`], "", 30_000, {
       cwd: policy.workspace, fail: message => new IsolationError(message), classify: () => undefined,
     }).catch(() => undefined);
   }
