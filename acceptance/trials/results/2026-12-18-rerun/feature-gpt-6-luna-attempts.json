@@ -1,0 +1,312 @@
+[
+  {
+    "id": "feature",
+    "issue": {
+      "key": "feature",
+      "number": 2,
+      "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/2"
+    },
+    "scenario": "Feature request with attribution disabled",
+    "expected": "One draft supported by checks for the requested behavior; compliant conventions; no factory footer.",
+    "mode": "live",
+    "simulated": null,
+    "command": "one-piece run 2 --no-attribution",
+    "startedAt": "2026-12-18T23:09:00.472Z",
+    "elapsedMs": 16824,
+    "exit": 1,
+    "signal": null,
+    "passed": false,
+    "assertions": [
+      {
+        "check": "exits with status 0",
+        "passed": false,
+        "detail": "exit 1"
+      },
+      {
+        "check": "run ends published",
+        "passed": false,
+        "detail": "needs-clarification"
+      },
+      {
+        "check": "exactly one open pull request for the issue",
+        "passed": false,
+        "detail": "none"
+      },
+      {
+        "check": "the pull request is a draft",
+        "passed": false
+      },
+      {
+        "check": "its head is the verified commit",
+        "passed": false,
+        "detail": "undefined vs undefined"
+      },
+      {
+        "check": "branch follows <type>/<issue>-<slug>",
+        "passed": false
+      },
+      {
+        "check": "title is a Conventional Commit header",
+        "passed": false
+      },
+      {
+        "check": "body links the issue with a closing reference",
+        "passed": false
+      },
+      {
+        "check": "body carries the factory's independent verification",
+        "passed": false
+      },
+      {
+        "check": "footer is omitted (--no-attribution)",
+        "passed": true
+      },
+      {
+        "check": "removes the fully pushed workspace",
+        "passed": false
+      },
+      {
+        "check": "at least one acceptance check passed",
+        "passed": false
+      },
+      {
+        "check": "maintainer checkout unchanged",
+        "passed": true
+      },
+      {
+        "check": "no factory-started Codex process survives",
+        "passed": true,
+        "detail": "real-codex.pid stopped"
+      }
+    ],
+    "interventions": [],
+    "checkout": {
+      "intact": true,
+      "differences": [],
+      "factoryRefsAdded": [
+        "refs/one-piece/runs/20261218T230904Z-3298496e/base e7ea33c121613486a01ce5aada39bf4f7f250168"
+      ]
+    },
+    "runs": [
+      {
+        "runId": "20261218T230904Z-3298496e",
+        "state": "needs-clarification",
+        "lastCompletedStep": "agent asked a question",
+        "restartOf": null,
+        "issueSnapshot": {
+          "title": "feat: add order item count",
+          "snapshot": "<trial-root>/factory/runs/20261218T230904Z-3298496e/issue.json"
+        },
+        "base": {
+          "remote": "origin",
+          "branch": "main",
+          "commit": "e7ea33c121613486a01ce5aada39bf4f7f250168",
+          "ref": "refs/one-piece/runs/20261218T230904Z-3298496e/base"
+        },
+        "candidate": null,
+        "workspace": {
+          "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-2-20261218T230904Z-3298496e",
+          "branch": null
+        },
+        "workspaceExists": true,
+        "agent": {
+          "sessionId": "01a28b6a-adb7-72a1-8e9b-773b50fa899e",
+          "codexVersion": "0.178.0",
+          "requested": {
+            "model": "gpt-6-luna",
+            "effort": "low"
+          },
+          "effective": {
+            "model": "gpt-6-luna",
+            "effort": "low"
+          },
+          "exit": {
+            "status": 0,
+            "signal": null,
+            "timedOut": false
+          },
+          "usage": {
+            "inputTokens": 14255,
+            "cachedInputTokens": 0,
+            "outputTokens": 99
+          },
+          "failure": null,
+          "startedAt": "2026-12-18T23:09:13.795Z",
+          "finishedAt": "2026-12-18T23:09:18.066Z"
+        },
+        "verifications": [],
+        "correction": null,
+        "publication": null,
+        "failure": null
+      }
+    ],
+    "pullRequests": [],
+    "remoteBranches": [],
+    "processes": [
+      {
+        "name": "real-codex.pid",
+        "pid": 52027,
+        "alive": false
+      }
+    ],
+    "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/2 \u2014 feat: add order item count\nRun 20261218T230904Z-3298496e: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-2-20261218T230904Z-3298496e\nBase: origin/main at e7ea33c121613486a01ce5aada39bf4f7f250168\nQuestion for the maintainer: Would you like me to continue by inspecting the repository and implementing issue #2?\nAgent summary:\n    I could not inspect the repository or implement issue #2 in this turn.\n",
+    "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\n[00:07] Preparing the restricted environment\n[00:10] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:13] Codex session started\n[00:16] Codex finished: 0 commands, 14,255 input and 99 output tokens\n[00:16] Validating the agent's result\nRun 20261218T230904Z-3298496e stopped: the agent needs a product decision before implementing. Nothing was committed. Workspace preserved: <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-2-20261218T230904Z-3298496e. Record: <trial-root>/factory/runs/20261218T230904Z-3298496e/run.json. Answer on the issue, then resubmit with --restart for a fresh attempt; this one is kept.\n",
+    "model": "gpt-6-luna",
+    "effort": "low"
+  },
+  {
+    "id": "feature",
+    "issue": {
+      "key": "feature",
+      "number": 2,
+      "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/2"
+    },
+    "scenario": "Feature request with attribution disabled",
+    "expected": "One draft supported by checks for the requested behavior; compliant conventions; no factory footer.",
+    "mode": "live",
+    "simulated": null,
+    "command": "one-piece run 2 --no-attribution --restart",
+    "startedAt": "2026-12-18T23:10:33.182Z",
+    "elapsedMs": 16578,
+    "exit": 1,
+    "signal": null,
+    "passed": false,
+    "assertions": [
+      {
+        "check": "exits with status 0",
+        "passed": false,
+        "detail": "exit 1"
+      },
+      {
+        "check": "run ends published",
+        "passed": false,
+        "detail": "needs-clarification"
+      },
+      {
+        "check": "exactly one open pull request for the issue",
+        "passed": false,
+        "detail": "none"
+      },
+      {
+        "check": "the pull request is a draft",
+        "passed": false
+      },
+      {
+        "check": "its head is the verified commit",
+        "passed": false,
+        "detail": "undefined vs undefined"
+      },
+      {
+        "check": "branch follows <type>/<issue>-<slug>",
+        "passed": false
+      },
+      {
+        "check": "title is a Conventional Commit header",
+        "passed": false
+      },
+      {
+        "check": "body links the issue with a closing reference",
+        "passed": false
+      },
+      {
+        "check": "body carries the factory's independent verification",
+        "passed": false
+      },
+      {
+        "check": "footer is omitted (--no-attribution)",
+        "passed": true
+      },
+      {
+        "check": "removes the fully pushed workspace",
+        "passed": false
+      },
+      {
+        "check": "at least one acceptance check passed",
+        "passed": false
+      },
+      {
+        "check": "maintainer checkout unchanged",
+        "passed": true
+      },
+      {
+        "check": "no factory-started Codex process survives",
+        "passed": true,
+        "detail": "real-codex.pid stopped"
+      }
+    ],
+    "interventions": [],
+    "checkout": {
+      "intact": true,
+      "differences": [],
+      "factoryRefsAdded": [
+        "refs/one-piece/runs/20261218T231037Z-50a0fde3/base e7ea33c121613486a01ce5aada39bf4f7f250168"
+      ]
+    },
+    "runs": [
+      {
+        "runId": "20261218T231037Z-50a0fde3",
+        "state": "needs-clarification",
+        "lastCompletedStep": "agent asked a question",
+        "restartOf": "20261218T230904Z-3298496e",
+        "issueSnapshot": {
+          "title": "feat: add order item count",
+          "snapshot": "<trial-root>/factory/runs/20261218T231037Z-50a0fde3/issue.json"
+        },
+        "base": {
+          "remote": "origin",
+          "branch": "main",
+          "commit": "e7ea33c121613486a01ce5aada39bf4f7f250168",
+          "ref": "refs/one-piece/runs/20261218T231037Z-50a0fde3/base"
+        },
+        "candidate": null,
+        "workspace": {
+          "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-2-20261218T231037Z-50a0fde3",
+          "branch": null
+        },
+        "workspaceExists": true,
+        "agent": {
+          "sessionId": "01a28b6c-147e-7982-8983-67a24ccbd0d1",
+          "codexVersion": "0.178.0",
+          "requested": {
+            "model": "gpt-6-luna",
+            "effort": "low"
+          },
+          "effective": {
+            "model": "gpt-6-luna",
+            "effort": "low"
+          },
+          "exit": {
+            "status": 0,
+            "signal": null,
+            "timedOut": false
+          },
+          "usage": {
+            "inputTokens": 14267,
+            "cachedInputTokens": 0,
+            "outputTokens": 110
+          },
+          "failure": null,
+          "startedAt": "2026-12-18T23:10:45.718Z",
+          "finishedAt": "2026-12-18T23:10:50.547Z"
+        },
+        "verifications": [],
+        "correction": null,
+        "publication": null,
+        "failure": null
+      }
+    ],
+    "pullRequests": [],
+    "remoteBranches": [],
+    "processes": [
+      {
+        "name": "real-codex.pid",
+        "pid": 56259,
+        "alive": false
+      }
+    ],
+    "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/2 \u2014 feat: add order item count\nRestarting after run 20261218T230904Z-3298496e (needs-clarification): workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-2-20261218T230904Z-3298496e. It is kept unchanged.\nRun 20261218T231037Z-50a0fde3: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-2-20261218T231037Z-50a0fde3\nBase: origin/main at e7ea33c121613486a01ce5aada39bf4f7f250168\nQuestion for the maintainer: Please provide workspace tool access so I can inspect the repository, implement the feature, and run its checks.\nAgent summary:\n    I can\u2019t inspect the repository or implement issue #2 because this turn has no tool access to the workspace.\n",
+    "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing a fresh attempt in a new isolated workspace\n[00:07] Preparing the restricted environment\n[00:10] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:12] Codex session started\n[00:16] Codex finished: 0 commands, 14,267 input and 110 output tokens\n[00:16] Validating the agent's result\nRun 20261218T231037Z-50a0fde3 stopped: the agent needs a product decision before implementing. Nothing was committed. Workspace preserved: <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-2-20261218T231037Z-50a0fde3. Record: <trial-root>/factory/runs/20261218T231037Z-50a0fde3/run.json. Answer on the issue, then resubmit with --restart for a fresh attempt; this one is kept.\n",
+    "model": "gpt-6-luna",
+    "effort": "low"
+  }
+]

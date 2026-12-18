@@ -91,6 +91,8 @@ function pids(directory: string) {
 type Record_ = {
   id: string; issue: { key: string; number: number; url: string }; scenario: string; expected: string;
   mode: "live" | "simulated"; simulated: string | null; command: string; startedAt: string; elapsedMs: number;
+  /** The model and effort the trial Codex home selected for live sessions. Older records have none. */
+  model?: string; effort?: string;
   exit: number | null; signal: string | null; passed: boolean; assertions: Assertion[];
   interventions: string[]; checkout: ReturnType<typeof integrity>;
   runs: Json[]; pullRequests: { number: number; url: string; draft: boolean; state: string; head: string; title: string }[];
@@ -185,7 +187,7 @@ async function runTrial(trial: Trial, context: Context, extra: string[] = []): P
 
   return {
     id: trial.id, issue: { key: trial.issue, number: issue.number, url: issue.html_url }, scenario: trial.scenario, expected: trial.expected,
-    mode: trial.mode, simulated: trial.simulated ?? null,
+    mode: trial.mode, simulated: trial.simulated ?? null, model: context.model, effort: context.effort,
     command: `one-piece run ${issue.number}${flags.length ? ` ${flags.join(" ")}` : ""}${trial.deadlineMs ? ` (deadline ${trial.deadlineMs / 1000} s)` : ""}`,
     startedAt: startedAt.toISOString(), elapsedMs, exit: observation.exit, signal: observation.signal, passed, assertions, interventions, checkout,
     runs: newRuns.map(summarizeRun),
@@ -322,7 +324,7 @@ const cell = (text: string) => text.replace(/\|/g, "\\|").replace(/\n+/g, " ");
 function summary(records: Record_[], meta: Json) {
   const lines = [
     `# Controlled trials: ${meta.date}`, "",
-    `Repository: https://github.com/${meta.repo} · Factory commit: \`${meta.factoryCommit}\` · Codex ${meta.codexVersion} · model \`${meta.model}\`, effort \`${meta.effort}\` for live sessions.`,
+    `Repository: https://github.com/${meta.repo} · Factory commit: \`${meta.factoryCommit}\` · Codex ${meta.codexVersion} · live sessions: ${[...new Set(records.map(record => `\`${record.model ?? meta.model}\` at \`${record.effort ?? meta.effort}\``))].join(", ")}; see each trial.`,
     "", `${records.filter(record => record.passed).length} of ${records.length} trials met every expectation.`, "",
     "**Live** trials ran the real CLI, Codex, GitHub and Seatbelt with no fault injected. **Simulated** trials injected the named fault; everything else stayed real.",
     "", "| Trial | Issue | Mode | Expected | Observed | Exit | Elapsed | Checkout | Result |", "|---|---|---|---|---|---|---|---|---|",
@@ -334,7 +336,7 @@ function summary(records: Record_[], meta: Json) {
   }
   lines.push("", "## Details", "");
   for (const record of records) {
-    lines.push(`### ${record.id} — ${record.passed ? "pass" : "FAIL"}`, "", `- Scenario: ${record.scenario}`, `- Command: \`${record.command}\``, `- Expected: ${record.expected}`);
+    lines.push(`### ${record.id} — ${record.passed ? "pass" : "FAIL"}`, "", `- Scenario: ${record.scenario}`, `- Command: \`${record.command}\` (trial Codex home: \`${record.model ?? meta.model}\` at \`${record.effort ?? meta.effort}\`)`, `- Expected: ${record.expected}`);
     if (record.simulated) lines.push(`- Simulated fault: ${record.simulated}`);
     if (record.rechecked) lines.push(`- Expectations re-evaluated against the stored observation on ${record.rechecked.slice(0, 10)} after a checker fix; the run was not repeated.`);
     lines.push(`- Interventions: ${record.interventions.length ? record.interventions.join("; ") : "none"}`);
