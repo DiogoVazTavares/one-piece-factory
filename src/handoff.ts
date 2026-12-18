@@ -356,6 +356,7 @@ export async function commitHandoff(runId: string, handoff: Proposal | QuestionH
     if ((await workspaceChanges(workspace)).length > 0) throw new HandoffError("The workspace changed while the factory was committing.");
 
     run = await loadRun(runId, { home }) as ReadyRun;
+    checkpoint();
     return await saveRun<ReadyRun>(home, { ...run, candidate: { branch: handoff.branch, commit, files }, lastCompletedStep: "committed candidate" }, now);
   } catch (error) {
     const known = error instanceof HandoffError || error instanceof WorkspaceError || error instanceof RunStopped;

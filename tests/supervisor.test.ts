@@ -111,3 +111,54 @@ test("remote effects that had not confirmed when the run stopped are reported as
   });
   expect(supervisor.uncertainRemoteEffects).toEqual(["push branch fix/42 to origin"]);
 });
+
+for (const pipes of [true, false]) {
+  test(`stops a reparented session after its launcher exits (pipes: ${pipes})`, async () => {
+    const directory = await mkdtemp(join(temporary, "adopted-"));
+    const supervisor = createSupervisor({ deadline: later() });
+    const launcher = `const child = require("node:child_process").spawn("/bin/sleep", ["30"], {
+      detached: true, stdio: ${pipes ? '["ignore",1,2]' : '"ignore"'}
+    }); child.unref(); require("node:fs").writeFileSync("daemon.pid", String(child.pid)); process.exit(0)`;
+    await supervise(supervisor, async () => {
+      const root = spawn(["/bin/sh", "-c", '"$1" --no-env-file -e "$2"; touch done; exec sleep 30', "sh", process.execPath, launcher], { cwd: directory, stdin: "ignore" });
+      const daemon = await pid(join(directory, "daemon.pid"));
+      try {
+        await until(() => existsSync(join(directory, "done")));
+        expect(alive(daemon)).toBe(true);
+        supervisor.stop("interrupted");
+        await until(() => !alive(daemon), 1500);
+        await Promise.all([root.exited, new Response(root.stdout).text(), new Response(root.stderr).text()]);
+      } finally {
+        supervisor.stop("interrupted");
+        if (alive(daemon)) process.kill(daemon, "SIGKILL");
+      }
+    });
+  });
+}
+
+test("a stopped supervisor refuses remote actions even outside its async context", async () => {
+  const supervisor = createSupervisor({ deadline: later() });
+  supervisor.stop("interrupted");
+  let called = false;
+  await expect(supervisor.remoteEffect("push", async () => { called = true; })).rejects.toThrow(RunStopped);
+  expect(called).toBe(false);
+  expect(supervisor.uncertainRemoteEffects).toEqual([]);
+});
+
+test.skipIf(process.platform !== "darwin")("a normally exiting launcher leaves no detached child holding its pipes", async () => {
+  const directory = await mkdtemp(join(temporary, "exit-"));
+  const child = spawn([process.execPath, "--no-env-file", "-e", `
+    const daemon = require("node:child_process").spawn("/bin/sleep", ["30"], { detached: true, stdio: ["ignore", 1, 2] });
+    require("node:fs").writeFileSync("daemon.pid", String(daemon.pid));
+    daemon.unref();
+    process.exit(0);
+  `], { cwd: directory, stdin: "ignore" });
+  const daemon = await pid(join(directory, "daemon.pid"));
+  try {
+    expect(await child.exited).toBe(0);
+    await until(() => !alive(daemon), 1500);
+    expect(await new Response(child.stdout).text()).toBe("");
+  } finally {
+    if (alive(daemon)) process.kill(daemon, "SIGKILL");
+  }
+});

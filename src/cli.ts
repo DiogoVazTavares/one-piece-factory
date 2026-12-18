@@ -83,10 +83,18 @@ const STOPPING: Record<StopReason, string> = {
 async function reportStop(stop: RunStopped, error: unknown, stage: string, supervisor: Supervisor) {
   const recorded = error instanceof ImplementationError || error instanceof WorkspaceError ? error : null;
   const run = recorded?.runId ? await loadRun(recorded.runId).catch(() => null) : null;
-  if (!run) {
+  if (!run && recorded?.runId) {
+    const details = recorded instanceof ImplementationError
+      ? ` Last completed step: ${recorded.lastCompletedStep}. Workspace: ${recorded.workspace}.` : "";
+    const step = recorded instanceof ImplementationError ? recorded.step : stage;
+    diagnostic(`Run ${recorded.runId} stopped while ${step}: ${stop.message}${details}`
+      + ` Uncertain remote effects: ${supervisor.uncertainRemoteEffects.join("; ") || "none"}.`
+      + ` Could not confirm the run record: ${recorded.recordPath}.`);
+  } else if (!run) {
     diagnostic(`Stopped while ${stage}: ${stop.message} No work was started.`);
   } else {
     const failure = run.state === "failed" ? run.failure : null;
+    if (!failure?.stoppedBy) diagnostic("Could not confirm the stop in the run record.");
     const uncertain = failure?.uncertainRemoteEffects ?? supervisor.uncertainRemoteEffects;
     const workspace = existsSync(run.workspace.path) ? `Workspace preserved: ${run.workspace.path}.` : "No workspace was created.";
     diagnostic(`Run ${run.runId} stopped while ${failure?.step ?? stage}: ${failure?.reason ?? stop.message}`
@@ -133,6 +141,7 @@ async function submit(command: Extract<Command, { kind: "run" }>, options: MainO
       const run = await prepareWorkspace(issue);
       console.log(line(`Run ${run.runId}: workspace ${run.workspace.path}`));
       console.log(line(`Base: ${run.base.remote}/${run.base.branch} at ${run.base.commit}`));
+      stage = "implementing the issue";
       return implementIssue(run, { progress });
     });
     progress.done();

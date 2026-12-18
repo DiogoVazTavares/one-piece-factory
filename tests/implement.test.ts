@@ -1,5 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { createSupervisor, supervise } from "../src/supervisor";
+import { existsSync, readdirSync, readFileSync, renameSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -372,6 +373,8 @@ async function expectPreserved(r: Awaited<ReturnType<typeof launch>>, stderr: st
 test("Ctrl+C stops Codex with its child and grandchild, records the stop and keeps the work", async () => {
   const r = await launch({ hang: true, edits: { "total.js": FIXED }, events: [started] });
   const pids = await processIDs(r.bin, ["codex.pid", "child.pid", "grandchild.pid"]);
+  const events = join(r.home, "runs", readdirSync(join(r.home, "runs"))[0]!, "agent/events.jsonl");
+  await until(() => existsSync(events) && readFileSync(events, "utf8").includes(SESSION));
   expect(pids.every(alive)).toBe(true);
   r.child.kill("SIGINT");
   const result = await r.finished();
@@ -422,4 +425,65 @@ test("Ctrl+C during the eligibility check stops GitHub CLI and its descendants b
   expect(existsSync(join(r.home, "runs"))).toBe(false);
   expect(await r.calls()).toEqual([]);
   expect(await checkoutState(r.checkout)).toEqual(r.before);
+}, SLOW);
+
+for (const missing of [false, true]) {
+  test(`an interruption before thread.started preserves recovery details (missing record: ${missing})`, async () => {
+    const r = await launch({ hang: true, edits: { "total.js": FIXED }, events: [] });
+    await processIDs(r.bin, ["codex.pid", "child.pid", "grandchild.pid"]);
+    const id = readdirSync(join(r.home, "runs"))[0]!;
+    const record = join(r.home, "runs", id, "run.json");
+    const run = await loadRun(id, { home: r.home });
+    if (missing) renameSync(record, record + ".bak");
+    r.child.kill("SIGINT");
+    const result = await r.finished();
+    expect(result.status).toBe(130);
+    expect(result.stderr).toContain(`Run ${id} stopped while running Codex`);
+    expect(result.stderr).toContain(run.workspace.path);
+    expect(result.stderr).toContain(record);
+    expect(result.stderr).not.toContain("No work was started");
+    if (missing) expect(result.stderr).toContain("Could not confirm the run record");
+    else expect((await loadRun(id, { home: r.home })).agent?.sessionId).toBeNull();
+  }, SLOW);
+}
+
+test("a buffered quota event cannot override an earlier interrupt", async () => {
+  const f = await fixture({ events: [started, { type: "error", message: "usage limit" }] });
+  const supervisor = createSupervisor({ deadline: new Date(Date.now() + SLOW) });
+  const progress = { ...f.options.progress, event() { supervisor.stop("interrupted"); } };
+  await expect(supervise(supervisor, () => implementIssue(f.run, { ...f.options, progress }))).rejects.toThrow("interrupted");
+  expect(await loadRun(f.run.runId, { home: f.home })).toMatchObject({ failure: { stoppedBy: "interrupted" } });
+}, SLOW);
+
+for (const result of [question, change]) {
+  test(`a stop during the final ${result.outcome} write wins over normal reporting`, async () => {
+    const f = await fixture({ edits: EDITS, events: [started, completed, message(result)] });
+    const supervisor = createSupervisor({ deadline: new Date(Date.now() + SLOW) });
+    const record = join(f.home, "runs", f.run.runId, "run.json");
+    // saveRun asks for a timestamp immediately before each atomic write.
+    const now = () => {
+      const current = JSON.parse(readFileSync(record, "utf8"));
+      const branch = join(f.checkout, ".git/refs/heads", change.branch);
+      const committed = existsSync(branch) && readFileSync(branch, "utf8").trim() !== f.run.base.commit;
+      if (result === question ? current.lastCompletedStep === "agent returned a result" : committed) {
+        supervisor.stop("interrupted");
+      }
+      return new Date();
+    };
+    await expect(supervise(supervisor, () => implementIssue(f.run, { ...f.options, now }))).rejects.toThrow("interrupted");
+    const run = await loadRun(f.run.runId, { home: f.home });
+    expect(run).toMatchObject({ state: "failed", failure: { stoppedBy: "interrupted" } });
+    if (result === change) expect(run.candidate?.commit).toBe(await git(run.workspace.path, "rev-parse", "HEAD"));
+  }, SLOW);
+}
+
+test("an interrupt after fetch removes the run's base ref when no workspace exists", async () => {
+  const f = await checkoutFixture(temporary);
+  const supervisor = createSupervisor({ deadline: new Date(Date.now() + SLOW) });
+  const now = () => {
+    if (existsSync(join(f.checkout, ".git/refs/one-piece/runs"))) supervisor.stop("interrupted");
+    return new Date();
+  };
+  await expect(supervise(supervisor, () => prepareWorkspace(eligible, { cwd: f.checkout, home: f.home, now }))).rejects.toThrow("interrupted");
+  expect(await git(f.checkout, "for-each-ref", "refs/one-piece/runs")).toBe("");
 }, SLOW);

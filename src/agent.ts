@@ -281,18 +281,18 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
   let quota = false;
   const timer = setTimeout(() => {
     timedOut = true;
-    terminate(child.pid);
-    if (options.deadline && supervisor?.deadline.getTime() === options.deadline.getTime()) supervisor.stop("deadline");
+    if (supervisor && Date.now() >= supervisor.deadline.getTime()) supervisor.stop("deadline");
+    else terminate(child.pid);
   }, remaining);
   // Exhausted quota stops the session and the run at once. Nothing retries elsewhere.
   const onQuota = () => {
     if (quota) return;
     quota = true;
-    terminate(child.pid);
-    supervisor?.stop("quota");
+    if (supervisor) supervisor.stop("quota");
+    else terminate(child.pid);
   };
   const stopped = () => {
-    const reason = quota ? "quota" : supervisor?.stopped;
+    const reason = supervisor?.stopped ?? (quota ? "quota" : null);
     if (reason) return reason === "quota" ? new RunStopped("quota", QUOTA) : new RunStopped(reason);
     return timedOut ? new RunStopped("deadline", "Codex did not finish before the deadline. The workspace is preserved.") : null;
   };
@@ -340,8 +340,8 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
   await saveRun(home, { ...latest, agent: record, lastCompletedStep: reason ? latest.lastCompletedStep : "agent returned a result" }, now);
   if (stop) throw stop;
   if (reason === QUOTA) {
-    supervisor?.stop("quota");
-    throw new RunStopped("quota", QUOTA);
+    onQuota();
+    throw stopped();
   }
   if (reason) throw new AgentError(reason);
   return { record, result };

@@ -143,7 +143,7 @@ test("records the session ID apart from the run ID with sanitized events, the re
 
 test("reports unusable results, quota exhaustion and failures with factory-written reasons", async () => {
   // Quota exhaustion stops the whole run, so it surfaces as a stop rather than an agent failure.
-  const cases: [Record<string, unknown>, string, Function][] = [
+  const cases: [Record<string, unknown>, string, typeof AgentError | typeof RunStopped][] = [
     [{ events: [started, completed, message("not json")] }, "not valid JSON", AgentError],
     [{ events: [started, completed] }, "without a final response", AgentError],
     [{ events: [started, { type: "turn.failed", error: { message: "You've hit your usage limit. Try again later." } }], exit: 1 }, "usage limit reached", RunStopped],

@@ -9,7 +9,7 @@ import {
   canonical, factoryHome, releaseClaim, runPaths, saveRun, startRun, storageError,
   withBranchLock, WorkspaceError, type ReadyRun,
 } from "./run-store";
-import { stepFailure } from "./supervisor";
+import { createSupervisor, stepFailure, supervise } from "./supervisor";
 export { ExistingWorkError, factoryHome, loadRun, WorkspaceError, type RunRecord, type RunState } from "./run-store";
 
 export class BranchCollisionError extends WorkspaceError {}
@@ -96,7 +96,7 @@ async function prepareRun(home: string, checkout: string, issue: EligibleIssue, 
   const { runId } = run;
   const ref = `refs/one-piece/runs/${runId}/base`;
   let step = "recording the issue claim";
-  let fetched = false;
+  let fetchStarted = false;
   try {
     run = await saveRun(home, { ...run, lastCompletedStep: "claimed issue" }, now);
     step = "finding the repository remote";
@@ -105,9 +105,9 @@ async function prepareRun(home: string, checkout: string, issue: EligibleIssue, 
     const branch = await defaultBranch(checkout, remote);
     // A factory-owned ref pins the exact commit. An empty refmap keeps remote-tracking
     // branches unchanged, and FETCH_HEAD is not written.
+    fetchStarted = true;
     await git(checkout, ["fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--refmap=", remote, `+refs/heads/${branch}:${ref}`],
       `Cannot fetch ${branch} from remote ${remote}.`, 120_000);
-    fetched = true;
     const commit = (await git(checkout, ["rev-parse", "--verify", `${ref}^{commit}`], "Cannot resolve the fetched default branch commit.")).trim();
     const base = { remote, branch, commit, ref };
     run = await saveRun(home, { ...run, base, lastCompletedStep: "fetched default branch" }, now);
@@ -120,7 +120,17 @@ async function prepareRun(home: string, checkout: string, issue: EligibleIssue, 
     const failure = stepFailure(step, error, storageError(error).message);
     // Without a workspace there is no work to protect, so a later submission may try again.
     if (!existsSync(run.workspace.path)) {
-      if (fetched) await git(checkout, ["update-ref", "-d", ref], "Cannot remove the factory base ref.").catch(() => undefined);
+      if (fetchStarted) {
+        // Fetch may have written the ref even if its completion was interrupted.
+        const cleanup = createSupervisor({ deadline: new Date(Date.now() + 3000) });
+        try {
+          await supervise(cleanup, () => git(checkout, ["update-ref", "-d", ref], "Cannot remove the factory base ref.", 3000));
+        } catch {
+          failure.reason += ` Could not confirm removal of ${ref}.`;
+        } finally {
+          cleanup.close();
+        }
+      }
       await releaseClaim(started.claim, runId);
     }
     // A second storage failure must not mask the step that originally failed.

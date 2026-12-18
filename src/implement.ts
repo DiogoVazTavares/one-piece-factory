@@ -90,21 +90,29 @@ export async function implementIssue(prepared: ReadyRun, options: ImplementOptio
     if (handoff.outcome === "question") {
       const latest = await loadRun(runId, { home });
       if (latest.state !== "ready") throw new WorkspaceError(`Run ${runId} changed state while Codex was working.`);
+      checkpoint();
       const run = await saveRun<ClarificationRun>(home, {
         ...latest, state: "needs-clarification", question: handoff.question, lastCompletedStep: "agent asked a question",
       }, now);
+      checkpoint();
       return { outcome: "question", run, record: paths.record, question: handoff.question, summary: handoff.summary };
     }
 
     advance("committing the candidate");
     progress?.step(`Checking the proposed files and committing them on ${handoff.branch}`);
     const run = await commitHandoff(runId, handoff, policy, { home, now, deadline });
+    checkpoint();
     return { outcome: "candidate", run, record: paths.record, handoff };
   } catch (error) {
     const known = KNOWN.some(type => error instanceof type);
     const failure = stepFailure(step, error, known ? (error as Error).message : "The run stopped unexpectedly.");
     let latest: RunRecord | null = await loadRun(runId, { home }).catch(() => null);
     // A handoff that fails after creating its branch has already recorded the failure.
+    if (latest?.state === "needs-clarification" && failure.stoppedBy) {
+      // A stop during the final write supersedes the question. Failed records cannot carry it.
+      const { question, ...details } = latest;
+      latest = { ...details, state: "ready" };
+    }
     if (latest?.state === "ready") {
       latest = await saveRun(home, { ...latest, state: "failed", failure } as RunRecord, now).catch(() => latest);
     }
