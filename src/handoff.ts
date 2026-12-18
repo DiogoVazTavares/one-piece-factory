@@ -30,7 +30,7 @@ export type ChangeType = typeof CHANGE_TYPES[number];
 export const HANDOFF_SCHEMA = strict({
   outcome: { type: "string", enum: ["change", "question"], description: "change when files were edited and checked; question when one unresolved product decision blocks the work." },
   summary: string("What was done, or what was learned before stopping."),
-  question: { type: ["string", "null"], description: "The single blocking question, answerable without further context. Must be null for a change." },
+  question: { type: ["string", "null"], description: "The single blocking question, answerable without further context. Must be null for a change. With a question, every change field is null or empty; evidence and risks may describe what you inspected before asking." },
   change_type: nullable({ type: "string", enum: [...CHANGE_TYPES] }, "bug_fix for a reproducible defect; null for a question."),
   branch: { type: ["string", "null"], description: "Proposed branch name following the repository's conventions and avoiding the occupied names, or null for a question." },
   commit_message: { type: ["string", "null"], description: "Proposed commit message following the repository's conventions, or null for a question." },
@@ -64,7 +64,7 @@ export const HANDOFF_SCHEMA = strict({
   }), "Required for bug_fix: the test that fails on the original code and passes with the change. Otherwise null unless one applies."),
   evidence: {
     type: "array",
-    description: "What you ran and observed while working.",
+    description: "What you ran and observed while working, including before asking a question.",
     items: strict({ command: string("The command or action."), observed: string("The observed result.") }),
   },
   self_review: { type: ["string", "null"], description: "What reviewing the complete diff found and fixed, or null for a question." },
@@ -94,12 +94,14 @@ export type ChangeHandoff = Proposal & {
   setup: SetupCommand[];
   checks: Check[];
   regression: Regression | null;
-  evidence: { command: string; observed: string }[];
+  evidence: Evidence[];
   selfReview: string;
   risks: string[];
   pullRequest: { title: string; body: string };
 };
-export type QuestionHandoff = { outcome: "question"; summary: string; question: string };
+/** One blocking question. Evidence and risks report what the agent inspected before asking. */
+export type QuestionHandoff = { outcome: "question"; summary: string; question: string; evidence: Evidence[]; risks: string[] };
+export type Evidence = { command: string; observed: string };
 export type Handoff = ChangeHandoff | QuestionHandoff;
 
 function object(value: unknown): Record<string, unknown> | null {
@@ -177,10 +179,14 @@ export function parseHandoff(value: unknown): Handoff {
     const empty = (value: unknown) => Array.isArray(value) && value.length === 0;
     if (data.change_type !== null || data.branch !== null || data.commit_message !== null
       || data.regression !== null || data.self_review !== null || data.pull_request !== null
-      || !empty(data.changed_files) || !empty(data.setup) || !empty(data.checks) || !empty(data.evidence) || !empty(data.risks)) {
+      || !empty(data.changed_files) || !empty(data.setup) || !empty(data.checks)) {
       throw new HandoffError("The agent asked a question with populated or missing change fields.");
     }
-    return { outcome: "question", summary, question: text(data.question, "question", LIMITS.text) };
+    return {
+      outcome: "question", summary, question: text(data.question, "question", LIMITS.text),
+      evidence: list(data.evidence, "evidence", parseEvidence),
+      risks: list(data.risks, "risk list", risk => text(risk, "risk", LIMITS.text)),
+    };
   }
   if (data.outcome !== "change" || !present(data.branch) || !present(data.commit_message)) {
     throw new HandoffError("The agent's result does not propose a branch and commit message.");

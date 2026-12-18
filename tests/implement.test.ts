@@ -42,7 +42,7 @@ const change = {
 const question = {
   outcome: "question", summary: "The issue allows two rounding rules.", question: "Should totals round half up or half to even?",
   change_type: null, branch: null, commit_message: null, changed_files: [], setup: [], checks: [], regression: null,
-  evidence: [], self_review: null, risks: [], pull_request: null,
+  evidence: [{ command: "rg rounding", observed: "No rounding rule is documented." }], self_review: null, risks: [], pull_request: null,
 };
 
 const started = { type: "thread.started", thread_id: SESSION };
@@ -154,7 +154,10 @@ test("a malformed result stops before any Git write and keeps the agent's edits"
 test("an unresolved product decision records one question and preserves the work", async () => {
   const f = await fixture({ edits: { "notes.md": "investigation\n" }, events: [started, completed, message(question)] });
   const result = await implementIssue(f.run, f.options);
-  expect(result).toMatchObject({ outcome: "question", question: "Should totals round half up or half to even?", summary: "The issue allows two rounding rules." });
+  expect(result).toMatchObject({
+    outcome: "question", question: "Should totals round half up or half to even?", summary: "The issue allows two rounding rules.",
+    evidence: [{ command: "rg rounding", observed: "No rounding rule is documented." }], risks: [],
+  });
 
   const run = await loadRun(f.run.runId, { home: f.home });
   expect(run).toMatchObject({ state: "needs-clarification", question: "Should totals round half up or half to even?", lastCompletedStep: "agent asked a question", failure: null });
