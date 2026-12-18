@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { confirmIsolation } from "./isolation-probes";
 import { policyConfig, sandboxEnvironment, type ExecutionPolicy } from "./execution-policy";
 import { canonical, factoryHome, loadRun, runPaths, saveRun, type AgentRecord } from "./run-store";
+import { checkpoint, currentSupervisor, RunStopped, spawn, terminate } from "./supervisor";
 
 export class AgentError extends Error {}
 
@@ -51,10 +52,11 @@ async function diagnosticTail(stream: ReadableStream<Uint8Array>) {
 
 async function codex(policy: ExecutionPolicy, args: string[], timeoutMs = 30_000): Promise<Outcome> {
   const env = { ...sandboxEnvironment(policy), CODEX_HOME: policy.codexHome };
-  const child = Bun.spawn([policy.codex, ...args], { env, cwd: policy.workspace, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-  const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+  const child = spawn([policy.codex, ...args], { env, cwd: policy.workspace, stdin: "ignore" });
+  const timer = setTimeout(() => terminate(child.pid), timeoutMs);
   try {
     const [stdout, stderr, status] = await Promise.all([diagnosticTail(child.stdout), diagnosticTail(child.stderr), child.exited]);
+    checkpoint();
     return { status: child.signalCode ? null : status, signal: child.signalCode ?? null, stdout, stderr };
   } finally {
     clearTimeout(timer);
@@ -66,10 +68,11 @@ async function codex(policy: ExecutionPolicy, args: string[], timeoutMs = 30_000
  * session. An API key login, a missing login or unreadable status stops the run.
  */
 export async function checkAuthentication(policy: ExecutionPolicy): Promise<{ version: string }> {
-  const version = await codex(policy, ["--version"]).catch(() => null);
+  const unavailable = (error: unknown) => { if (error instanceof RunStopped) throw error; return null; };
+  const version = await codex(policy, ["--version"]).catch(unavailable);
   const match = version?.status === 0 ? /^codex-cli (\S+)$/m.exec(version.stdout) : null;
   if (!match) throw new AgentError("Cannot run the Codex CLI. Check the installation.");
-  const status = await codex(policy, ["login", "status"]).catch(() => null);
+  const status = await codex(policy, ["login", "status"]).catch(unavailable);
   if (status?.status !== 0 || !/^Logged in using ChatGPT\s*$/m.test(`${status.stdout}\n${status.stderr}`)) {
     throw new AgentError("Codex is not signed in with ChatGPT. Run `codex login` and choose ChatGPT; API keys are not used.");
   }
@@ -144,8 +147,15 @@ export function sanitizeEvent(event: Record<string, unknown>) {
 
 export type AgentEvent = ReturnType<typeof sanitizeEvent>;
 
+const QUOTA = "Codex usage limit reached. No other provider or API key is used; try again after it resets. The workspace is preserved.";
+
+/** Exhausted quota, as opposed to a transient limit Codex is already retrying. */
+function exhausted(message: string) {
+  return /usage limit|quota|insufficient_quota|rate.?limit|too many requests/i.test(message) && !/reconnecting|retrying/i.test(message);
+}
+
 function classify(message: string): string {
-  if (/usage limit|quota|insufficient_quota|rate.?limit|too many requests/i.test(message)) return "Codex usage limit reached. Try again after it resets; the workspace is preserved.";
+  if (exhausted(message)) return QUOTA;
   if (/unauthori[sz]ed|\b401\b|log ?in again|refresh token|not logged in/i.test(message)) return "Codex authentication failed. Run `codex login` with ChatGPT, then resubmit.";
   return "Codex stopped with an error before returning a result.";
 }
@@ -199,7 +209,7 @@ async function* lines(stream: ReadableStream<Uint8Array>) {
   if (buffer.trim()) yield buffer;
 }
 
-async function readEvents(stream: ReadableStream<Uint8Array>, path: string, onEvent: AgentOptions["onEvent"]) {
+async function readEvents(stream: ReadableStream<Uint8Array>, path: string, onEvent: AgentOptions["onEvent"], onQuota: () => void) {
   const file = await open(path, "w", 0o600);
   let sessionId: string | null = null;
   let usage: AgentRecord["usage"] = null;
@@ -218,6 +228,7 @@ async function readEvents(stream: ReadableStream<Uint8Array>, path: string, onEv
       if (safe.type === "item.completed" && item?.type === "agent_message" && typeof item.text === "string") message = item.text;
       await file.writeFile(JSON.stringify(safe) + "\n");
       onEvent?.(safe);
+      if (safe.error === QUOTA) onQuota();
     }
     return { sessionId, usage, message, failure };
   } finally {
@@ -246,7 +257,7 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
   if (run.state !== "ready" || run.workspace.path !== policy.workspace) throw new AgentError(`Run ${runId} is not ready for the agent.`);
   function remainingTime(at: Date) {
     const remaining = options.deadline ? options.deadline.getTime() - at.getTime() : Infinity;
-    if (!(remaining > 0)) throw new AgentError("The run's deadline passed before Codex could start. The workspace is preserved.");
+    if (!(remaining > 0)) throw new RunStopped("deadline", "The run's deadline passed before Codex could start. The workspace is preserved.");
     return Math.min(remaining, options.timeoutMs ?? 60 * 60_000);
   }
   remainingTime(now());
@@ -259,17 +270,32 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
   const env = { ...sandboxEnvironment(policy), CODEX_HOME: policy.codexHome };
   let child;
   try {
-    child = Bun.spawn(execArguments(policy, requested, schemaPath), { env, cwd: policy.workspace, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
-  } catch {
+    child = spawn(execArguments(policy, requested, schemaPath), { env, cwd: policy.workspace, stdin: "pipe" });
+  } catch (error) {
+    if (error instanceof RunStopped) throw error;
     throw new AgentError("Cannot launch Codex.");
   }
 
+  const supervisor = currentSupervisor();
   let timedOut = false;
+  let quota = false;
   const timer = setTimeout(() => {
     timedOut = true;
-    child.kill("SIGTERM");
-    setTimeout(() => child.kill("SIGKILL"), 10_000).unref();
+    terminate(child.pid);
+    if (options.deadline && supervisor?.deadline.getTime() === options.deadline.getTime()) supervisor.stop("deadline");
   }, remaining);
+  // Exhausted quota stops the session and the run at once. Nothing retries elsewhere.
+  const onQuota = () => {
+    if (quota) return;
+    quota = true;
+    terminate(child.pid);
+    supervisor?.stop("quota");
+  };
+  const stopped = () => {
+    const reason = quota ? "quota" : supervisor?.stopped;
+    if (reason) return reason === "quota" ? new RunStopped("quota", QUOTA) : new RunStopped(reason);
+    return timedOut ? new RunStopped("deadline", "Codex did not finish before the deadline. The workspace is preserved.") : null;
+  };
 
   let stderr: string;
   let status: number;
@@ -278,13 +304,12 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
     child.stdin.write(options.prompt);
     await child.stdin.end();
     [stderr, status, session] = await Promise.all([
-      diagnosticTail(child.stderr), child.exited, readEvents(child.stdout, eventsPath, options.onEvent),
+      diagnosticTail(child.stderr), child.exited, readEvents(child.stdout, eventsPath, options.onEvent, onQuota),
     ]);
   } catch {
-    child.kill("SIGKILL");
+    terminate(child.pid);
     await child.exited;
-    if (timedOut) throw new AgentError("Codex did not finish before the deadline. The workspace is preserved.");
-    throw new AgentError("Cannot record the Codex event stream.");
+    throw stopped() ?? new AgentError("Cannot record the Codex event stream.");
   } finally {
     clearTimeout(timer);
   }
@@ -292,9 +317,10 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
   // A busy event loop can deliver a completed process before its timeout callback.
   if (options.deadline && now() >= options.deadline) timedOut = true;
 
+  const stop = stopped();
   let result: unknown = null;
   let reason: string | null = null;
-  if (timedOut) reason = "Codex did not finish before the deadline. The workspace is preserved.";
+  if (stop) reason = stop.message;
   else if (child.signalCode) reason = `Codex was terminated by signal ${child.signalCode}.`;
   else if (failure !== null || status !== 0) reason = classify(`${failure ?? ""}\n${stderr}`);
   else if (message === null) reason = "Codex finished without a final response.";
@@ -312,6 +338,11 @@ export async function runAgent(runId: string, policy: ExecutionPolicy, options: 
   };
   const latest = await loadRun(runId, { home });
   await saveRun(home, { ...latest, agent: record, lastCompletedStep: reason ? latest.lastCompletedStep : "agent returned a result" }, now);
+  if (stop) throw stop;
+  if (reason === QUOTA) {
+    supervisor?.stop("quota");
+    throw new RunStopped("quota", QUOTA);
+  }
   if (reason) throw new AgentError(reason);
   return { record, result };
 }

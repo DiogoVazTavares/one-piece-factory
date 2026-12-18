@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { AgentError, readPreferences, runAgent } from "../src/agent";
 import { IsolationError, preparePolicy } from "../src/execution-policy";
 import { HANDOFF_SCHEMA } from "../src/handoff";
+import { RunStopped } from "../src/supervisor";
 import { loadRun } from "../src/workspace";
 import { checkoutState, git, installFakeCodex, preparedRun, SESSION } from "./support";
 
@@ -141,17 +142,18 @@ test("records the session ID apart from the run ID with sanitized events, the re
 }, SLOW);
 
 test("reports unusable results, quota exhaustion and failures with factory-written reasons", async () => {
-  const cases: [Record<string, unknown>, string][] = [
-    [{ events: [started, completed, message("not json")] }, "not valid JSON"],
-    [{ events: [started, completed] }, "without a final response"],
-    [{ events: [started, { type: "turn.failed", error: { message: "You've hit your usage limit. Try again later." } }], exit: 1 }, "usage limit reached"],
-    [{ events: [started, { type: "error", message: "PRIVATE_DIAGNOSTIC" }], exit: 1 }, "stopped with an error"],
+  // Quota exhaustion stops the whole run, so it surfaces as a stop rather than an agent failure.
+  const cases: [Record<string, unknown>, string, Function][] = [
+    [{ events: [started, completed, message("not json")] }, "not valid JSON", AgentError],
+    [{ events: [started, completed] }, "without a final response", AgentError],
+    [{ events: [started, { type: "turn.failed", error: { message: "You've hit your usage limit. Try again later." } }], exit: 1 }, "usage limit reached", RunStopped],
+    [{ events: [started, { type: "error", message: "PRIVATE_DIAGNOSTIC" }], exit: 1 }, "stopped with an error", AgentError],
   ];
-  for (const [scenario, reason] of cases) {
+  for (const [scenario, reason, kind] of cases) {
     const f = await fixture(scenario);
     const progress: unknown[] = [];
     const failure = await runAgent(f.run.runId, f.policy, { prompt: "work", schema: HANDOFF_SCHEMA, home: f.home, onEvent: event => progress.push(event) }).catch(error => error);
-    expect(failure).toBeInstanceOf(AgentError);
+    expect(failure).toBeInstanceOf(kind);
     expect(failure.message).toContain(reason);
     expect(failure.message).not.toContain("PRIVATE_DIAGNOSTIC");
     const run = await loadRun(f.run.runId, { home: f.home });
@@ -168,7 +170,8 @@ test("stops a session that outlives its deadline", async () => {
   const startedAt = Date.now();
   const failure = await runAgent(f.run.runId, f.policy, { prompt: "work", schema: HANDOFF_SCHEMA, home: f.home, timeoutMs: 500 }).catch(error => error);
   expect(Date.now() - startedAt).toBeLessThan(15_000);
-  expect(failure).toBeInstanceOf(AgentError);
+  expect(failure).toBeInstanceOf(RunStopped);
+  expect(failure.reason).toBe("deadline");
   expect(failure.message).toContain("deadline");
   expect((await loadRun(f.run.runId, { home: f.home })).agent?.exit.timedOut).toBe(true);
 }, SLOW);

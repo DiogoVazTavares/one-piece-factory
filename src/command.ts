@@ -1,3 +1,5 @@
+import { checkpoint, RunStopped, spawn, terminate } from "./supervisor";
+
 // Pass the caller's network configuration, but never checkout/repository overrides.
 const ENVIRONMENT = [
   "PATH", "HOME", "XDG_CONFIG_HOME", "GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN",
@@ -33,17 +35,19 @@ export async function runCommand(command: string[], obstacle: string, timeoutMs:
   Object.assign(env, options.env);
   let child;
   try {
-    child = Bun.spawn(command, { env, stdout: "pipe", stderr: "pipe", stdin: "ignore", ...(options.cwd ? { cwd: options.cwd } : {}) });
+    child = spawn(command, { env, stdin: "ignore", ...(options.cwd ? { cwd: options.cwd } : {}) });
   } catch (error) {
+    if (error instanceof RunStopped) throw error;
     const missing = (error as { code?: string }).code === "ENOENT";
     throw fail(`${obstacle} ${missing ? "Required executable is missing. Install Git and GitHub CLI and check PATH." : "Could not launch the required command."}`);
   }
   let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, timeoutMs);
+  const timer = setTimeout(() => { timedOut = true; terminate(child.pid); }, timeoutMs);
   try {
     const [stdout, stderr, status] = await Promise.all([
       new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
     ]);
+    checkpoint();
     if (timedOut) throw fail(`${obstacle} Command timed out after ${timeoutMs / 1000} seconds. Retry when connectivity is restored.`);
     if (child.signalCode) throw fail(`${obstacle} Command terminated by signal ${child.signalCode}.`);
     if (status !== 0) throw fail(`${obstacle} ${classify(stderr) ?? failureReason(stderr, status)}`);

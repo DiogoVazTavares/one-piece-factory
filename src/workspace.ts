@@ -9,6 +9,7 @@ import {
   canonical, factoryHome, releaseClaim, runPaths, saveRun, startRun, storageError,
   withBranchLock, WorkspaceError, type ReadyRun,
 } from "./run-store";
+import { stepFailure } from "./supervisor";
 export { ExistingWorkError, factoryHome, loadRun, WorkspaceError, type RunRecord, type RunState } from "./run-store";
 
 export class BranchCollisionError extends WorkspaceError {}
@@ -116,15 +117,15 @@ async function prepareRun(home: string, checkout: string, issue: EligibleIssue, 
     if (head !== commit) throw new WorkspaceError("The new worktree did not start at the fetched commit.");
     return await saveRun<ReadyRun>(home, { ...run, base, state: "ready", lastCompletedStep: "created worktree" }, now);
   } catch (error) {
-    const reason = storageError(error).message;
+    const failure = stepFailure(step, error, storageError(error).message);
     // Without a workspace there is no work to protect, so a later submission may try again.
     if (!existsSync(run.workspace.path)) {
       if (fetched) await git(checkout, ["update-ref", "-d", ref], "Cannot remove the factory base ref.").catch(() => undefined);
       await releaseClaim(started.claim, runId);
     }
     // A second storage failure must not mask the step that originally failed.
-    await saveRun(home, { ...run, state: "failed", failure: { step, reason } }, now).catch(() => undefined);
-    throw new WorkspaceError(reason, runId, started.record);
+    await saveRun(home, { ...run, state: "failed", failure }, now).catch(() => undefined);
+    throw new WorkspaceError(failure.reason, runId, started.record, { cause: error });
   }
 }
 

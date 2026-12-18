@@ -1,10 +1,12 @@
 import { checkEligibility, EligibilityError } from "./eligibility";
-import { ExistingWorkError, prepareWorkspace, WorkspaceError } from "./workspace";
+import { ExistingWorkError, loadRun, prepareWorkspace, WorkspaceError } from "./workspace";
 import { version } from "../package.json";
-import { parseArguments, UsageError } from "./arguments";
+import { existsSync } from "node:fs";
+import { parseArguments, UsageError, type Command } from "./arguments";
 import { printable, printableLine as line } from "./printable";
 import { ImplementationError, implementIssue, type ImplementationResult } from "./implement";
 import { createProgress, progressMode } from "./progress";
+import { createSupervisor, RUN_DEADLINE_MS, RunStopped, stopOf, supervise, type StopReason, type Supervisor } from "./supervisor";
 
 export const HELP = `One Piece Factory — turn one GitHub issue into a draft pull request.
 
@@ -23,15 +25,17 @@ Options:
   -h, --help        Show this help (also available after run).
   -v, --version     Show the installed version.
 
-Runs stay in the foreground. Ctrl+C cancels a run; the planned runner will
-stop its processes and save the outcome and any unsuccessful work.
+Runs stay in the foreground and stop after 60 minutes from submission. Ctrl+C
+or exhausted Codex quota also stops a run. The factory then stops every process
+it started, records the reason and last completed step, keeps the workspace and
+exits unsuccessfully. Codex never falls back to another provider or API key.
 
 This release checks eligibility, prepares an isolated worktree with a run
 record under ~/.one-piece (or ONE_PIECE_HOME) and gives the issue to one
 restricted Codex session. Progress goes to stderr. The factory commits the
 agent's proposed change locally, or reports the agent's one question, and keeps
-the workspace. Verification, publication, restart, attribution and
-cancellation handling will arrive later.
+the workspace. Verification, publication, restart and attribution will
+arrive later.
 `;
 
 const indent = (text: string) => printable(text).trim().split("\n").map(line => `    ${line}`).join("\n");
@@ -69,32 +73,88 @@ function report(result: ImplementationResult) {
   return 1;
 }
 
-export async function main(args: readonly string[]): Promise<number> {
+const STOPPING: Record<StopReason, string> = {
+  interrupted: "Interrupted: stopping every process the run started",
+  deadline: "Deadline reached: stopping every process the run started",
+  quota: "Codex usage limit reached: stopping every process the run started",
+};
+
+/** Reports a stopped run from its record, which the failing step has already written. */
+async function reportStop(stop: RunStopped, error: unknown, stage: string, supervisor: Supervisor) {
+  const recorded = error instanceof ImplementationError || error instanceof WorkspaceError ? error : null;
+  const run = recorded?.runId ? await loadRun(recorded.runId).catch(() => null) : null;
+  if (!run) {
+    diagnostic(`Stopped while ${stage}: ${stop.message} No work was started.`);
+  } else {
+    const failure = run.state === "failed" ? run.failure : null;
+    const uncertain = failure?.uncertainRemoteEffects ?? supervisor.uncertainRemoteEffects;
+    const workspace = existsSync(run.workspace.path) ? `Workspace preserved: ${run.workspace.path}.` : "No workspace was created.";
+    diagnostic(`Run ${run.runId} stopped while ${failure?.step ?? stage}: ${failure?.reason ?? stop.message}`
+      + ` Last completed step: ${run.lastCompletedStep}. ${workspace}`
+      + ` Uncertain remote effects: ${uncertain.length ? uncertain.join("; ") : "none"}. Record: ${recorded!.recordPath}.`);
+  }
+  return stop.reason === "interrupted" ? 130 : 1;
+}
+
+export type MainOptions = {
+  /** The whole run's time limit from submission. Tests use a short one. */
+  deadlineMs?: number;
+};
+
+async function submit(command: Extract<Command, { kind: "run" }>, options: MainOptions): Promise<number> {
+  const progress = createProgress({
+    mode: progressMode({ verbose: command.verbose, terminal: process.stderr.isTTY === true }),
+    write: text => process.stderr.write(text), columns: process.stderr.columns,
+  });
+  const supervisor = createSupervisor({
+    deadline: new Date(Date.now() + (options.deadlineMs ?? RUN_DEADLINE_MS)),
+    onStop: reason => progress.step(STOPPING[reason]),
+  });
+  let interrupts = 0;
+  const interrupt = () => {
+    // A second interrupt skips recording; the exit hook still stops every process.
+    if (++interrupts > 1) {
+      progress.done();
+      diagnostic("Stopped immediately. The run record may not show this interruption.");
+      process.exit(130);
+    }
+    supervisor.stop("interrupted");
+  };
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+  for (const signal of signals) process.on(signal, interrupt);
+  let stage = "checking issue eligibility";
+  try {
+    const result: ImplementationResult = await supervise(supervisor, async () => {
+      progress.step("Checking issue eligibility");
+      const issue = await checkEligibility(command.issue);
+      console.log(line(`Eligible: ${issue.url} — ${issue.title}`));
+      stage = "preparing the workspace";
+      progress.step("Preparing an isolated workspace");
+      const run = await prepareWorkspace(issue);
+      console.log(line(`Run ${run.runId}: workspace ${run.workspace.path}`));
+      console.log(line(`Base: ${run.base.remote}/${run.base.branch} at ${run.base.commit}`));
+      return implementIssue(run, { progress });
+    });
+    progress.done();
+    return report(result);
+  } catch (error) {
+    progress.done();
+    const stop = stopOf(error) ?? (supervisor.stopped ? new RunStopped(supervisor.stopped) : null);
+    if (!stop) throw error;
+    return await reportStop(stop, error, stage, supervisor);
+  } finally {
+    supervisor.close();
+    for (const signal of signals) process.off(signal, interrupt);
+  }
+}
+
+export async function main(args: readonly string[], options: MainOptions = {}): Promise<number> {
   try {
     const command = parseArguments(args);
     switch (command.kind) {
       case "help": console.log(HELP); return 0;
       case "version": console.log(version); return 0;
-      case "run": {
-        const progress = createProgress({
-          mode: progressMode({ verbose: command.verbose, terminal: process.stderr.isTTY === true }),
-          write: text => process.stderr.write(text), columns: process.stderr.columns,
-        });
-        let result: ImplementationResult;
-        try {
-          progress.step("Checking issue eligibility");
-          const issue = await checkEligibility(command.issue);
-          console.log(line(`Eligible: ${issue.url} — ${issue.title}`));
-          progress.step("Preparing an isolated workspace");
-          const run = await prepareWorkspace(issue);
-          console.log(line(`Run ${run.runId}: workspace ${run.workspace.path}`));
-          console.log(line(`Base: ${run.base.remote}/${run.base.branch} at ${run.base.commit}`));
-          result = await implementIssue(run, { progress });
-        } finally {
-          progress.done();
-        }
-        return report(result);
-      }
+      case "run": return await submit(command, options);
     }
   } catch (error) {
     if (error instanceof EligibilityError) {

@@ -11,10 +11,9 @@ import { IsolationError, preparePolicy, type PolicyOptions } from "./execution-p
 import { commitHandoff, HANDOFF_SCHEMA, HandoffError, parseHandoff, type ChangeHandoff } from "./handoff";
 import type { Progress } from "./progress";
 import { canonical, factoryHome, loadRun, runPaths, saveRun, WorkspaceError, type ClarificationRun, type ReadyRun, type RunRecord } from "./run-store";
+import { checkpoint, currentSupervisor, RUN_DEADLINE_MS, RunStopped, stepFailure } from "./supervisor";
 import { existingBranches } from "./workspace";
-
-/** One deadline covers the whole run, measured from its creation. */
-export const RUN_DEADLINE_MS = 60 * 60_000;
+export { RUN_DEADLINE_MS } from "./supervisor";
 
 export class ImplementationError extends Error {
   constructor(message: string, readonly runId: string, readonly recordPath: string, readonly step: string,
@@ -34,12 +33,12 @@ export type ImplementOptions = {
   /** Where to find Codex and the caller's toolchains. */
   policy?: Omit<PolicyOptions, "home">;
   preferences?: Partial<Preferences>;
-  /** Defaults to RUN_DEADLINE_MS after the run was created. */
+  /** Defaults to the supervising run's deadline, or RUN_DEADLINE_MS after the run was created. */
   deadline?: Date;
   readComments?: (repository: ReadyRun["repository"], issue: number) => Promise<IssueComment[]>;
 };
 
-const KNOWN = [AgentError, BriefError, IsolationError, HandoffError, WorkspaceError, EligibilityError];
+const KNOWN = [AgentError, BriefError, IsolationError, HandoffError, WorkspaceError, EligibilityError, RunStopped];
 
 async function readSnapshot(path: string): Promise<IssueSnapshot> {
   const data = JSON.parse(await readFile(path, "utf8")) as IssueSnapshot;
@@ -54,13 +53,16 @@ export async function implementIssue(prepared: ReadyRun, options: ImplementOptio
   const home = await canonical(options.home ?? factoryHome());
   const { runId } = prepared;
   const paths = runPaths(home, runId);
-  const deadline = options.deadline ?? new Date(Date.parse(prepared.createdAt) + RUN_DEADLINE_MS);
+  const deadline = options.deadline ?? currentSupervisor()?.deadline ?? new Date(Date.parse(prepared.createdAt) + RUN_DEADLINE_MS);
   let step = "preparing the restrictions";
+  // Each step starts only while the run may continue.
+  const advance = (next: string) => { step = next; checkpoint(); };
   try {
+    checkpoint();
     progress?.step("Preparing the restricted environment");
     const policy = await preparePolicy(prepared, { ...options.policy, home });
 
-    step = "reading the issue";
+    advance("reading the issue");
     const issue = await readSnapshot(prepared.issue.snapshot);
     const readComments = options.readComments ?? readIssueComments;
     const comments = await readComments(prepared.repository, prepared.issue.number);
@@ -69,20 +71,20 @@ export async function implementIssue(prepared: ReadyRun, options: ImplementOptio
       const repository = dependencyRepository(prepared.repository.host, dependency);
       dependencies.push({ ...dependency, comments: await readComments(repository, dependency.number) });
     }
-    step = "listing existing branches";
+    advance("listing existing branches");
     const occupied = await existingBranches(prepared);
-    step = "building the brief";
+    advance("building the brief");
     const prompt = buildBrief({ repository: prepared.repository.nameWithOwner, issue, comments, dependencies, occupied, deadline, now: now() });
     await writeFile(join(paths.directory, "brief.md"), prompt, { mode: 0o600 });
 
-    step = "running Codex";
+    advance("running Codex");
     progress?.step("Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex");
     const { result } = await runAgent(runId, policy, {
       prompt, schema: HANDOFF_SCHEMA, home, now, deadline, ...(options.preferences ? { preferences: options.preferences } : {}),
       onEvent: event => progress?.event(event),
     });
 
-    step = "validating the agent's result";
+    advance("validating the agent's result");
     progress?.step("Validating the agent's result");
     const handoff = parseHandoff(result);
     if (handoff.outcome === "question") {
@@ -94,19 +96,19 @@ export async function implementIssue(prepared: ReadyRun, options: ImplementOptio
       return { outcome: "question", run, record: paths.record, question: handoff.question, summary: handoff.summary };
     }
 
-    step = "committing the candidate";
+    advance("committing the candidate");
     progress?.step(`Checking the proposed files and committing them on ${handoff.branch}`);
     const run = await commitHandoff(runId, handoff, policy, { home, now, deadline });
     return { outcome: "candidate", run, record: paths.record, handoff };
   } catch (error) {
     const known = KNOWN.some(type => error instanceof type);
-    const reason = known ? (error as Error).message : "The run stopped unexpectedly.";
+    const failure = stepFailure(step, error, known ? (error as Error).message : "The run stopped unexpectedly.");
     let latest: RunRecord | null = await loadRun(runId, { home }).catch(() => null);
     // A handoff that fails after creating its branch has already recorded the failure.
     if (latest?.state === "ready") {
-      latest = await saveRun(home, { ...latest, state: "failed", failure: { step, reason } } as RunRecord, now).catch(() => latest);
+      latest = await saveRun(home, { ...latest, state: "failed", failure } as RunRecord, now).catch(() => latest);
     }
-    throw new ImplementationError(reason, runId, paths.record, latest?.state === "failed" ? latest.failure.step : step,
+    throw new ImplementationError(failure.reason, runId, paths.record, latest?.state === "failed" ? latest.failure.step : step,
       latest?.lastCompletedStep ?? prepared.lastCompletedStep, prepared.workspace.path, { cause: error });
   }
 }

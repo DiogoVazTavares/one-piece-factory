@@ -166,11 +166,20 @@ test("stops and records the step when the issue cannot be read, the deadline pas
 }, SLOW);
 
 /** A stateless GitHub CLI stand-in for an eligible issue with a resolved dependency. */
-async function fakeGitHub(directory: string) {
+async function fakeGitHub(directory: string, options: { hang?: boolean } = {}) {
   await mkdir(directory);
   const gh = join(directory, "gh");
   await writeFile(gh, `#!${process.execPath} --no-env-file
 const args = process.argv.slice(2);
+if (${options.hang === true}) {
+  // Never answers, with a child and grandchild of its own.
+  const { existsSync, readFileSync, writeFileSync } = require("node:fs");
+  const here = ${JSON.stringify(directory)};
+  const child = require("node:child_process").spawn("/bin/sh", ["-c", "sleep 300 & echo $! > grandchild.pid; wait"], { cwd: here, stdio: "ignore" });
+  writeFileSync(here + "/child.pid", String(child.pid));
+  writeFileSync(here + "/gh.pid", String(process.pid));
+  setInterval(() => {}, 1000);
+} else {
 const connection = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } };
 let reply;
 if (args[0] === 'repo') reply = { nameWithOwner: 'example/project', url: ${JSON.stringify(url)} };
@@ -180,6 +189,7 @@ else if (args.some(a => a.includes('/issues/41/comments'))) reply = [[{ user: { 
 else if (args.some(a => a.includes('/comments'))) reply = [[{ user: { login: 'maintainer' }, created_at: '2026-12-18T00:00:00Z', body: 'Totals must start at zero.' }]];
 else reply = { number: 42, title: 'Totals are off by one', body: 'The total of 2 and 3 is 6.', html_url: ${JSON.stringify(`${url}/issues/42`)}, state: 'open', labels: [], user: { login: 'maintainer' }, issue_dependencies_summary: { total_blocked_by: 1 } };
 console.log(JSON.stringify(reply));
+}
 `);
   await chmod(gh, 0o755);
 }
@@ -302,4 +312,114 @@ test("oversized discussion stops before Codex and records an actionable reason",
   await expect(implementIssue(f.run, { ...f.options, readComments })).rejects.toThrow("discussion exceeds");
   expect(await f.calls()).toEqual([]);
   expect((await loadRun(f.run.runId, { home: f.home })).failure?.reason).toContain("Shorten");
+}, SLOW);
+
+const cli = resolve(import.meta.dir, "../src/cli.ts");
+
+function alive(pid: number) {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+async function until(condition: () => boolean, ms = 20_000) {
+  const end = Date.now() + ms;
+  while (!condition()) {
+    if (Date.now() > end) throw new Error("timed out waiting");
+    await Bun.sleep(20);
+  }
+}
+
+/** Waits for the stand-ins to record the process IDs of themselves and their descendants. */
+async function processIDs(directory: string, names: string[]) {
+  const read = (name: string) => existsSync(join(directory, name)) ? Number(require("node:fs").readFileSync(join(directory, name), "utf8").trim()) : 0;
+  await until(() => names.every(name => read(name) > 0));
+  return names.map(read);
+}
+
+/** Starts `one-piece run 42` with a controlled deadline, without waiting for it to finish. */
+async function launch(scenario: Record<string, unknown>, options: { deadlineMs?: number; hangGitHub?: boolean } = {}) {
+  const f = await checkoutFixture(temporary, { files: FILES });
+  const fake = await installFakeCodex(f.root, scenario);
+  const ghBin = join(f.root, "gh-bin");
+  await fakeGitHub(ghBin, { hang: options.hangGitHub === true });
+  const before = await checkoutState(f.checkout);
+  const script = `import { main } from ${JSON.stringify(cli)};\nprocess.exitCode = await main(["run", "42"], { deadlineMs: ${options.deadlineMs ?? 3_600_000} });`;
+  const child = Bun.spawn([process.execPath, "--no-env-file", "-e", script], {
+    cwd: f.checkout, stdout: "pipe", stderr: "pipe",
+    // An API key in the caller's environment must never become a fallback.
+    env: { ...process.env, PATH: `${fake.bin}:${ghBin}:${process.env.PATH}`, ONE_PIECE_HOME: f.home, CODEX_HOME: fake.codexHome, OPENAI_API_KEY: "sk-PRIVATE_KEY" },
+  });
+  const output = Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+  const finished = async () => { const [status, stdout, stderr] = await output; return { status, stdout, stderr }; };
+  return { ...f, ...fake, ghBin, child, before, finished };
+}
+
+const STOPPED = /Run (\S+) stopped while running Codex: (.+?) Last completed step: created worktree\. Workspace preserved: (\S+)\. Uncertain remote effects: none\. Record: (\S+run\.json)\./;
+
+/** The stopped run kept its record, its workspace and the agent's edits, and nothing outside it changed. */
+async function expectPreserved(r: Awaited<ReturnType<typeof launch>>, stderr: string, stoppedBy: string, reason: string) {
+  const match = STOPPED.exec(stderr);
+  expect(match?.[2]).toBe(reason);
+  const run = await loadRun(match![1]!, { home: r.home });
+  expect(run).toMatchObject({ state: "failed", lastCompletedStep: "created worktree", failure: { step: "running Codex", reason, stoppedBy, uncertainRemoteEffects: [] } });
+  expect(match![3]).toBe(run.workspace.path);
+  expect(match![4]).toBe(join(r.home, "runs", run.runId, "run.json"));
+  expect(run.agent).toMatchObject({ sessionId: SESSION, failure: reason, exit: { signal: "SIGKILL" } });
+  expect(await readFile(join(run.workspace.path, "total.js"), "utf8")).toBe(FIXED);
+  expect(await git(run.workspace.path, "rev-parse", "HEAD")).toBe(run.base!.commit);
+  expect(await checkoutState(r.checkout)).toEqual(r.before);
+}
+
+test("Ctrl+C stops Codex with its child and grandchild, records the stop and keeps the work", async () => {
+  const r = await launch({ hang: true, edits: { "total.js": FIXED }, events: [started] });
+  const pids = await processIDs(r.bin, ["codex.pid", "child.pid", "grandchild.pid"]);
+  expect(pids.every(alive)).toBe(true);
+  r.child.kill("SIGINT");
+  const result = await r.finished();
+  expect(result.status).toBe(130);
+  expect(result.stderr).toContain("] Interrupted: stopping every process the run started\n");
+  await until(() => !pids.some(alive));
+  expect(result.stdout).not.toContain("Candidate:");
+  await expectPreserved(r, result.stderr, "interrupted", "The run was interrupted.");
+}, SLOW);
+
+test("the run's deadline, counted from submission, stops a session that never finishes", async () => {
+  const started = Date.now();
+  const r = await launch({ hang: true, edits: { "total.js": FIXED }, events: [{ type: "thread.started", thread_id: SESSION }] }, { deadlineMs: 8_000 });
+  const pids = await processIDs(r.bin, ["codex.pid", "child.pid", "grandchild.pid"]);
+  const result = await r.finished();
+  expect(Date.now() - started).toBeLessThan(30_000);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("] Deadline reached: stopping every process the run started\n");
+  await until(() => !pids.some(alive));
+  await expectPreserved(r, result.stderr, "deadline", "The run's deadline passed.");
+}, SLOW);
+
+test("exhausted quota stops the session at once without retrying or falling back to an API key", async () => {
+  const limit = { type: "error", message: "You've hit your usage limit. PRIVATE_DIAGNOSTIC" };
+  const r = await launch({ hang: true, edits: { "total.js": FIXED }, events: [started, limit] });
+  const pids = await processIDs(r.bin, ["codex.pid", "child.pid", "grandchild.pid"]);
+  const result = await r.finished();
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("] Codex usage limit reached: stopping every process the run started\n");
+  expect(result.stderr).not.toContain("PRIVATE_");
+  await until(() => !pids.some(alive));
+  await expectPreserved(r, result.stderr, "quota", "Codex usage limit reached. No other provider or API key is used; try again after it resets. The workspace is preserved.");
+  const execs = (await r.calls()).filter(call => call.args[0] === "exec");
+  expect(execs).toHaveLength(1);
+  expect(execs[0]!.args).toContain('forced_login_method="chatgpt"');
+  expect(execs[0]!.args).toContain('model_provider="openai"');
+  expect(JSON.stringify((await r.calls()).map(call => call.env))).not.toContain("PRIVATE_KEY");
+}, SLOW);
+
+test("Ctrl+C during the eligibility check stops GitHub CLI and its descendants before any work starts", async () => {
+  const r = await launch({}, { hangGitHub: true });
+  const pids = await processIDs(r.ghBin, ["gh.pid", "child.pid", "grandchild.pid"]);
+  r.child.kill("SIGINT");
+  const result = await r.finished();
+  expect(result.status).toBe(130);
+  expect(result.stderr).toContain("Stopped while checking issue eligibility: The run was interrupted. No work was started.");
+  await until(() => !pids.some(alive));
+  expect(existsSync(join(r.home, "runs"))).toBe(false);
+  expect(await r.calls()).toEqual([]);
+  expect(await checkoutState(r.checkout)).toEqual(r.before);
 }, SLOW);
