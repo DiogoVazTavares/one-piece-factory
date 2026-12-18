@@ -1,7 +1,8 @@
-// Hands one prepared run to a single Codex session and turns its answer into either a committed
-// candidate or one recorded question. The agent engineers the change; the factory supplies the
-// brief, enforces the restrictions and deadline, validates the result and owns every Git write.
-// Any stop keeps the workspace and records the step and a factory-written reason.
+// Hands one prepared run to a single Codex session and turns its answer into either a committed,
+// independently verified candidate or one recorded question. The agent engineers the change; the
+// factory supplies the brief, enforces the restrictions and deadline, validates the result, owns
+// every Git write and runs the checks itself. Any stop keeps the workspace and records the step
+// and a factory-written reason.
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AgentError, runAgent, type Preferences } from "./agent";
@@ -10,8 +11,9 @@ import { dependencyRepository, EligibilityError, readIssueComments, type IssueCo
 import { IsolationError, preparePolicy, type PolicyOptions } from "./execution-policy";
 import { commitHandoff, HANDOFF_SCHEMA, HandoffError, parseHandoff, type ChangeHandoff } from "./handoff";
 import type { Progress } from "./progress";
-import { canonical, factoryHome, loadRun, runPaths, saveRun, WorkspaceError, type ClarificationRun, type ReadyRun, type RunRecord } from "./run-store";
+import { canonical, factoryHome, loadRun, runPaths, saveRun, WorkspaceError, type ClarificationRun, type FailedRun, type ReadyRun, type RunRecord } from "./run-store";
 import { checkpoint, currentSupervisor, RUN_DEADLINE_MS, RunStopped, stepFailure } from "./supervisor";
+import { VerificationError, verifyCandidate, type Verification } from "./verify";
 import { existingBranches } from "./workspace";
 export { RUN_DEADLINE_MS } from "./supervisor";
 
@@ -23,7 +25,8 @@ export class ImplementationError extends Error {
 }
 
 export type ImplementationResult =
-  | { outcome: "candidate"; run: ReadyRun; record: string; handoff: ChangeHandoff }
+  /** A committed candidate and the factory's verification of it. A rejected candidate leaves the run failed. */
+  | { outcome: "candidate"; run: ReadyRun | FailedRun; record: string; handoff: ChangeHandoff; verification: Verification }
   | { outcome: "question"; run: ClarificationRun; record: string; question: string; summary: string };
 
 export type ImplementOptions = {
@@ -38,7 +41,7 @@ export type ImplementOptions = {
   readComments?: (repository: ReadyRun["repository"], issue: number) => Promise<IssueComment[]>;
 };
 
-const KNOWN = [AgentError, BriefError, IsolationError, HandoffError, WorkspaceError, EligibilityError, RunStopped];
+const KNOWN = [AgentError, BriefError, IsolationError, HandoffError, WorkspaceError, EligibilityError, VerificationError, RunStopped];
 
 async function readSnapshot(path: string): Promise<IssueSnapshot> {
   const data = JSON.parse(await readFile(path, "utf8")) as IssueSnapshot;
@@ -100,9 +103,18 @@ export async function implementIssue(prepared: ReadyRun, options: ImplementOptio
 
     advance("committing the candidate");
     progress?.step(`Checking the proposed files and committing them on ${handoff.branch}`);
-    const run = await commitHandoff(runId, handoff, policy, { home, now, deadline });
+    await commitHandoff(runId, handoff, policy, { home, now, deadline });
+
+    advance("verifying the candidate");
+    progress?.step("Verifying the candidate independently in clean copies");
+    const verification = await verifyCandidate(runId, handoff, { home, now, deadline, ...(progress ? { progress } : {}), ...(options.policy ? { policy: options.policy } : {}) });
     checkpoint();
-    return { outcome: "candidate", run, record: paths.record, handoff };
+    let run = await loadRun(runId, { home }) as ReadyRun | FailedRun;
+    // Correcting a rejected candidate comes with #8; until then the run stops here.
+    if (verification.outcome !== "verified" && run.state === "ready") {
+      run = await saveRun<FailedRun>(home, { ...run, state: "failed", failure: { step, reason: `Independent verification rejected the candidate: ${verification.reasons[0]}` } }, now);
+    }
+    return { outcome: "candidate", run, record: paths.record, handoff, verification };
   } catch (error) {
     const known = KNOWN.some(type => error instanceof type);
     const failure = stepFailure(step, error, known ? (error as Error).message : "The run stopped unexpectedly.");

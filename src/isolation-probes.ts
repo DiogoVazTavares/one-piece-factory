@@ -43,7 +43,8 @@ export async function confirmIsolation(policy: ExecutionPolicy, run: ReadyRun, o
   const home = await canonical(options.home ?? factoryHome());
   const name = `one-piece-probe-${randomBytes(12).toString("hex")}`;
   const ref = `refs/one-piece/probes/${name}`;
-  const { gitDir, commonDir } = await gitDirectories(policy.workspace);
+  // A clean copy for verification has no Git directory of its own: probe the run's.
+  const { gitDir, commonDir } = await gitDirectories(run.workspace.path);
   const checkout = await realpath(run.checkout);
   const expected = new Map<string, ProbeResult["expected"]>();
   const args: string[] = [];
@@ -70,6 +71,17 @@ export async function confirmIsolation(policy: ExecutionPolicy, run: ReadyRun, o
     if (file !== ".git" && (await stat(path).catch(() => null))?.isFile()) {
       probe("checkout-read", "denied", "can_read", path);
       break;
+    }
+  }
+  // Checks on a clean copy must not reach the agent's worktree and its uncommitted edits.
+  if (policy.workspace !== run.workspace.path) {
+    probe("agent-workspace-write", "denied", "can_write", join(run.workspace.path, name));
+    for (const file of (await readdir(run.workspace.path)).sort()) {
+      const path = join(run.workspace.path, file);
+      if (file !== ".git" && (await stat(path).catch(() => null))?.isFile()) {
+        probe("agent-workspace-read", "denied", "can_read", path);
+        break;
+      }
     }
   }
   for (const path of credentialPaths(policy.user, policy.codexHome).filter(existsSync)) {
@@ -100,7 +112,7 @@ export async function confirmIsolation(policy: ExecutionPolicy, run: ReadyRun, o
     if (failed.length) throw new IsolationError(`Restrictions could not be confirmed (${failed.map(r => r.name + " " + r.observed).join(", ")}). Nothing was run.`);
     return results;
   } finally {
-    for (const directory of [policy.workspace, policy.tmp, checkout, gitDir, commonDir, policy.codexConfig, "/tmp"]) {
+    for (const directory of [policy.workspace, policy.tmp, checkout, gitDir, commonDir, policy.codexConfig, run.workspace.path, "/tmp"]) {
       await rm(join(directory, name), { force: true });
     }
     await factoryGit([`--git-dir=${policy.gitView}`, "update-ref", "-d", ref], "Cannot clean up the probe ref.", 30_000, {

@@ -9,7 +9,7 @@ export async function factoryGit(args: string[], obstacle: string, timeout: numb
   const remote = args[0] === "ls-remote" || args[0] === "fetch";
   const local = { ...options, localOnly: true };
   const overrides: string[] = [];
-  if (["worktree", "switch", "status", "add", "diff", "commit", "diff-tree"].includes(args[0]!)) {
+  if (["worktree", "switch", "status", "add", "diff", "commit", "diff-tree", "read-tree", "checkout-index"].includes(args[0]!)) {
     const keys = await runCommand([...prefix, "config", "--null", "--name-only", "--list"], "Cannot inspect Git settings.", timeout, local);
     const filters = new Set<string>();
     for (const key of keys.split("\0")) {
