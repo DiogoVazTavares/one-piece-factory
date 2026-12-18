@@ -5,10 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EligibilityError, type IssueComment } from "../src/eligibility";
 import { implementIssue } from "../src/implement";
-import {
-  attributionPreference, closesIssue, githubCLI, PublicationError, publishCandidate, pullRequestBody, summarizeCi,
-  type GitHub, type PullRequest,
-} from "../src/publish";
+import { attributionPreference, PublicationError, publishCandidate } from "../src/publish";
+import { closesIssue, pullRequestBody } from "../src/draft-body";
+import { githubCLI, summarizeCi, type GitHub, type PullRequest } from "../src/publication-github";
 import { loadRun } from "../src/workspace";
 import { checkoutState, commit, eligible, git, installFakeCodex, preparedRun, SESSION, url } from "./support";
 

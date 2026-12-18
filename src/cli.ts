@@ -9,7 +9,8 @@ import { createProgress, progressMode } from "./progress";
 import { comparisonText } from "./verification-evidence";
 import type { Execution, TestRun, Verification } from "./verify";
 import { createSupervisor, RUN_DEADLINE_MS, RunStopped, stopOf, supervise, type StopReason, type Supervisor } from "./supervisor";
-import { ciText, PublicationError, publishCandidate, type PublicationResult } from "./publish";
+import { ciText } from "./publication-github";
+import { PublicationError, publishCandidate, type PublicationResult } from "./publish";
 
 export const HELP = `One Piece Factory — turn one GitHub issue into a draft pull request.
 
