@@ -1,4 +1,5 @@
 import { checkEligibility, EligibilityError } from "./eligibility";
+import { ExistingWorkError, prepareWorkspace, WorkspaceError } from "./workspace";
 import { version } from "../package.json";
 import { parseArguments, UsageError } from "./arguments";
 
@@ -22,8 +23,9 @@ Options:
 Runs stay in the foreground. Ctrl+C cancels a run; the planned runner will
 stop its processes and save the outcome and any unsuccessful work.
 
-This release checks GitHub issue eligibility. Run execution, restart, attribution
-and cancellation handling will arrive with the runner; no worktree or agent starts.
+This release checks eligibility and prepares an isolated worktree with a run
+record under ~/.one-piece (or ONE_PIECE_HOME). The agent, restart, attribution
+and cancellation handling will arrive with the runner.
 `;
 
 export async function main(args: readonly string[]): Promise<number> {
@@ -35,13 +37,25 @@ export async function main(args: readonly string[]): Promise<number> {
       case "run": {
         const issue = await checkEligibility(command.issue);
         console.log(`Eligible: ${issue.url} — ${issue.title}`);
-        console.error("Run execution is not implemented yet. No work was started.");
+        const run = await prepareWorkspace(issue);
+        console.log(`Run ${run.runId}: workspace ${run.workspace.path}`);
+        console.log(`Base: ${run.base.remote}/${run.base.branch} at ${run.base.commit}`);
+        console.error("Agent execution is not implemented yet. The workspace is preserved; resubmitting reports it as existing work.");
         return 1;
       }
     }
   } catch (error) {
     if (error instanceof EligibilityError) {
       console.error(`Cannot start: ${error.message} No work was started.`);
+      return 1;
+    }
+    if (error instanceof ExistingWorkError) {
+      console.error(`${error.message} No new work was started.`);
+      return 1;
+    }
+    if (error instanceof WorkspaceError) {
+      const record = error.runId ? ` Run ${error.runId} stopped; record: ${error.recordPath}.` : " No work was started.";
+      console.error(`Cannot prepare the workspace: ${error.message}${record}`);
       return 1;
     }
     if (!(error instanceof UsageError)) throw error;
