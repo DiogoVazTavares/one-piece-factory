@@ -45,6 +45,20 @@ export type Candidate = { branch: string; commit: string; files: string[] };
  */
 export type VerificationSummary = { attempt: number; candidate: string; outcome: "verified" | "rejected"; file: string };
 
+/**
+ * The run's one correction: the rejected verification returned to the recorded Codex session.
+ * Its presence means the opportunity was used, so no further repair cycle starts.
+ */
+export type CorrectionRecord = {
+  sessionId: string;
+  /** The candidate commit and verification attempt the agent was asked to correct. */
+  rejected: { candidate: string; attempt: number };
+  requestedAt: string;
+  /** The factory's feedback, as sent to the session. */
+  feedbackFile: string;
+  agent: AgentRecord | null;
+};
+
 type RunDetails = {
   schema: 1;
   runId: string;
@@ -62,6 +76,7 @@ type RunDetails = {
   /** The unsuccessful attempt this run restarted, if any. That attempt is left untouched. */
   restartOf?: string | null;
   verification?: VerificationSummary | null;
+  correction?: CorrectionRecord | null;
 };
 
 export type ReadyRun = RunDetails & { state: "ready"; base: Base; failure: null };
@@ -183,6 +198,15 @@ function isBase(value: unknown, runId: string): value is Base {
     && value.ref === `refs/one-piece/runs/${runId}/base`;
 }
 
+/** Codex session IDs are UUIDs. Anything else could name a different thread. */
+export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Where a session's events and result are kept: `agent/` for the first turn, `agent/correction/` for the correction. */
+export function agentDirectory(home: string, runId: string, correction = false) {
+  const directory = join(runPaths(home, runId).directory, "agent");
+  return correction ? join(directory, "correction") : directory;
+}
+
 function isAgent(value: unknown, directory: string): value is AgentRecord {
   if (!object(value)) return false;
   const { exit, usage } = value;
@@ -196,8 +220,8 @@ function isAgent(value: unknown, directory: string): value is AgentRecord {
     && object(exit) && (exit.status === null || count(exit.status)) && nullableText(exit.signal)
     && typeof exit.timedOut === "boolean" && (exit.status === null || exit.signal === null)
     && (usage === null || (object(usage) && count(usage.inputTokens) && count(usage.cachedInputTokens) && count(usage.outputTokens)))
-    && nullableText(value.failure) && value.eventsFile === join(directory, "agent", "events.jsonl")
-    && (value.resultFile === null || value.resultFile === join(directory, "agent", "result.json"));
+    && nullableText(value.failure) && value.eventsFile === join(directory, "events.jsonl")
+    && (value.resultFile === null || value.resultFile === join(directory, "result.json"));
 }
 
 function isFailure(value: unknown): value is Failure {
@@ -218,7 +242,15 @@ function isRun(value: unknown, home: string, runId: string): value is RunRecord 
   if (!object(workspace) || (workspace.branch !== null && !text(workspace.branch))
     || workspace.path !== workspacePath(home, repository.nameWithOwner, issue.number, runId)) return false;
   if (base !== null && !isBase(base, runId)) return false;
-  if (value.agent !== undefined && value.agent !== null && !isAgent(value.agent, runPaths(home, runId).directory)) return false;
+  if (value.agent !== undefined && value.agent !== null && !isAgent(value.agent, agentDirectory(home, runId))) return false;
+  const { correction } = value;
+  if (correction !== undefined && correction !== null && (!object(correction) || !text(correction.sessionId) || !SESSION_ID.test(correction.sessionId)
+    || !object(value.agent) || value.agent.sessionId !== correction.sessionId
+    || !object(correction.rejected) || !text(correction.rejected.candidate) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(correction.rejected.candidate)
+    || typeof correction.rejected.attempt !== "number" || !Number.isSafeInteger(correction.rejected.attempt) || correction.rejected.attempt <= 0
+    || !text(correction.requestedAt) || correction.feedbackFile !== join(agentDirectory(home, runId, true), "feedback.md")
+    || (correction.agent !== null && (!isAgent(correction.agent, agentDirectory(home, runId, true))
+      || (correction.agent.failure === null && correction.agent.sessionId !== correction.sessionId))))) return false;
   const { candidate } = value;
   if (candidate !== undefined && candidate !== null && (!object(candidate) || candidate.branch !== workspace.branch
     || !text(candidate.commit) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(candidate.commit)

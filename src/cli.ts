@@ -36,9 +36,11 @@ This release checks eligibility, prepares an isolated worktree with a run
 record under ~/.one-piece (or ONE_PIECE_HOME) and gives the issue to one
 restricted Codex session. Progress goes to stderr. The factory commits the
 agent's proposed change locally and verifies it independently in clean copies,
-or reports the agent's one question, and keeps the workspace. A repeat
-submission reports existing work; --restart begins a new run and workspace once
-the latest run has stopped, leaving it untouched. Correction, publication and
+or reports the agent's one question, and keeps the workspace. A rejected
+candidate goes back to the same Codex session once for correction, and the
+corrected commit is verified again from scratch. A repeat submission reports
+existing work; --restart begins a new run and workspace once the latest run
+has stopped, leaving it untouched. Publication and
 attribution will arrive later.
 `;
 
@@ -51,8 +53,8 @@ const observed = (execution: Execution | null) => !execution ? "not run"
 const testRun = (run: TestRun) => `${run.result.replace("-", " ")} (${observed(run.execution)})`;
 
 /** What the factory itself ran and observed, kept apart from the agent's report. */
-function verificationReport(verification: Verification) {
-  console.log(`Independent verification (run by the factory) of ${verification.candidate} against base ${verification.base}:`);
+function verificationReport(verification: Verification, title = "Independent verification") {
+  console.log(`${title} (run by the factory) of ${verification.candidate} against base ${verification.base}:`);
   for (const copy of verification.copies) {
     const setup = copy.setup.length ? ` · setup: ${copy.setup.map(execution => observed(execution)).join(", ")}` : "";
     console.log(`  Clean copy ${copy.label} (tree ${copy.tree})${setup}`);
@@ -106,12 +108,18 @@ function report(result: ImplementationResult) {
   console.log(`  Self-review:\n${indent(handoff.selfReview)}`);
   console.log(`  Risks:${handoff.risks.length ? `\n${handoff.risks.map(risk => `  - ${line(risk)}`).join("\n")}` : " none reported"}`);
   console.log(`Suggested pull request: ${line(handoff.pullRequest.title)}`);
-  verificationReport(result.verification);
+  const { correction } = result;
+  if (correction) {
+    verificationReport(correction.rejected, "First verification, before the correction");
+    console.log(`Correction: the rejection went back to Codex session ${run.correction?.sessionId ?? "(unknown)"}; the factory committed its edits as ${candidate.commit} and discarded the earlier evidence.`);
+  }
+  verificationReport(result.verification, correction ? "Verification of the corrected candidate" : "Independent verification");
   if (result.verification.outcome === "verified") {
     diagnostic(`Run ${run.runId}: the candidate passed independent verification. Publication is not implemented yet.`
       + ` The candidate commit and workspace are preserved: ${run.workspace.path}. Record: ${result.record}.`);
   } else {
-    diagnostic(`Run ${run.runId} stopped: independent verification rejected the candidate, so it will not be published.`
+    diagnostic(`Run ${run.runId} stopped: independent verification rejected the ${correction ? "corrected " : ""}candidate, so it will not be published.`
+      + (run.state === "failed" ? ` ${run.failure.reason}` : "")
       + ` The candidate commit and workspace are preserved: ${run.workspace.path}. Record: ${result.record}.`);
   }
   return 1;

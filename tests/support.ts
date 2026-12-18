@@ -124,8 +124,9 @@ export const SESSION = "0190f2a4-1111-7222-8333-944455556666";
 
 /**
  * A scripted Codex CLI. It answers version and login checks, and for `exec` applies the scenario's
- * workspace edits (null deletes a file) and replays its events. Every call's arguments,
- * environment and input are appended to calls.jsonl.
+ * workspace edits (null deletes a file) and replays its events. `exec ... resume` plays the
+ * scenario's `resume` turn the same way. Every call's arguments, environment and input are
+ * appended to calls.jsonl.
  */
 const FAKE_CODEX = `#!${process.execPath} --no-env-file
 const { appendFileSync, existsSync, readFileSync, mkdirSync, rmSync, writeFileSync, writeSync } = require("node:fs");
@@ -157,27 +158,28 @@ if (args[0] === "sandbox") {
   process.exit(0);
 }
 if (args[0] === "exec") {
+  const turn = args.includes("resume") ? scenario.resume ?? {} : scenario;
   const rollout = join(process.env.CODEX_HOME, "sessions", "2026", "12", "18");
   mkdirSync(rollout, { recursive: true });
   writeFileSync(join(rollout, "rollout-2026-12-18T00-00-00-${SESSION}.jsonl"),
     JSON.stringify({ type: "session_meta", payload: { id: "${SESSION}" } }) + "\\n" +
     JSON.stringify({ type: "turn_context", payload: { model: "gpt-effective", effort: "high" } }) + "\\n");
-  for (const [path, content] of Object.entries(scenario.edits ?? {})) {
+  for (const [path, content] of Object.entries(turn.edits ?? {})) {
     const target = join(process.cwd(), path);
     if (content === null) rmSync(target);
     else { mkdirSync(dirname(target), { recursive: true }); writeFileSync(target, content); }
   }
-  if (scenario.hang) {
+  if (turn.hang) {
     // A real child with a grandchild, like a command the agent started, then no exit.
     const child = require("node:child_process").spawn("/bin/sh", ["-c", "sleep 300 & echo $! > grandchild.pid; wait"], { cwd: here, stdio: "ignore" });
     writeFileSync(join(here, "codex.pid"), String(process.pid));
     writeFileSync(join(here, "child.pid"), String(child.pid));
     while (!existsSync(join(here, "grandchild.pid")) || !readFileSync(join(here, "grandchild.pid"), "utf8").trim()) Bun.sleepSync(10);
   }
-  for (const event of scenario.events ?? []) writeSync(1, (typeof event === "string" ? event : JSON.stringify(event)) + "\\n");
-  if (scenario.hang) Bun.sleepSync(300_000);
-  if (scenario.sleep) Bun.sleepSync(scenario.sleep);
-  process.exit(scenario.exit ?? 0);
+  for (const event of turn.events ?? []) writeSync(1, (typeof event === "string" ? event : JSON.stringify(event)) + "\\n");
+  if (turn.hang) Bun.sleepSync(300_000);
+  if (turn.sleep) Bun.sleepSync(turn.sleep);
+  process.exit(turn.exit ?? 0);
 }
 process.exit(2);
 `;

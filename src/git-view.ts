@@ -52,3 +52,16 @@ export async function prepareHookView(run: ReadyRun, view: string, parent = run.
   await git(workspace, [`--git-dir=${view}`, "update-ref", ref, parent]);
   await git(workspace, [`--git-dir=${view}`, "symbolic-ref", "HEAD", ref]);
 }
+
+/**
+ * Points the view at the committed candidate on the run's branch, so `git status` and `git diff`
+ * show the agent only the edits it makes on top of that commit.
+ */
+export async function showCandidate(run: ReadyRun, view: string) {
+  const { candidate } = run;
+  if (!candidate || run.workspace.branch !== candidate.branch) throw new WorkspaceError("The run has no committed candidate to show.");
+  await snapshot(run, view, run.workspace.path, candidate.commit);
+  const ref = `refs/heads/${candidate.branch}`;
+  await git(run.workspace.path, [`--git-dir=${view}`, "update-ref", ref, candidate.commit]);
+  await git(run.workspace.path, [`--git-dir=${view}`, "symbolic-ref", "HEAD", ref]);
+}
