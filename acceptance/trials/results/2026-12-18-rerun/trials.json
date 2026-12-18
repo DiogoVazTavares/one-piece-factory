@@ -4,7 +4,7 @@
     "repo": "DiogoVazTavares/one-piece-acceptance-issue12-e-20261218",
     "model": "gpt-6.1-sol",
     "effort": "low",
-    "factoryCommit": "4accb8861fa01b420a8bc111ef139921b96d4b29",
+    "factoryCommit": "fb9292e91c09ab47775a547aca9a3a4204b35bec",
     "codexVersion": "0.178.0"
   },
   "trials": [
@@ -541,9 +541,11 @@
       "expected": "One actionable question. Nothing committed or published.",
       "mode": "live",
       "simulated": null,
-      "command": "one-piece run 3",
-      "startedAt": "2026-12-18T23:09:23.186Z",
-      "elapsedMs": 18321,
+      "model": "gpt-6.1-sol",
+      "effort": "low",
+      "command": "one-piece run 3 --restart",
+      "startedAt": "2026-12-18T23:50:17.297Z",
+      "elapsedMs": 32079,
       "exit": 1,
       "signal": null,
       "passed": true,
@@ -591,40 +593,40 @@
         "intact": true,
         "differences": [],
         "factoryRefsAdded": [
-          "refs/one-piece/runs/20261218T230927Z-dbb67e1c/base e7ea33c121613486a01ce5aada39bf4f7f250168"
+          "refs/one-piece/runs/20261218T235021Z-7c0ea14d/base e7ea33c121613486a01ce5aada39bf4f7f250168"
         ]
       },
       "runs": [
         {
-          "runId": "20261218T230927Z-dbb67e1c",
+          "runId": "20261218T235021Z-7c0ea14d",
           "state": "needs-clarification",
           "lastCompletedStep": "agent asked a question",
-          "restartOf": null,
+          "restartOf": "20261218T230927Z-dbb67e1c",
           "issueSnapshot": {
             "title": "Make the ledger nicer",
-            "snapshot": "<trial-root>/factory/runs/20261218T230927Z-dbb67e1c/issue.json"
+            "snapshot": "<trial-root>/factory/runs/20261218T235021Z-7c0ea14d/issue.json"
           },
           "base": {
             "remote": "origin",
             "branch": "main",
             "commit": "e7ea33c121613486a01ce5aada39bf4f7f250168",
-            "ref": "refs/one-piece/runs/20261218T230927Z-dbb67e1c/base"
+            "ref": "refs/one-piece/runs/20261218T235021Z-7c0ea14d/base"
           },
           "candidate": null,
           "workspace": {
-            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-3-20261218T230927Z-dbb67e1c",
+            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-3-20261218T235021Z-7c0ea14d",
             "branch": null
           },
           "workspaceExists": true,
           "agent": {
-            "sessionId": "01a28b6b-063f-7d33-b048-d1667c05b999",
+            "sessionId": "01a28b90-750e-7ea2-a7f2-cc7da3e3be06",
             "codexVersion": "0.178.0",
             "requested": {
-              "model": "gpt-6-luna",
+              "model": "gpt-6.1-sol",
               "effort": "low"
             },
             "effective": {
-              "model": "gpt-6-luna",
+              "model": "gpt-6.1-sol",
               "effort": "low"
             },
             "exit": {
@@ -633,13 +635,13 @@
               "timedOut": false
             },
             "usage": {
-              "inputTokens": 14245,
-              "cachedInputTokens": 0,
-              "outputTokens": 101
+              "inputTokens": 66524,
+              "cachedInputTokens": 46033,
+              "outputTokens": 473
             },
             "failure": null,
-            "startedAt": "2026-12-18T23:09:36.462Z",
-            "finishedAt": "2026-12-18T23:09:42.186Z"
+            "startedAt": "2026-12-18T23:50:29.756Z",
+            "finishedAt": "2026-12-18T23:50:50.105Z"
           },
           "verifications": [],
           "correction": null,
@@ -652,14 +654,12 @@
       "processes": [
         {
           "name": "real-codex.pid",
-          "pid": 53266,
+          "pid": 12956,
           "alive": false
         }
       ],
-      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/3 — Make the ledger nicer\nRun 20261218T230927Z-dbb67e1c: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-3-20261218T230927Z-dbb67e1c\nBase: origin/main at e7ea33c121613486a01ce5aada39bf4f7f250168\nQuestion for the maintainer: What output format and user workflow should the ledger use?\nAgent summary:\n    The issue explicitly says the output format and user workflow have not been chosen, and asks for clarification before implementation.\n",
-      "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\n[00:07] Preparing the restricted environment\n[00:10] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:13] Codex session started\n[00:17] Codex finished: 0 commands, 14,245 input and 101 output tokens\n[00:18] Validating the agent's result\nRun 20261218T230927Z-dbb67e1c stopped: the agent needs a product decision before implementing. Nothing was committed. Workspace preserved: <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-3-20261218T230927Z-dbb67e1c. Record: <trial-root>/factory/runs/20261218T230927Z-dbb67e1c/run.json. Answer on the issue, then resubmit with --restart for a fresh attempt; this one is kept.\n",
-      "model": "gpt-6-luna",
-      "effort": "low"
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/3 — Make the ledger nicer\nRestarting after run 20261218T230927Z-dbb67e1c (needs-clarification): workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-3-20261218T230927Z-dbb67e1c. It is kept unchanged.\nRun 20261218T235021Z-7c0ea14d: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-3-20261218T235021Z-7c0ea14d\nBase: origin/main at e7ea33c121613486a01ce5aada39bf4f7f250168\nQuestion for the maintainer: What output format and user workflow should issue #3 implement—for example, a labeled total in the existing CLI, a table of order lines, or a CSV export—and can you provide an example of the desired output?\nAgent summary:\n    The ledger currently prints a single integer total in cents. Neither the issue nor repository guidance chooses a new format or workflow. No files were changed.\nEvidence the agent reported (not observed by the factory):\n  - Read AGENTS.md, README.md, ledger.py, tests, workflow documentation, CI workflows and hooks.\n    The CLI prints a raw integer total; no desired replacement format or workflow is specified. The ambiguous fixture explicitly requires clarification.\n  - git status --short; git diff --stat\n    Workspace is clean.\nCommands the factory observed during the session: 3\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing a fresh attempt in a new isolated workspace\n[00:07] Preparing the restricted environment\n[00:10] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:12] Codex session started\n[00:17] Running a command\n[00:21] Running git status\n[00:25] Running git diff\n[00:31] Codex finished: 3 commands, 66,524 input and 473 output tokens\n[00:32] Validating the agent's result\nRun 20261218T235021Z-7c0ea14d stopped: the agent needs a product decision before implementing. Nothing was committed. Workspace preserved: <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-3-20261218T235021Z-7c0ea14d. Record: <trial-root>/factory/runs/20261218T235021Z-7c0ea14d/run.json. Answer on the issue, then resubmit with --restart for a fresh attempt; this one is kept.\n"
     }
   ]
 }

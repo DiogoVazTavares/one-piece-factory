@@ -1,6 +1,6 @@
 # Controlled trials: 2026-12-18
 
-Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218 · Factory commit: `4accb8861fa01b420a8bc111ef139921b96d4b29` · Codex 0.178.0 · live sessions: `gpt-6-luna` at `low`, `gpt-6.1-sol` at `low`; see each trial.
+Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218 · Factory commit: `fb9292e91c09ab47775a547aca9a3a4204b35bec` · Codex 0.178.0 · live sessions: `gpt-6-luna` at `low`, `gpt-6.1-sol` at `low`; see each trial.
 
 4 of 4 trials met every expectation.
 
@@ -11,7 +11,7 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20
 | calculation | [#1](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/1) | live | One draft: expected failure on the base, passing fix and passing repository checks. Footer on. | published | 0 | 74 s | intact | pass |
 | calculation-repeat | [#1](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/1) | live | Reports the existing draft without starting an agent or opening another PR. | no run started | 1 | 4 s | intact | pass |
 | feature | [#2](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/2) | live | One draft supported by checks for the requested behavior; compliant conventions; no factory footer. | published | 0 | 72 s | intact | pass |
-| ambiguous | [#3](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/3) | live | One actionable question. Nothing committed or published. | needs-clarification | 1 | 18 s | intact | pass |
+| ambiguous | [#3](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/3) | live | One actionable question. Nothing committed or published. | needs-clarification | 1 | 32 s | intact | pass |
 
 ## Details
 
@@ -79,10 +79,10 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20
 ### ambiguous — pass
 
 - Scenario: Ambiguous requirement
-- Command: `one-piece run 3` (trial Codex home: `gpt-6-luna` at `low`)
+- Command: `one-piece run 3 --restart` (trial Codex home: `gpt-6.1-sol` at `low`)
 - Expected: One actionable question. Nothing committed or published.
 - Interventions: none
-- Run `20261218T230927Z-dbb67e1c`: needs-clarification after "agent asked a question". Base e7ea33c121613486a01ce5aada39bf4f7f250168, candidate none. Agent: Codex 0.178.0, requested {"model":"gpt-6-luna","effort":"low"}, effective {"model":"gpt-6-luna","effort":"low"}, usage {"inputTokens":14245,"cachedInputTokens":0,"outputTokens":101}. Verification: none. Correction: not used. Workspace kept.
+- Run `20261218T235021Z-7c0ea14d`: needs-clarification after "agent asked a question". Base e7ea33c121613486a01ce5aada39bf4f7f250168, candidate none. Agent: Codex 0.178.0, requested {"model":"gpt-6.1-sol","effort":"low"}, effective {"model":"gpt-6.1-sol","effort":"low"}, usage {"inputTokens":66524,"cachedInputTokens":46033,"outputTokens":473}. Verification: none. Correction: not used. Workspace kept.
   - ✓ exits with status 1 — exit 1
   - ✓ run ends needs-clarification — needs-clarification
   - ✓ reports one question
