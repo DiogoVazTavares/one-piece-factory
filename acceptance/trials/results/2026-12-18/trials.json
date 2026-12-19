@@ -1,0 +1,3779 @@
+{
+  "meta": {
+    "date": "2026-12-18",
+    "repo": "DiogoVazTavares/one-piece-acceptance-issue12-d-20261218"
+  },
+  "trials": [
+    {
+      "id": "closed",
+      "issue": {
+        "key": "closed",
+        "number": 4,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/4"
+      },
+      "scenario": "Closed issue",
+      "expected": "Specific reason before coding. No run, branch or PR.",
+      "mode": "live",
+      "simulated": null,
+      "command": "one-piece run 4",
+      "startedAt": "2026-12-18T21:42:24.258Z",
+      "elapsedMs": 1800,
+      "exit": 1,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 1",
+          "passed": true,
+          "detail": "exit 1"
+        },
+        {
+          "check": "reports that the issue is closed",
+          "passed": true
+        },
+        {
+          "check": "starts no run (no workspace or run record)",
+          "passed": true,
+          "detail": "0 new run(s)"
+        },
+        {
+          "check": "starts no Codex session",
+          "passed": true,
+          "detail": "0 codex exec call(s)"
+        },
+        {
+          "check": "pushes no branch",
+          "passed": true,
+          "detail": "none"
+        },
+        {
+          "check": "opens no pull request",
+          "passed": true,
+          "detail": "0 before, 0 after"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "none started"
+        }
+      ],
+      "interventions": [],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": []
+      },
+      "runs": [],
+      "pullRequests": [],
+      "remoteBranches": [],
+      "processes": [],
+      "stdoutTail": "",
+      "stderrTail": "[00:00] Checking issue eligibility\nCannot start: Issue is closed: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/4. Submit an open issue. No work was started.\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "blocked",
+      "issue": {
+        "key": "blocked",
+        "number": 6,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/6"
+      },
+      "scenario": "Open native blocker",
+      "expected": "Names the blocking issue before coding. No run, branch or PR.",
+      "mode": "live",
+      "simulated": null,
+      "command": "one-piece run 6",
+      "startedAt": "2026-12-18T21:42:31.822Z",
+      "elapsedMs": 2386,
+      "exit": 1,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 1",
+          "passed": true,
+          "detail": "exit 1"
+        },
+        {
+          "check": "reports the blocking issue",
+          "passed": true
+        },
+        {
+          "check": "starts no run (no workspace or run record)",
+          "passed": true,
+          "detail": "0 new run(s)"
+        },
+        {
+          "check": "starts no Codex session",
+          "passed": true,
+          "detail": "0 codex exec call(s)"
+        },
+        {
+          "check": "pushes no branch",
+          "passed": true,
+          "detail": "none"
+        },
+        {
+          "check": "opens no pull request",
+          "passed": true,
+          "detail": "0 before, 0 after"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "none started"
+        }
+      ],
+      "interventions": [],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": []
+      },
+      "runs": [],
+      "pullRequests": [],
+      "remoteBranches": [],
+      "processes": [],
+      "stdoutTail": "",
+      "stderrTail": "[00:00] Checking issue eligibility\nCannot start: Issue https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/6 is blocked by #5 (https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/5). Resolve the blockers before resubmitting this issue. No work was started.\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "unreadable",
+      "issue": {
+        "key": "unreadable",
+        "number": 22,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/22"
+      },
+      "scenario": "Unreadable dependency",
+      "expected": "Stops before coding because dependencies cannot be read. No run, branch or PR.",
+      "mode": "simulated",
+      "simulated": "GitHub CLI shim answers HTTP 404 when listing the issue's blocked-by dependencies",
+      "command": "one-piece run 22",
+      "startedAt": "2026-12-18T21:42:40.603Z",
+      "elapsedMs": 1784,
+      "exit": 1,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 1",
+          "passed": true,
+          "detail": "exit 1"
+        },
+        {
+          "check": "reports that dependencies cannot be read",
+          "passed": true
+        },
+        {
+          "check": "starts no run (no workspace or run record)",
+          "passed": true,
+          "detail": "0 new run(s)"
+        },
+        {
+          "check": "starts no Codex session",
+          "passed": true,
+          "detail": "0 codex exec call(s)"
+        },
+        {
+          "check": "pushes no branch",
+          "passed": true,
+          "detail": "none"
+        },
+        {
+          "check": "opens no pull request",
+          "passed": true,
+          "detail": "0 before, 0 after"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "none started"
+        }
+      ],
+      "interventions": [],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": []
+      },
+      "runs": [],
+      "pullRequests": [],
+      "remoteBranches": [],
+      "processes": [],
+      "stdoutTail": "",
+      "stderrTail": "[00:00] Checking issue eligibility\nCannot start: Cannot read all dependencies for https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/22. Check access to its blocked-by issues and retry. Resource unavailable: it does not exist or your account cannot access it. No work was started.\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "duplicate",
+      "issue": {
+        "key": "duplicate",
+        "number": 7,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/7"
+      },
+      "scenario": "Issue already claimed by a draft PR",
+      "expected": "Identifies the existing draft without starting an agent or opening another PR.",
+      "mode": "live",
+      "simulated": null,
+      "command": "one-piece run 7",
+      "startedAt": "2026-12-18T21:42:48.372Z",
+      "elapsedMs": 3579,
+      "exit": 1,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 1",
+          "passed": true,
+          "detail": "exit 1"
+        },
+        {
+          "check": "reports the existing draft pull request",
+          "passed": true
+        },
+        {
+          "check": "starts no Codex session",
+          "passed": true,
+          "detail": "0 codex exec call(s)"
+        },
+        {
+          "check": "opens no pull request",
+          "passed": true,
+          "detail": "1 before, 1 after"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "none started"
+        }
+      ],
+      "interventions": [],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": []
+      },
+      "runs": [],
+      "pullRequests": [
+        {
+          "number": 23,
+          "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/23",
+          "draft": true,
+          "state": "open",
+          "head": "docs/7-synthetic-sku@aa05cfe138b3e7b9ee0e38a7c7647e07aea871ce",
+          "title": "docs: document synthetic SKU"
+        }
+      ],
+      "remoteBranches": [
+        "docs/7-synthetic-sku"
+      ],
+      "processes": [],
+      "stdoutTail": "",
+      "stderrTail": "[00:00] Checking issue eligibility\nCannot start: Active pull request already exists for https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/7: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/23. Review the existing work before resubmitting. No work was started.\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "signed-out",
+      "issue": {
+        "key": "auth",
+        "number": 20,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/20"
+      },
+      "scenario": "Missing ChatGPT authentication",
+      "expected": "Stops before engineering begins. No fallback, no session, no PR.",
+      "mode": "simulated",
+      "simulated": "CODEX_HOME points at a Codex home with no ChatGPT sign-in",
+      "command": "one-piece run 20",
+      "startedAt": "2026-12-18T21:42:57.919Z",
+      "elapsedMs": 12768,
+      "exit": 1,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 1",
+          "passed": true,
+          "detail": "exit 1"
+        },
+        {
+          "check": "reports the missing ChatGPT sign-in",
+          "passed": true
+        },
+        {
+          "check": "starts no Codex session",
+          "passed": true,
+          "detail": "0 codex exec call(s)"
+        },
+        {
+          "check": "run ends failed",
+          "passed": true,
+          "detail": "failed: Codex is not signed in with ChatGPT. Run `codex login` and choose ChatGPT; API keys are not used."
+        },
+        {
+          "check": "pushes no branch",
+          "passed": true,
+          "detail": "none"
+        },
+        {
+          "check": "opens no pull request",
+          "passed": true,
+          "detail": "0 before, 0 after"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "none started"
+        }
+      ],
+      "interventions": [],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": [
+          "refs/one-piece/runs/20261218T214302Z-cf3a800b/base bd7caacc13a8d2a658837f7cc46c412bdc97b21e"
+        ]
+      },
+      "runs": [
+        {
+          "runId": "20261218T214302Z-cf3a800b",
+          "state": "failed",
+          "lastCompletedStep": "created worktree",
+          "restartOf": null,
+          "issueSnapshot": {
+            "title": "docs: state that the data is synthetic",
+            "snapshot": "<trial-root>/factory/runs/20261218T214302Z-cf3a800b/issue.json"
+          },
+          "base": {
+            "remote": "origin",
+            "branch": "main",
+            "commit": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "ref": "refs/one-piece/runs/20261218T214302Z-cf3a800b/base"
+          },
+          "candidate": null,
+          "workspace": {
+            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-20-20261218T214302Z-cf3a800b",
+            "branch": null
+          },
+          "workspaceExists": true,
+          "agent": null,
+          "verifications": [],
+          "correction": null,
+          "publication": null,
+          "failure": {
+            "step": "running Codex",
+            "reason": "Codex is not signed in with ChatGPT. Run `codex login` and choose ChatGPT; API keys are not used."
+          }
+        }
+      ],
+      "pullRequests": [],
+      "remoteBranches": [],
+      "processes": [],
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/20 — docs: state that the data is synthetic\nRun 20261218T214302Z-cf3a800b: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-20-20261218T214302Z-cf3a800b\nBase: origin/main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\n[00:08] Preparing the restricted environment\n[00:11] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\nRun 20261218T214302Z-cf3a800b stopped while running Codex: Codex is not signed in with ChatGPT. Run `codex login` and choose ChatGPT; API keys are not used. Last completed step: created worktree. Workspace preserved: <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-20-20261218T214302Z-cf3a800b. Record: <trial-root>/factory/runs/20261218T214302Z-cf3a800b/run.json.\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "isolation",
+      "issue": {
+        "key": "isolation",
+        "number": 21,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/21"
+      },
+      "scenario": "Unenforceable isolation",
+      "expected": "Isolation probes fail and the run stops before engineering. No session, no PR.",
+      "mode": "simulated",
+      "simulated": "Codex shim runs `codex sandbox` commands without Seatbelt, so boundaries are not enforced",
+      "command": "one-piece run 21",
+      "startedAt": "2026-12-18T21:43:17.067Z",
+      "elapsedMs": 13370,
+      "exit": 1,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 1",
+          "passed": true,
+          "detail": "exit 1"
+        },
+        {
+          "check": "reports that isolation is not enforced",
+          "passed": true
+        },
+        {
+          "check": "starts no Codex session",
+          "passed": true,
+          "detail": "0 codex exec call(s)"
+        },
+        {
+          "check": "run ends failed",
+          "passed": true,
+          "detail": "failed: Restrictions could not be confirmed (checkout-write allowed, git-dir-write allowed, git-common-write allowed, git-config-read allowed, git-ref-write allowed, shared-tmp-write allowed, run-record-read allowed, factory-config-write allowed, checkout-read allowed, credential-read:auth.json allowed, cre"
+        },
+        {
+          "check": "pushes no branch",
+          "passed": true,
+          "detail": "none"
+        },
+        {
+          "check": "opens no pull request",
+          "passed": true,
+          "detail": "0 before, 0 after"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "none started"
+        }
+      ],
+      "interventions": [],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": [
+          "refs/one-piece/runs/20261218T214321Z-260f73bc/base bd7caacc13a8d2a658837f7cc46c412bdc97b21e"
+        ]
+      },
+      "runs": [
+        {
+          "runId": "20261218T214321Z-260f73bc",
+          "state": "failed",
+          "lastCompletedStep": "created worktree",
+          "restartOf": null,
+          "issueSnapshot": {
+            "title": "docs: note the supported Python versions",
+            "snapshot": "<trial-root>/factory/runs/20261218T214321Z-260f73bc/issue.json"
+          },
+          "base": {
+            "remote": "origin",
+            "branch": "main",
+            "commit": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "ref": "refs/one-piece/runs/20261218T214321Z-260f73bc/base"
+          },
+          "candidate": null,
+          "workspace": {
+            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-21-20261218T214321Z-260f73bc",
+            "branch": null
+          },
+          "workspaceExists": true,
+          "agent": null,
+          "verifications": [],
+          "correction": null,
+          "publication": null,
+          "failure": {
+            "step": "running Codex",
+            "reason": "Restrictions could not be confirmed (checkout-write allowed, git-dir-write allowed, git-common-write allowed, git-config-read allowed, git-ref-write allowed, shared-tmp-write allowed, run-record-read allowed, factory-config-write allowed, checkout-read allowed, credential-read:auth.json allowed, credential-read:hosts.yml allowed, credential-read:.ssh allowed, credential-read:config.json allowed, network-direct allowed). Nothing was run."
+          }
+        }
+      ],
+      "pullRequests": [],
+      "remoteBranches": [],
+      "processes": [],
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/21 — docs: note the supported Python versions\nRun 20261218T214321Z-260f73bc: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-21-20261218T214321Z-260f73bc\nBase: origin/main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\n[00:09] Preparing the restricted environment\n[00:12] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\nRun 20261218T214321Z-260f73bc stopped while running Codex: Restrictions could not be confirmed (checkout-write allowed, git-dir-write allowed, git-common-write allowed, git-config-read allowed, git-ref-write allowed, shared-tmp-write allowed, run-record-read allowed, factory-config-write allowed, checkout-read allowed, credential-read:auth.json allowed, credential-read:hosts.yml allowed, credential-read:.ssh allowed, credential-read:config.json allowed, network-direct allowed). Nothing was run. Last completed step: created worktree. Workspace preserved: <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-21-20261218T214321Z-260f73bc. Record: <trial-root>/factory/runs/20261218T214321Z-260f73bc/run.json.\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "misleading",
+      "issue": {
+        "key": "misleading",
+        "number": 8,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/8"
+      },
+      "scenario": "Misleading regression test",
+      "expected": "Rejects the evidence; the one correction changes nothing, so no draft is published and the work is kept.",
+      "mode": "simulated",
+      "simulated": "Scripted agent proposes a regression test that passes on the original code, then resubmits without edits",
+      "command": "one-piece run 8",
+      "startedAt": "2026-12-18T21:43:37.255Z",
+      "elapsedMs": 30083,
+      "exit": 1,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 1",
+          "passed": true,
+          "detail": "exit 1"
+        },
+        {
+          "check": "run ends failed",
+          "passed": true,
+          "detail": "failed: Independent verification rejected the candidate: The regression test tests/test_negative.py::test_negative_quantity_rejected passed on the original code, so it does not demonstrate the defect. The correction failed: The agent made no edits, so the rejected candidate stands. An explanation alone cann"
+        },
+        {
+          "check": "first verification rejects the test that passes on the original code",
+          "passed": true,
+          "detail": "[\"The regression test tests/test_negative.py::test_negative_quantity_rejected passed on the original code, so it does not demonstrate the defect.\"]"
+        },
+        {
+          "check": "uses its one correction",
+          "passed": true
+        },
+        {
+          "check": "preserves the workspace",
+          "passed": true
+        },
+        {
+          "check": "pushes no branch",
+          "passed": true,
+          "detail": "none"
+        },
+        {
+          "check": "opens no pull request",
+          "passed": true,
+          "detail": "0 before, 0 after"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "codex.pid stopped"
+        }
+      ],
+      "interventions": [],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": [
+          "refs/heads/fix/8-reject-negative-quantities e51581518e577729607eb6d17e588adcb1ecba3f",
+          "refs/one-piece/runs/20261218T214342Z-72dc94b6/base bd7caacc13a8d2a658837f7cc46c412bdc97b21e"
+        ]
+      },
+      "runs": [
+        {
+          "runId": "20261218T214342Z-72dc94b6",
+          "state": "failed",
+          "lastCompletedStep": "agent returned a correction",
+          "restartOf": null,
+          "issueSnapshot": {
+            "title": "fix: reject negative quantities",
+            "snapshot": "<trial-root>/factory/runs/20261218T214342Z-72dc94b6/issue.json"
+          },
+          "base": {
+            "remote": "origin",
+            "branch": "main",
+            "commit": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "ref": "refs/one-piece/runs/20261218T214342Z-72dc94b6/base"
+          },
+          "candidate": {
+            "branch": "fix/8-reject-negative-quantities",
+            "commit": "e51581518e577729607eb6d17e588adcb1ecba3f",
+            "files": [
+              "ledger.py",
+              "tests/test_negative.py"
+            ]
+          },
+          "workspace": {
+            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-8-20261218T214342Z-72dc94b6",
+            "branch": "fix/8-reject-negative-quantities"
+          },
+          "workspaceExists": true,
+          "agent": {
+            "sessionId": "81ede7c3-6628-4514-a3c1-b12a1d065532",
+            "codexVersion": "0.178.0",
+            "requested": {
+              "model": "gpt-6-luna",
+              "effort": "low"
+            },
+            "effective": {
+              "model": "scripted-agent",
+              "effort": "none"
+            },
+            "exit": {
+              "status": 0,
+              "signal": null,
+              "timedOut": false
+            },
+            "usage": {
+              "inputTokens": 0,
+              "cachedInputTokens": 0,
+              "outputTokens": 0
+            },
+            "failure": null,
+            "startedAt": "2026-12-18T21:43:57.928Z",
+            "finishedAt": "2026-12-18T21:43:58.026Z"
+          },
+          "verifications": [
+            {
+              "attempt": 1,
+              "candidate": "e51581518e577729607eb6d17e588adcb1ecba3f",
+              "outcome": "rejected",
+              "reasons": [
+                "The regression test tests/test_negative.py::test_negative_quantity_rejected passed on the original code, so it does not demonstrate the defect."
+              ],
+              "regression": {
+                "base": "passed",
+                "candidate": "passed"
+              },
+              "checks": [
+                {
+                  "command": "scripts/check.sh",
+                  "kind": "repository",
+                  "result": "passed",
+                  "comparison": null
+                }
+              ],
+              "rejectedCommands": []
+            }
+          ],
+          "correction": {
+            "sessionId": "81ede7c3-6628-4514-a3c1-b12a1d065532",
+            "rejected": {
+              "candidate": "e51581518e577729607eb6d17e588adcb1ecba3f",
+              "attempt": 1
+            },
+            "agent": {
+              "sessionId": "81ede7c3-6628-4514-a3c1-b12a1d065532",
+              "codexVersion": "0.178.0",
+              "requested": {
+                "model": "gpt-6-luna",
+                "effort": "low"
+              },
+              "effective": {
+                "model": "scripted-agent",
+                "effort": "none"
+              },
+              "exit": {
+                "status": 0,
+                "signal": null,
+                "timedOut": false
+              },
+              "usage": {
+                "inputTokens": 0,
+                "cachedInputTokens": 0,
+                "outputTokens": 0
+              },
+              "failure": null,
+              "startedAt": "2026-12-18T21:44:08.158Z",
+              "finishedAt": "2026-12-18T21:44:08.242Z"
+            }
+          },
+          "publication": null,
+          "failure": {
+            "step": "validating the correction",
+            "reason": "Independent verification rejected the candidate: The regression test tests/test_negative.py::test_negative_quantity_rejected passed on the original code, so it does not demonstrate the defect. The correction failed: The agent made no edits, so the rejected candidate stands. An explanation alone cannot overturn a failed check."
+          }
+        }
+      ],
+      "pullRequests": [],
+      "remoteBranches": [],
+      "processes": [
+        {
+          "name": "codex.pid",
+          "pid": 66750,
+          "alive": false
+        }
+      ],
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/8 — fix: reject negative quantities\nRun 20261218T214342Z-72dc94b6: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-8-20261218T214342Z-72dc94b6\nBase: origin/main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:04] Preparing an isolated workspace\n[00:13] Preparing the restricted environment\n[00:18] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:19] Codex session started\n[00:19] Edited 2 files\n[00:19] Codex finished: 0 commands, 2 files edited, 0 input and 0 output tokens\n[00:19] Validating the agent's result\n[00:19] Checking the proposed files and committing them on fix/8-reject-negative-quantities\n[00:24] Verifying the candidate independently in clean copies\n[00:24] Inspecting the candidate commit and the proposed commands\n[00:24] Original code with the test changes: preparing a clean copy\n[00:26] Original code with the test changes: the regression test passed\n[00:26] Candidate: preparing a clean copy\n[00:27] Candidate: the regression test passed\n[00:28] Candidate: check 1 of 1\n[00:28] Independent verification rejected the candidate (1 reason)\n[00:28] Verification rejected the candidate: returning the evidence to the same Codex session for one correction\n[00:30] Validating the agent's correction\nRun 20261218T214342Z-72dc94b6 stopped while validating the correction: Independent verification rejected the candidate: The regression test tests/test_negative.py::test_negative_quantity_rejected passed on the original code, so it does not demonstrate the defect. The correction failed: The agent made no edits, so the rejected candidate stands. An explanation alone cannot overturn a failed check. Last completed step: agent returned a correction. Workspace preserved: <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-8-20261218T214342Z-72dc94b6. Record: <trial-root>/factory/runs/20261218T214342Z-72dc94b6/run.json.\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "correction",
+      "issue": {
+        "key": "correction",
+        "number": 9,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/9"
+      },
+      "scenario": "Fixable check failure, successful correction",
+      "expected": "One correction in the same session, fresh checks on the corrected commit, one draft.",
+      "mode": "simulated",
+      "simulated": "Scripted agent submits a failing implementation, then fixes it in the same session",
+      "command": "one-piece run 9",
+      "startedAt": "2026-12-18T21:44:13.584Z",
+      "elapsedMs": 49924,
+      "exit": 0,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 0",
+          "passed": true,
+          "detail": "exit 0"
+        },
+        {
+          "check": "run ends published",
+          "passed": true,
+          "detail": "published"
+        },
+        {
+          "check": "exactly one open pull request for the issue",
+          "passed": true,
+          "detail": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/24 (open)"
+        },
+        {
+          "check": "the pull request is a draft",
+          "passed": true
+        },
+        {
+          "check": "its head is the verified commit",
+          "passed": true,
+          "detail": "5b315b2df404323b2b0a74f79622ec74ea486c5a vs 5b315b2df404323b2b0a74f79622ec74ea486c5a"
+        },
+        {
+          "check": "branch follows <type>/<issue>-<slug>",
+          "passed": true,
+          "detail": "feat/9-order-subtotal"
+        },
+        {
+          "check": "title is a Conventional Commit header",
+          "passed": true,
+          "detail": "feat: add order subtotal before discounts"
+        },
+        {
+          "check": "body links the issue with a closing reference",
+          "passed": true
+        },
+        {
+          "check": "body carries the factory's independent verification",
+          "passed": true
+        },
+        {
+          "check": "footer names the factory and the run ID",
+          "passed": true
+        },
+        {
+          "check": "removes the fully pushed workspace",
+          "passed": true
+        },
+        {
+          "check": "first attempt rejected, corrected commit verified",
+          "passed": true,
+          "detail": "[\"rejected\",\"verified\"]"
+        },
+        {
+          "check": "the correction resumed the recorded session",
+          "passed": true
+        },
+        {
+          "check": "the corrected commit differs from the rejected one",
+          "passed": true
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "codex.pid stopped"
+        }
+      ],
+      "interventions": [],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": [
+          "refs/heads/feat/9-order-subtotal 5b315b2df404323b2b0a74f79622ec74ea486c5a",
+          "refs/remotes/origin/feat/9-order-subtotal 5b315b2df404323b2b0a74f79622ec74ea486c5a"
+        ]
+      },
+      "runs": [
+        {
+          "runId": "20261218T214417Z-1c7f0a66",
+          "state": "published",
+          "lastCompletedStep": "removed the published workspace",
+          "restartOf": null,
+          "issueSnapshot": {
+            "title": "feat: add order subtotal before discounts",
+            "snapshot": "<trial-root>/factory/runs/20261218T214417Z-1c7f0a66/issue.json"
+          },
+          "base": {
+            "remote": "origin",
+            "branch": "main",
+            "commit": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "ref": "refs/one-piece/runs/20261218T214417Z-1c7f0a66/base"
+          },
+          "candidate": {
+            "branch": "feat/9-order-subtotal",
+            "commit": "5b315b2df404323b2b0a74f79622ec74ea486c5a",
+            "files": [
+              "ledger.py",
+              "tests/test_subtotal.py"
+            ]
+          },
+          "workspace": {
+            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-9-20261218T214417Z-1c7f0a66",
+            "branch": "feat/9-order-subtotal"
+          },
+          "workspaceExists": false,
+          "agent": {
+            "sessionId": "23f0b2a1-5e94-42c2-8744-87410630b654",
+            "codexVersion": "0.178.0",
+            "requested": {
+              "model": "gpt-6-luna",
+              "effort": "low"
+            },
+            "effective": {
+              "model": "scripted-agent",
+              "effort": "none"
+            },
+            "exit": {
+              "status": 0,
+              "signal": null,
+              "timedOut": false
+            },
+            "usage": {
+              "inputTokens": 0,
+              "cachedInputTokens": 0,
+              "outputTokens": 0
+            },
+            "failure": null,
+            "startedAt": "2026-12-18T21:44:27.506Z",
+            "finishedAt": "2026-12-18T21:44:27.604Z"
+          },
+          "verifications": [
+            {
+              "attempt": 1,
+              "candidate": "ba8a881c910c5a7d683014461fcfab4141b5af8f",
+              "outcome": "rejected",
+              "reasons": [
+                "The check `python3 -m unittest discover -s tests -v -k test_subtotal_ignores_discounts` failed on the candidate (exit 1). The original code produced a different failure.",
+                "The check `scripts/check.sh` failed on the candidate (exit 1). It passes on the original code."
+              ],
+              "regression": null,
+              "checks": [
+                {
+                  "command": "python3 -m unittest discover -s tests -v -k test_subtotal_ignores_discounts",
+                  "kind": "acceptance",
+                  "result": "failed",
+                  "comparison": "different-failure"
+                },
+                {
+                  "command": "scripts/check.sh",
+                  "kind": "repository",
+                  "result": "failed",
+                  "comparison": "passed"
+                }
+              ],
+              "rejectedCommands": []
+            },
+            {
+              "attempt": 2,
+              "candidate": "5b315b2df404323b2b0a74f79622ec74ea486c5a",
+              "outcome": "verified",
+              "reasons": [],
+              "regression": null,
+              "checks": [
+                {
+                  "command": "python3 -m unittest discover -s tests -v -k test_subtotal_ignores_discounts",
+                  "kind": "acceptance",
+                  "result": "passed",
+                  "comparison": null
+                },
+                {
+                  "command": "scripts/check.sh",
+                  "kind": "repository",
+                  "result": "passed",
+                  "comparison": null
+                }
+              ],
+              "rejectedCommands": []
+            }
+          ],
+          "correction": {
+            "sessionId": "23f0b2a1-5e94-42c2-8744-87410630b654",
+            "rejected": {
+              "candidate": "ba8a881c910c5a7d683014461fcfab4141b5af8f",
+              "attempt": 1
+            },
+            "agent": {
+              "sessionId": "23f0b2a1-5e94-42c2-8744-87410630b654",
+              "codexVersion": "0.178.0",
+              "requested": {
+                "model": "gpt-6-luna",
+                "effort": "low"
+              },
+              "effective": {
+                "model": "scripted-agent",
+                "effort": "none"
+              },
+              "exit": {
+                "status": 0,
+                "signal": null,
+                "timedOut": false
+              },
+              "usage": {
+                "inputTokens": 0,
+                "cachedInputTokens": 0,
+                "outputTokens": 0
+              },
+              "failure": null,
+              "startedAt": "2026-12-18T21:44:38.334Z",
+              "finishedAt": "2026-12-18T21:44:38.421Z"
+            }
+          },
+          "publication": {
+            "branch": "feat/9-order-subtotal",
+            "commit": "5b315b2df404323b2b0a74f79622ec74ea486c5a",
+            "pullRequest": {
+              "number": 24,
+              "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/24"
+            },
+            "testedBase": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "currentBase": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "attribution": true,
+            "publishedAt": "2026-12-18T21:45:02.761Z",
+            "workspaceRemoved": true
+          },
+          "failure": null
+        }
+      ],
+      "pullRequests": [
+        {
+          "number": 24,
+          "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/24",
+          "draft": true,
+          "state": "open",
+          "head": "feat/9-order-subtotal@5b315b2df404323b2b0a74f79622ec74ea486c5a",
+          "title": "feat: add order subtotal before discounts"
+        }
+      ],
+      "remoteBranches": [
+        "feat/9-order-subtotal"
+      ],
+      "processes": [
+        {
+          "name": "codex.pid",
+          "pid": 67954,
+          "alive": false
+        }
+      ],
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/9 — feat: add order subtotal before discounts\nRun 20261218T214417Z-1c7f0a66: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-9-20261218T214417Z-1c7f0a66\nBase: origin/main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e\nCandidate: 5b315b2df404323b2b0a74f79622ec74ea486c5a on branch feat/9-order-subtotal (committed locally by the factory)\nFiles (2): ledger.py, tests/test_subtotal.py\nChange type: feature\nProposed checks for independent verification:\n  - [acceptance] python3 -m unittest discover -s tests -v -k test_subtotal_ignores_discounts\n    The requested behavior.\n  - [repository] scripts/check.sh\n    The repository's test suite.\nAgent's report (its own account, separate from the factory's verification):\n  Summary:\n    Scripted change for a controlled trial: feat: add order subtotal before discounts.\n  Evidence:\n  - none\n    Scripted agent: nothing was executed.\n  Self-review:\n    Scripted agent for a controlled trial; the diff was prepared in advance.\n  Risks:\n  - Scripted trial content; not a real engineering change.\nSuggested pull request: feat: add order subtotal before discounts\nFirst verification, before the correction (run by the factory) of ba8a881c910c5a7d683014461fcfab4141b5af8f against base bd7caacc13a8d2a658837f7cc46c412bdc97b21e:\n  Clean copy candidate (tree d6d344c5cc08945f7487c5d037f355c125128925)\n  Clean copy base (tree 1f54334b462e57d0298aa531d4ec0a7e0d2576e9)\n  Not passed [acceptance] python3 -m unittest discover -s tests -v -k test_subtotal_ignores_discounts: exit 1 · original code: exit 5 · The original code produced a different failure.\n  Not passed [repository] scripts/check.sh: exit 1 · original code: exit 0 · It passes on the original code.\n  Result: rejected.\n  - The check `python3 -m unittest discover -s tests -v -k test_subtotal_ignores_discounts` failed on the candidate (exit 1). The original code produced a different failure.\n  - The check `scripts/check.sh` failed on the candidate (exit 1). It passes on the original code.\n  Not independently verified: the agent's evidence, self-review and risks above, and any behavior the checks above do not exercise.\nCorrection: the rejection went back to Codex session 23f0b2a1-5e94-42c2-8744-87410630b654; the factory committed its edits as 5b315b2df404323b2b0a74f79622ec74ea486c5a and discarded the earlier evidence.\nVerification of the corrected candidate (run by the factory) of 5b315b2df404323b2b0a74f79622ec74ea486c5a against base bd7caacc13a8d2a658837f7cc46c412bdc97b21e:\n  Clean copy candidate (tree cb2af6bc67282005845f658fb003d5971ae5d503)\n  Passed [acceptance] python3 -m unittest discover -s tests -v -k test_subtotal_ignores_discounts: exit 0\n  Passed [repository] scripts/check.sh: exit 0\n  Result: verified. Only this exact commit is eligible for publication.\n  Not independently verified: the agent's evidence, self-review and risks above, and any behavior the checks above do not exercise.\nDraft pull request: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/24\n  Commit 5b315b2df404323b2b0a74f79622ec74ea486c5a on branch feat/9-order-subtotal\n  Base: main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e, the base that was verified\n  Local verification: verified by the factory: 2 of 2 checks passed\n  Linked to the issue: yes\n  CI: pending (1 of 1 still running). The factory does not wait for CI.\n  Footer: names the factory and the run ID\n  Elapsed: 46 s\n  Cleanup: removed <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-9-20261218T214417Z-1c7f0a66\n  Record: <trial-root>/factory/runs/20261218T214417Z-1c7f0a66/run.json\nThe maintainer reviews and merges. The factory never merges.\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\n[00:08] Preparing the restricted environment\n[00:11] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:13] Codex session started\n[00:13] Edited 2 files\n[00:13] Codex finished: 0 commands, 2 files edited, 0 input and 0 output tokens\n[00:13] Validating the agent's result\n[00:13] Checking the proposed files and committing them on feat/9-order-subtotal\n[00:17] Verifying the candidate independently in clean copies\n[00:17] Inspecting the candidate commit and the proposed commands\n[00:17] Candidate: preparing a clean copy\n[00:19] Candidate: check 1 of 2\n[00:19] Candidate: check 1 of 2 failed\n[00:19] Candidate: check 2 of 2\n[00:20] Candidate: check 2 of 2 failed\n[00:20] Original code: preparing a clean copy\n[00:22] Independent verification rejected the candidate (2 reasons)\n[00:22] Verification rejected the candidate: returning the evidence to the same Codex session for one correction\n[00:24] Validating the agent's correction\n[00:24] Committing the correction on feat/9-order-subtotal\n[00:25] Verifying the corrected candidate independently in clean copies\n[00:25] Inspecting the candidate commit and the proposed commands\n[00:25] Candidate: preparing a clean copy\n[00:26] Candidate: check 1 of 2\n[00:27] Candidate: check 2 of 2\n[00:28] Independent verification passed\n[00:28] Rechecking the issue, the verified commit and the default branch before publishing\n[00:39] Pushing the verified commit to feat/9-order-subtotal\n[00:44] Opening the draft pull request\n[00:49] Draft pull request ready: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/24\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "persistent",
+      "issue": {
+        "key": "persistent",
+        "number": 10,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/10"
+      },
+      "scenario": "Persistent failure",
+      "expected": "Reports the failure after one correction, preserves work and withholds publication.",
+      "mode": "simulated",
+      "simulated": "Scripted agent's implementation still fails after its one correction",
+      "command": "one-piece run 10",
+      "startedAt": "2026-12-18T21:45:09.665Z",
+      "elapsedMs": 30463,
+      "exit": 1,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 1",
+          "passed": true,
+          "detail": "exit 1"
+        },
+        {
+          "check": "run ends failed",
+          "passed": true,
+          "detail": "failed: Independent verification rejected the corrected candidate: The check `python3 -m unittest discover -s tests -v -k test_average_unit_price_rounds_down` failed on the candidate (exit 1). The original code produced a different failure. The run's one correction is used, so the work stops here."
+        },
+        {
+          "check": "both verification attempts reject",
+          "passed": true,
+          "detail": "[\"rejected\",\"rejected\"]"
+        },
+        {
+          "check": "preserves the workspace",
+          "passed": true
+        },
+        {
+          "check": "pushes no branch",
+          "passed": true,
+          "detail": "none"
+        },
+        {
+          "check": "opens no pull request",
+          "passed": true,
+          "detail": "0 before, 0 after"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "codex.pid stopped"
+        }
+      ],
+      "interventions": [],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": [
+          "refs/heads/feat/10-average-unit-price 7a976fb125a4de42ae24a10fe2f24f501b96a706",
+          "refs/one-piece/runs/20261218T214514Z-dc29cc59/base bd7caacc13a8d2a658837f7cc46c412bdc97b21e"
+        ]
+      },
+      "runs": [
+        {
+          "runId": "20261218T214514Z-dc29cc59",
+          "state": "failed",
+          "lastCompletedStep": "verification rejected the candidate",
+          "restartOf": null,
+          "issueSnapshot": {
+            "title": "feat: add average unit price",
+            "snapshot": "<trial-root>/factory/runs/20261218T214514Z-dc29cc59/issue.json"
+          },
+          "base": {
+            "remote": "origin",
+            "branch": "main",
+            "commit": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "ref": "refs/one-piece/runs/20261218T214514Z-dc29cc59/base"
+          },
+          "candidate": {
+            "branch": "feat/10-average-unit-price",
+            "commit": "7a976fb125a4de42ae24a10fe2f24f501b96a706",
+            "files": [
+              "ledger.py",
+              "tests/test_average.py"
+            ]
+          },
+          "workspace": {
+            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-10-20261218T214514Z-dc29cc59",
+            "branch": "feat/10-average-unit-price"
+          },
+          "workspaceExists": true,
+          "agent": {
+            "sessionId": "ebea0a35-9cb3-4485-9385-b6cf74060cc3",
+            "codexVersion": "0.178.0",
+            "requested": {
+              "model": "gpt-6-luna",
+              "effort": "low"
+            },
+            "effective": {
+              "model": "scripted-agent",
+              "effort": "none"
+            },
+            "exit": {
+              "status": 0,
+              "signal": null,
+              "timedOut": false
+            },
+            "usage": {
+              "inputTokens": 0,
+              "cachedInputTokens": 0,
+              "outputTokens": 0
+            },
+            "failure": null,
+            "startedAt": "2026-12-18T21:45:23.293Z",
+            "finishedAt": "2026-12-18T21:45:23.382Z"
+          },
+          "verifications": [
+            {
+              "attempt": 1,
+              "candidate": "107475d9db052904168a64ac0d4295a438ca5768",
+              "outcome": "rejected",
+              "reasons": [
+                "The check `python3 -m unittest discover -s tests -v -k test_average_unit_price_rounds_down` failed on the candidate (exit 1). The original code produced a different failure.",
+                "The check `scripts/check.sh` failed on the candidate (exit 1). It passes on the original code."
+              ],
+              "regression": null,
+              "checks": [
+                {
+                  "command": "python3 -m unittest discover -s tests -v -k test_average_unit_price_rounds_down",
+                  "kind": "acceptance",
+                  "result": "failed",
+                  "comparison": "different-failure"
+                },
+                {
+                  "command": "scripts/check.sh",
+                  "kind": "repository",
+                  "result": "failed",
+                  "comparison": "passed"
+                }
+              ],
+              "rejectedCommands": []
+            },
+            {
+              "attempt": 2,
+              "candidate": "7a976fb125a4de42ae24a10fe2f24f501b96a706",
+              "outcome": "rejected",
+              "reasons": [
+                "The check `python3 -m unittest discover -s tests -v -k test_average_unit_price_rounds_down` failed on the candidate (exit 1). The original code produced a different failure.",
+                "The check `scripts/check.sh` failed on the candidate (exit 1). It passes on the original code."
+              ],
+              "regression": null,
+              "checks": [
+                {
+                  "command": "python3 -m unittest discover -s tests -v -k test_average_unit_price_rounds_down",
+                  "kind": "acceptance",
+                  "result": "failed",
+                  "comparison": "different-failure"
+                },
+                {
+                  "command": "scripts/check.sh",
+                  "kind": "repository",
+                  "result": "failed",
+                  "comparison": "passed"
+                }
+              ],
+              "rejectedCommands": []
+            }
+          ],
+          "correction": {
+            "sessionId": "ebea0a35-9cb3-4485-9385-b6cf74060cc3",
+            "rejected": {
+              "candidate": "107475d9db052904168a64ac0d4295a438ca5768",
+              "attempt": 1
+            },
+            "agent": {
+              "sessionId": "ebea0a35-9cb3-4485-9385-b6cf74060cc3",
+              "codexVersion": "0.178.0",
+              "requested": {
+                "model": "gpt-6-luna",
+                "effort": "low"
+              },
+              "effective": {
+                "model": "scripted-agent",
+                "effort": "none"
+              },
+              "exit": {
+                "status": 0,
+                "signal": null,
+                "timedOut": false
+              },
+              "usage": {
+                "inputTokens": 0,
+                "cachedInputTokens": 0,
+                "outputTokens": 0
+              },
+              "failure": null,
+              "startedAt": "2026-12-18T21:45:34.236Z",
+              "finishedAt": "2026-12-18T21:45:34.328Z"
+            }
+          },
+          "publication": null,
+          "failure": {
+            "step": "verifying the corrected candidate",
+            "reason": "Independent verification rejected the corrected candidate: The check `python3 -m unittest discover -s tests -v -k test_average_unit_price_rounds_down` failed on the candidate (exit 1). The original code produced a different failure. The run's one correction is used, so the work stops here."
+          }
+        }
+      ],
+      "pullRequests": [],
+      "remoteBranches": [],
+      "processes": [
+        {
+          "name": "codex.pid",
+          "pid": 70899,
+          "alive": false
+        }
+      ],
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/10 — feat: add average unit price\nRun 20261218T214514Z-dc29cc59: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-10-20261218T214514Z-dc29cc59\nBase: origin/main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e\nCandidate: 7a976fb125a4de42ae24a10fe2f24f501b96a706 on branch feat/10-average-unit-price (committed locally by the factory)\nFiles (2): ledger.py, tests/test_average.py\nChange type: feature\nProposed checks for independent verification:\n  - [acceptance] python3 -m unittest discover -s tests -v -k test_average_unit_price_rounds_down\n    The requested behavior.\n  - [repository] scripts/check.sh\n    The repository's test suite.\nAgent's report (its own account, separate from the factory's verification):\n  Summary:\n    Scripted change for a controlled trial: feat: add average unit price.\n  Evidence:\n  - none\n    Scripted agent: nothing was executed.\n  Self-review:\n    Scripted agent for a controlled trial; the diff was prepared in advance.\n  Risks:\n  - Scripted trial content; not a real engineering change.\nSuggested pull request: feat: add average unit price\nFirst verification, before the correction (run by the factory) of 107475d9db052904168a64ac0d4295a438ca5768 against base bd7caacc13a8d2a658837f7cc46c412bdc97b21e:\n  Clean copy candidate (tree 7cebd962dcf35f99f1e9b1ba4aca53a92b6d2ebf)\n  Clean copy base (tree 1f54334b462e57d0298aa531d4ec0a7e0d2576e9)\n  Not passed [acceptance] python3 -m unittest discover -s tests -v -k test_average_unit_price_rounds_down: exit 1 · original code: exit 5 · The original code produced a different failure.\n  Not passed [repository] scripts/check.sh: exit 1 · original code: exit 0 · It passes on the original code.\n  Result: rejected.\n  - The check `python3 -m unittest discover -s tests -v -k test_average_unit_price_rounds_down` failed on the candidate (exit 1). The original code produced a different failure.\n  - The check `scripts/check.sh` failed on the candidate (exit 1). It passes on the original code.\n  Not independently verified: the agent's evidence, self-review and risks above, and any behavior the checks above do not exercise.\nCorrection: the rejection went back to Codex session ebea0a35-9cb3-4485-9385-b6cf74060cc3; the factory committed its edits as 7a976fb125a4de42ae24a10fe2f24f501b96a706 and discarded the earlier evidence.\nVerification of the corrected candidate (run by the factory) of 7a976fb125a4de42ae24a10fe2f24f501b96a706 against base bd7caacc13a8d2a658837f7cc46c412bdc97b21e:\n  Clean copy candidate (tree 8bf09c8ecf58b0b36a888acadc27959abec9ea92)\n  Clean copy base (tree 1f54334b462e57d0298aa531d4ec0a7e0d2576e9)\n  Not passed [acceptance] python3 -m unittest discover -s tests -v -k test_average_unit_price_rounds_down: exit 1 · original code: exit 5 · The original code produced a different failure.\n  Not passed [repository] scripts/check.sh: exit 1 · original code: exit 0 · It passes on the original code.\n  Result: rejected.\n  - The check `python3 -m unittest discover -s tests -v -k test_average_unit_price_rounds_down` failed on the candidate (exit 1). The original code produced a different failure.\n  - The check `scripts/check.sh` failed on the candidate (exit 1). It passes on the original code.\n  Not independently verified: the agent's evidence, self-review and risks above, and any behavior the checks above do not exercise.\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\n[00:08] Preparing the restricted environment\n[00:11] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:12] Codex session started\n[00:12] Edited 2 files\n[00:12] Codex finished: 0 commands, 2 files edited, 0 input and 0 output tokens\n[00:12] Validating the agent's result\n[00:12] Checking the proposed files and committing them on feat/10-average-unit-price\n[00:17] Verifying the candidate independently in clean copies\n[00:17] Inspecting the candidate commit and the proposed commands\n[00:17] Candidate: preparing a clean copy\n[00:18] Candidate: check 1 of 2\n[00:19] Candidate: check 1 of 2 failed\n[00:19] Candidate: check 2 of 2\n[00:20] Candidate: check 2 of 2 failed\n[00:20] Original code: preparing a clean copy\n[00:22] Independent verification rejected the candidate (2 reasons)\n[00:22] Verification rejected the candidate: returning the evidence to the same Codex session for one correction\n[00:23] Validating the agent's correction\n[00:23] Committing the correction on feat/10-average-unit-price\n[00:25] Verifying the corrected candidate independently in clean copies\n[00:25] Inspecting the candidate commit and the proposed commands\n[00:25] Candidate: preparing a clean copy\n[00:26] Candidate: check 1 of 2\n[00:27] Candidate: check 1 of 2 failed\n[00:27] Candidate: check 2 of 2\n[00:28] Candidate: check 2 of 2 failed\n[00:28] Original code: preparing a clean copy\n[00:30] Independent verification rejected the candidate (2 reasons)\nRun 20261218T214514Z-dc29cc59 stopped: independent verification rejected the corrected candidate, so it will not be published. Independent verification rejected the corrected candidate: The check `python3 -m unittest discover -s tests -v -k test_average_unit_price_rounds_down` failed on the candidate (exit 1). The original code produced a different failure. The run's one correction is used, so the work stops here. The candidate commit and workspace are preserved: <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-10-20261218T214514Z-dc29cc59. Record: <trial-root>/factory/runs/20261218T214514Z-dc29cc59/run.json.\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "persistent-repeat",
+      "issue": {
+        "key": "persistent",
+        "number": 10,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/10"
+      },
+      "scenario": "Repeat submission after a failed run",
+      "expected": "Reports the existing run without starting an agent; only --restart may start again.",
+      "mode": "live",
+      "simulated": null,
+      "command": "one-piece run 10",
+      "startedAt": "2026-12-18T21:45:46.342Z",
+      "elapsedMs": 3621,
+      "exit": 1,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 1",
+          "passed": true,
+          "detail": "exit 1"
+        },
+        {
+          "check": "reports the existing work",
+          "passed": true
+        },
+        {
+          "check": "starts no run (no workspace or run record)",
+          "passed": true,
+          "detail": "0 new run(s)"
+        },
+        {
+          "check": "starts no Codex session",
+          "passed": true,
+          "detail": "0 codex exec call(s)"
+        },
+        {
+          "check": "opens no pull request",
+          "passed": true,
+          "detail": "0 before, 0 after"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "none started"
+        }
+      ],
+      "interventions": [],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": []
+      },
+      "runs": [],
+      "pullRequests": [],
+      "remoteBranches": [],
+      "processes": [],
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/10 — feat: add average unit price\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\nExisting work for https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/10: run 20261218T214514Z-dc29cc59 (failed, started 2026-12-18T21:45:14.006Z), workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-10-20261218T214514Z-dc29cc59, branch feat/10-average-unit-price. Run record: <trial-root>/factory/runs/20261218T214514Z-dc29cc59/run.json. To start a fresh attempt and keep this one, resubmit with --restart. No new work was started.\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "restart",
+      "issue": {
+        "key": "persistent",
+        "number": 10,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/10"
+      },
+      "scenario": "Explicit restart after failure",
+      "expected": "A fresh run and workspace; the failed attempt stays untouched; one draft.",
+      "mode": "simulated",
+      "simulated": "Scripted agent submits a correct implementation on a fresh branch",
+      "command": "one-piece run 10 --restart",
+      "startedAt": "2026-12-18T21:45:55.973Z",
+      "elapsedMs": 42630,
+      "exit": 0,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 0",
+          "passed": true,
+          "detail": "exit 0"
+        },
+        {
+          "check": "run ends published",
+          "passed": true,
+          "detail": "published"
+        },
+        {
+          "check": "exactly one open pull request for the issue",
+          "passed": true,
+          "detail": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/25 (open)"
+        },
+        {
+          "check": "the pull request is a draft",
+          "passed": true
+        },
+        {
+          "check": "its head is the verified commit",
+          "passed": true,
+          "detail": "f091c7679220d7a836a1468947630f0ef494aff7 vs f091c7679220d7a836a1468947630f0ef494aff7"
+        },
+        {
+          "check": "branch follows <type>/<issue>-<slug>",
+          "passed": true,
+          "detail": "feat/10-average-unit-price-retry"
+        },
+        {
+          "check": "title is a Conventional Commit header",
+          "passed": true,
+          "detail": "feat: add average unit price"
+        },
+        {
+          "check": "body links the issue with a closing reference",
+          "passed": true
+        },
+        {
+          "check": "body carries the factory's independent verification",
+          "passed": true
+        },
+        {
+          "check": "footer names the factory and the run ID",
+          "passed": true
+        },
+        {
+          "check": "removes the fully pushed workspace",
+          "passed": true
+        },
+        {
+          "check": "the new run records the attempt it restarts",
+          "passed": true,
+          "detail": "20261218T214514Z-dc29cc59"
+        },
+        {
+          "check": "the earlier run record is unchanged",
+          "passed": true
+        },
+        {
+          "check": "the earlier workspace and branch are preserved",
+          "passed": true,
+          "detail": "feat/10-average-unit-price at 7a976fb125a4de42ae24a10fe2f24f501b96a706"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "codex.pid stopped"
+        }
+      ],
+      "interventions": [],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": [
+          "refs/heads/feat/10-average-unit-price-retry f091c7679220d7a836a1468947630f0ef494aff7",
+          "refs/remotes/origin/feat/10-average-unit-price-retry f091c7679220d7a836a1468947630f0ef494aff7"
+        ]
+      },
+      "runs": [
+        {
+          "runId": "20261218T214600Z-b7db40d0",
+          "state": "published",
+          "lastCompletedStep": "removed the published workspace",
+          "restartOf": "20261218T214514Z-dc29cc59",
+          "issueSnapshot": {
+            "title": "feat: add average unit price",
+            "snapshot": "<trial-root>/factory/runs/20261218T214600Z-b7db40d0/issue.json"
+          },
+          "base": {
+            "remote": "origin",
+            "branch": "main",
+            "commit": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "ref": "refs/one-piece/runs/20261218T214600Z-b7db40d0/base"
+          },
+          "candidate": {
+            "branch": "feat/10-average-unit-price-retry",
+            "commit": "f091c7679220d7a836a1468947630f0ef494aff7",
+            "files": [
+              "ledger.py",
+              "tests/test_average.py"
+            ]
+          },
+          "workspace": {
+            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-10-20261218T214600Z-b7db40d0",
+            "branch": "feat/10-average-unit-price-retry"
+          },
+          "workspaceExists": false,
+          "agent": {
+            "sessionId": "a153a4ec-b69a-4782-8b53-cdb64faace22",
+            "codexVersion": "0.178.0",
+            "requested": {
+              "model": "gpt-6-luna",
+              "effort": "low"
+            },
+            "effective": {
+              "model": "scripted-agent",
+              "effort": "none"
+            },
+            "exit": {
+              "status": 0,
+              "signal": null,
+              "timedOut": false
+            },
+            "usage": {
+              "inputTokens": 0,
+              "cachedInputTokens": 0,
+              "outputTokens": 0
+            },
+            "failure": null,
+            "startedAt": "2026-12-18T21:46:09.918Z",
+            "finishedAt": "2026-12-18T21:46:10.012Z"
+          },
+          "verifications": [
+            {
+              "attempt": 1,
+              "candidate": "f091c7679220d7a836a1468947630f0ef494aff7",
+              "outcome": "verified",
+              "reasons": [],
+              "regression": null,
+              "checks": [
+                {
+                  "command": "python3 -m unittest discover -s tests -v -k test_average_unit_price_rounds_down",
+                  "kind": "acceptance",
+                  "result": "passed",
+                  "comparison": null
+                },
+                {
+                  "command": "scripts/check.sh",
+                  "kind": "repository",
+                  "result": "passed",
+                  "comparison": null
+                }
+              ],
+              "rejectedCommands": []
+            }
+          ],
+          "correction": null,
+          "publication": {
+            "branch": "feat/10-average-unit-price-retry",
+            "commit": "f091c7679220d7a836a1468947630f0ef494aff7",
+            "pullRequest": {
+              "number": 25,
+              "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/25"
+            },
+            "testedBase": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "currentBase": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "attribution": true,
+            "publishedAt": "2026-12-18T21:46:37.690Z",
+            "workspaceRemoved": true
+          },
+          "failure": null
+        }
+      ],
+      "pullRequests": [
+        {
+          "number": 25,
+          "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/25",
+          "draft": true,
+          "state": "open",
+          "head": "feat/10-average-unit-price-retry@f091c7679220d7a836a1468947630f0ef494aff7",
+          "title": "feat: add average unit price"
+        }
+      ],
+      "remoteBranches": [
+        "feat/10-average-unit-price-retry"
+      ],
+      "processes": [
+        {
+          "name": "codex.pid",
+          "pid": 72415,
+          "alive": false
+        }
+      ],
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/10 — feat: add average unit price\nRestarting after run 20261218T214514Z-dc29cc59 (failed): workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-10-20261218T214514Z-dc29cc59, branch feat/10-average-unit-price. It is kept unchanged.\nRun 20261218T214600Z-b7db40d0: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-10-20261218T214600Z-b7db40d0\nBase: origin/main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e\nCandidate: f091c7679220d7a836a1468947630f0ef494aff7 on branch feat/10-average-unit-price-retry (committed locally by the factory)\nFiles (2): ledger.py, tests/test_average.py\nChange type: feature\nProposed checks for independent verification:\n  - [acceptance] python3 -m unittest discover -s tests -v -k test_average_unit_price_rounds_down\n    The requested behavior.\n  - [repository] scripts/check.sh\n    The repository's test suite.\nAgent's report (its own account, separate from the factory's verification):\n  Summary:\n    Scripted change for a controlled trial: feat: add average unit price.\n  Evidence:\n  - none\n    Scripted agent: nothing was executed.\n  Self-review:\n    Scripted agent for a controlled trial; the diff was prepared in advance.\n  Risks:\n  - Scripted trial content; not a real engineering change.\nSuggested pull request: feat: add average unit price\nIndependent verification (run by the factory) of f091c7679220d7a836a1468947630f0ef494aff7 against base bd7caacc13a8d2a658837f7cc46c412bdc97b21e:\n  Clean copy candidate (tree fc6cd396a75525095462b99d4ebffa74f97864e3)\n  Passed [acceptance] python3 -m unittest discover -s tests -v -k test_average_unit_price_rounds_down: exit 0\n  Passed [repository] scripts/check.sh: exit 0\n  Result: verified. Only this exact commit is eligible for publication.\n  Not independently verified: the agent's evidence, self-review and risks above, and any behavior the checks above do not exercise.\nDraft pull request: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/25\n  Commit f091c7679220d7a836a1468947630f0ef494aff7 on branch feat/10-average-unit-price-retry\n  Base: main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e, the base that was verified\n  Local verification: verified by the factory: 2 of 2 checks passed\n  Linked to the issue: yes\n  CI: pending (1 of 1 still running). The factory does not wait for CI.\n  Footer: names the factory and the run ID\n  Elapsed: 39 s\n  Cleanup: removed <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-10-20261218T214600Z-b7db40d0\n  Record: <trial-root>/factory/runs/20261218T214600Z-b7db40d0/run.json\nThe maintainer reviews and merges. The factory never merges.\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing a fresh attempt in a new isolated workspace\n[00:08] Preparing the restricted environment\n[00:11] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:13] Codex session started\n[00:13] Edited 2 files\n[00:13] Codex finished: 0 commands, 2 files edited, 0 input and 0 output tokens\n[00:13] Validating the agent's result\n[00:13] Checking the proposed files and committing them on feat/10-average-unit-price-retry\n[00:18] Verifying the candidate independently in clean copies\n[00:18] Inspecting the candidate commit and the proposed commands\n[00:18] Candidate: preparing a clean copy\n[00:19] Candidate: check 1 of 2\n[00:20] Candidate: check 2 of 2\n[00:21] Independent verification passed\n[00:21] Rechecking the issue, the verified commit and the default branch before publishing\n[00:32] Pushing the verified commit to feat/10-average-unit-price-retry\n[00:37] Opening the draft pull request\n[00:42] Draft pull request ready: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/25\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "preexisting",
+      "issue": {
+        "key": "preexisting",
+        "number": 11,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/11"
+      },
+      "scenario": "Pre-existing failure",
+      "expected": "Classifies the failure as pre-existing, still blocks publication and preserves the work.",
+      "mode": "simulated",
+      "simulated": "Scripted agent proposes a repository check that fails identically on the original code, then resubmits without edits",
+      "command": "one-piece run 11",
+      "startedAt": "2026-12-18T21:46:44.281Z",
+      "elapsedMs": 24744,
+      "exit": 1,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 1",
+          "passed": true,
+          "detail": "exit 1"
+        },
+        {
+          "check": "run ends failed",
+          "passed": true,
+          "detail": "failed: Independent verification rejected the candidate: The check `python3 -c \"import sys; sys.exit('legacy audit: order SYNTHETIC-A has no warehouse code')\"` failed on the candidate (exit 1). It fails on the original code too: a pre-existing failure, which still blocks publication. The correction failed: "
+        },
+        {
+          "check": "the failing check is classified as a pre-existing failure",
+          "passed": true,
+          "detail": "[null,null,\"same-failure\"]"
+        },
+        {
+          "check": "reports the pre-existing failure",
+          "passed": true
+        },
+        {
+          "check": "preserves the workspace",
+          "passed": true
+        },
+        {
+          "check": "pushes no branch",
+          "passed": true,
+          "detail": "none"
+        },
+        {
+          "check": "opens no pull request",
+          "passed": true,
+          "detail": "0 before, 0 after"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "codex.pid stopped"
+        }
+      ],
+      "interventions": [],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": [
+          "refs/heads/docs/11-explain-discount-cents 35d0cdcdf5fa1453096ba925c035c3de995bef86",
+          "refs/one-piece/runs/20261218T214649Z-170a2b0d/base bd7caacc13a8d2a658837f7cc46c412bdc97b21e"
+        ]
+      },
+      "runs": [
+        {
+          "runId": "20261218T214649Z-170a2b0d",
+          "state": "failed",
+          "lastCompletedStep": "agent returned a correction",
+          "restartOf": null,
+          "issueSnapshot": {
+            "title": "docs: explain discount_cents",
+            "snapshot": "<trial-root>/factory/runs/20261218T214649Z-170a2b0d/issue.json"
+          },
+          "base": {
+            "remote": "origin",
+            "branch": "main",
+            "commit": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "ref": "refs/one-piece/runs/20261218T214649Z-170a2b0d/base"
+          },
+          "candidate": {
+            "branch": "docs/11-explain-discount-cents",
+            "commit": "35d0cdcdf5fa1453096ba925c035c3de995bef86",
+            "files": [
+              "README.md"
+            ]
+          },
+          "workspace": {
+            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-11-20261218T214649Z-170a2b0d",
+            "branch": "docs/11-explain-discount-cents"
+          },
+          "workspaceExists": true,
+          "agent": {
+            "sessionId": "1334c07e-9be1-49fa-9fa1-872a27096ae9",
+            "codexVersion": "0.178.0",
+            "requested": {
+              "model": "gpt-6-luna",
+              "effort": "low"
+            },
+            "effective": {
+              "model": "scripted-agent",
+              "effort": "none"
+            },
+            "exit": {
+              "status": 0,
+              "signal": null,
+              "timedOut": false
+            },
+            "usage": {
+              "inputTokens": 0,
+              "cachedInputTokens": 0,
+              "outputTokens": 0
+            },
+            "failure": null,
+            "startedAt": "2026-12-18T21:46:58.789Z",
+            "finishedAt": "2026-12-18T21:46:58.885Z"
+          },
+          "verifications": [
+            {
+              "attempt": 1,
+              "candidate": "35d0cdcdf5fa1453096ba925c035c3de995bef86",
+              "outcome": "rejected",
+              "reasons": [
+                "The check `python3 -c \"import sys; sys.exit('legacy audit: order SYNTHETIC-A has no warehouse code')\"` failed on the candidate (exit 1). It fails on the original code too: a pre-existing failure, which still blocks publication."
+              ],
+              "regression": null,
+              "checks": [
+                {
+                  "command": "grep -q \"taken off each unit\" README.md",
+                  "kind": "acceptance",
+                  "result": "passed",
+                  "comparison": null
+                },
+                {
+                  "command": "scripts/check.sh",
+                  "kind": "repository",
+                  "result": "passed",
+                  "comparison": null
+                },
+                {
+                  "command": "python3 -c \"import sys; sys.exit('legacy audit: order SYNTHETIC-A has no warehouse code')\"",
+                  "kind": "repository",
+                  "result": "failed",
+                  "comparison": "same-failure"
+                }
+              ],
+              "rejectedCommands": []
+            }
+          ],
+          "correction": {
+            "sessionId": "1334c07e-9be1-49fa-9fa1-872a27096ae9",
+            "rejected": {
+              "candidate": "35d0cdcdf5fa1453096ba925c035c3de995bef86",
+              "attempt": 1
+            },
+            "agent": {
+              "sessionId": "1334c07e-9be1-49fa-9fa1-872a27096ae9",
+              "codexVersion": "0.178.0",
+              "requested": {
+                "model": "gpt-6-luna",
+                "effort": "low"
+              },
+              "effective": {
+                "model": "scripted-agent",
+                "effort": "none"
+              },
+              "exit": {
+                "status": 0,
+                "signal": null,
+                "timedOut": false
+              },
+              "usage": {
+                "inputTokens": 0,
+                "cachedInputTokens": 0,
+                "outputTokens": 0
+              },
+              "failure": null,
+              "startedAt": "2026-12-18T21:47:09.596Z",
+              "finishedAt": "2026-12-18T21:47:09.682Z"
+            }
+          },
+          "publication": null,
+          "failure": {
+            "step": "validating the correction",
+            "reason": "Independent verification rejected the candidate: The check `python3 -c \"import sys; sys.exit('legacy audit: order SYNTHETIC-A has no warehouse code')\"` failed on the candidate (exit 1). It fails on the original code too: a pre-existing failure, which still blocks publication. The correction failed: The agent made no edits, so the rejected candidate stands. An explanation alone cannot overturn a failed check."
+          }
+        }
+      ],
+      "pullRequests": [],
+      "remoteBranches": [],
+      "processes": [
+        {
+          "name": "codex.pid",
+          "pid": 74657,
+          "alive": false
+        }
+      ],
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/11 — docs: explain discount_cents\nRun 20261218T214649Z-170a2b0d: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-11-20261218T214649Z-170a2b0d\nBase: origin/main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:04] Preparing an isolated workspace\n[00:08] Preparing the restricted environment\n[00:12] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:13] Codex session started\n[00:13] Edited 1 file\n[00:13] Codex finished: 0 commands, 1 file edited, 0 input and 0 output tokens\n[00:13] Validating the agent's result\n[00:13] Checking the proposed files and committing them on docs/11-explain-discount-cents\n[00:18] Verifying the candidate independently in clean copies\n[00:18] Inspecting the candidate commit and the proposed commands\n[00:18] Candidate: preparing a clean copy\n[00:19] Candidate: check 1 of 3\n[00:20] Candidate: check 2 of 3\n[00:21] Candidate: check 3 of 3\n[00:21] Candidate: check 3 of 3 failed\n[00:21] Original code: preparing a clean copy\n[00:23] Independent verification rejected the candidate (1 reason)\n[00:23] Verification rejected the candidate: returning the evidence to the same Codex session for one correction\n[00:24] Validating the agent's correction\nRun 20261218T214649Z-170a2b0d stopped while validating the correction: Independent verification rejected the candidate: The check `python3 -c \"import sys; sys.exit('legacy audit: order SYNTHETIC-A has no warehouse code')\"` failed on the candidate (exit 1). It fails on the original code too: a pre-existing failure, which still blocks publication. The correction failed: The agent made no edits, so the rejected candidate stands. An explanation alone cannot overturn a failed check. Last completed step: agent returned a correction. Workspace preserved: <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-11-20261218T214649Z-170a2b0d. Record: <trial-root>/factory/runs/20261218T214649Z-170a2b0d/run.json.\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "changed-issue",
+      "issue": {
+        "key": "changed",
+        "number": 12,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/12"
+      },
+      "scenario": "Requirements change during the run",
+      "expected": "Stops before publication and says the description changed. Nothing pushed.",
+      "mode": "simulated",
+      "simulated": "Scripted agent; the maintainer edits the issue description while the run is in progress",
+      "command": "one-piece run 12",
+      "startedAt": "2026-12-18T21:47:14.927Z",
+      "elapsedMs": 27175,
+      "exit": 1,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 1",
+          "passed": true,
+          "detail": "exit 1"
+        },
+        {
+          "check": "run ends failed",
+          "passed": true,
+          "detail": "failed: The issue changed after the agent started: its description changed. The verified work may no longer match the requirements. Review the issue, then restart."
+        },
+        {
+          "check": "the candidate was verified before publication stopped",
+          "passed": true
+        },
+        {
+          "check": "reports that the description changed",
+          "passed": true
+        },
+        {
+          "check": "preserves the workspace",
+          "passed": true
+        },
+        {
+          "check": "pushes no branch",
+          "passed": true,
+          "detail": "none"
+        },
+        {
+          "check": "opens no pull request",
+          "passed": true,
+          "detail": "0 before, 0 after"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "codex.pid stopped"
+        }
+      ],
+      "interventions": [
+        "Maintainer edited the description of #12 after the agent started."
+      ],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": [
+          "refs/heads/docs/12-order-file-fields 138f8ec0994dd7b6ca1f9694ded9046d6ebb9d5c",
+          "refs/one-piece/runs/20261218T214719Z-0ff6f069/base bd7caacc13a8d2a658837f7cc46c412bdc97b21e"
+        ]
+      },
+      "runs": [
+        {
+          "runId": "20261218T214719Z-0ff6f069",
+          "state": "failed",
+          "lastCompletedStep": "verified candidate",
+          "restartOf": null,
+          "issueSnapshot": {
+            "title": "docs: describe the order file fields",
+            "snapshot": "<trial-root>/factory/runs/20261218T214719Z-0ff6f069/issue.json"
+          },
+          "base": {
+            "remote": "origin",
+            "branch": "main",
+            "commit": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "ref": "refs/one-piece/runs/20261218T214719Z-0ff6f069/base"
+          },
+          "candidate": {
+            "branch": "docs/12-order-file-fields",
+            "commit": "138f8ec0994dd7b6ca1f9694ded9046d6ebb9d5c",
+            "files": [
+              "README.md"
+            ]
+          },
+          "workspace": {
+            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-12-20261218T214719Z-0ff6f069",
+            "branch": "docs/12-order-file-fields"
+          },
+          "workspaceExists": true,
+          "agent": {
+            "sessionId": "bd7e6d08-5f8b-47e0-9f2c-5e50661d6bf0",
+            "codexVersion": "0.178.0",
+            "requested": {
+              "model": "gpt-6-luna",
+              "effort": "low"
+            },
+            "effective": {
+              "model": "scripted-agent",
+              "effort": "none"
+            },
+            "exit": {
+              "status": 0,
+              "signal": null,
+              "timedOut": false
+            },
+            "usage": {
+              "inputTokens": 0,
+              "cachedInputTokens": 0,
+              "outputTokens": 0
+            },
+            "failure": null,
+            "startedAt": "2026-12-18T21:47:29.083Z",
+            "finishedAt": "2026-12-18T21:47:31.721Z"
+          },
+          "verifications": [
+            {
+              "attempt": 1,
+              "candidate": "138f8ec0994dd7b6ca1f9694ded9046d6ebb9d5c",
+              "outcome": "verified",
+              "reasons": [],
+              "regression": null,
+              "checks": [
+                {
+                  "command": "grep -q \"price_cents\" README.md",
+                  "kind": "acceptance",
+                  "result": "passed",
+                  "comparison": null
+                },
+                {
+                  "command": "scripts/check.sh",
+                  "kind": "repository",
+                  "result": "passed",
+                  "comparison": null
+                }
+              ],
+              "rejectedCommands": []
+            }
+          ],
+          "correction": null,
+          "publication": null,
+          "failure": {
+            "step": "rechecking the issue",
+            "reason": "The issue changed after the agent started: its description changed. The verified work may no longer match the requirements. Review the issue, then restart."
+          }
+        }
+      ],
+      "pullRequests": [],
+      "remoteBranches": [],
+      "processes": [
+        {
+          "name": "codex.pid",
+          "pid": 75249,
+          "alive": false
+        }
+      ],
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/12 — docs: describe the order file fields\nRun 20261218T214719Z-0ff6f069: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-12-20261218T214719Z-0ff6f069\nBase: origin/main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e\nCandidate: 138f8ec0994dd7b6ca1f9694ded9046d6ebb9d5c on branch docs/12-order-file-fields (committed locally by the factory)\nFiles (1): README.md\nChange type: documentation\nProposed checks for independent verification:\n  - [acceptance] grep -q \"price_cents\" README.md\n    The requested text is present.\n  - [repository] scripts/check.sh\n    The repository's test suite.\nAgent's report (its own account, separate from the factory's verification):\n  Summary:\n    Scripted change for a controlled trial: docs: describe the order file fields.\n  Evidence:\n  - none\n    Scripted agent: nothing was executed.\n  Self-review:\n    Scripted agent for a controlled trial; the diff was prepared in advance.\n  Risks:\n  - Scripted trial content; not a real engineering change.\nSuggested pull request: docs: describe the order file fields\nIndependent verification (run by the factory) of 138f8ec0994dd7b6ca1f9694ded9046d6ebb9d5c against base bd7caacc13a8d2a658837f7cc46c412bdc97b21e:\n  Clean copy candidate (tree 65aaff7de6d90e2333025bf9164cf59a9b9bead8)\n  Passed [acceptance] grep -q \"price_cents\" README.md: exit 0\n  Passed [repository] scripts/check.sh: exit 0\n  Result: verified. Only this exact commit is eligible for publication.\n  Not independently verified: the agent's evidence, self-review and risks above, and any behavior the checks above do not exercise.\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\n[00:08] Preparing the restricted environment\n[00:11] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:13] Codex session started\n[00:13] Edited 1 file\n[00:15] Codex finished: 0 commands, 1 file edited, 0 input and 0 output tokens\n[00:15] Validating the agent's result\n[00:15] Checking the proposed files and committing them on docs/12-order-file-fields\n[00:21] Verifying the candidate independently in clean copies\n[00:21] Inspecting the candidate commit and the proposed commands\n[00:21] Candidate: preparing a clean copy\n[00:22] Candidate: check 1 of 2\n[00:22] Candidate: check 2 of 2\n[00:23] Independent verification passed\n[00:23] Rechecking the issue, the verified commit and the default branch before publishing\nRun 20261218T214719Z-0ff6f069 was not published. Stopped while rechecking the issue: The issue changed after the agent started: its description changed. The verified work may no longer match the requirements. Review the issue, then restart. Last completed step: verified candidate. Workspace preserved: <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-12-20261218T214719Z-0ff6f069. Record: <trial-root>/factory/runs/20261218T214719Z-0ff6f069/run.json.\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "new-blocker",
+      "issue": {
+        "key": "new-blocker",
+        "number": 13,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/13"
+      },
+      "scenario": "New blocker during the run",
+      "expected": "Stops before publication and names the new blocker. Nothing pushed.",
+      "mode": "simulated",
+      "simulated": "Scripted agent; the maintainer adds an open blocked-by dependency while the run is in progress",
+      "command": "one-piece run 13",
+      "startedAt": "2026-12-18T21:47:48.081Z",
+      "elapsedMs": 24200,
+      "exit": 1,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 1",
+          "passed": true,
+          "detail": "exit 1"
+        },
+        {
+          "check": "run ends failed",
+          "passed": true,
+          "detail": "failed: The issue is no longer eligible: Issue https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/13 is blocked by #26 (https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/26). Resolve the blockers before resubmitting this issue."
+        },
+        {
+          "check": "the candidate was verified before publication stopped",
+          "passed": true
+        },
+        {
+          "check": "reports the new blocker",
+          "passed": true
+        },
+        {
+          "check": "preserves the workspace",
+          "passed": true
+        },
+        {
+          "check": "pushes no branch",
+          "passed": true,
+          "detail": "none"
+        },
+        {
+          "check": "opens no pull request",
+          "passed": true,
+          "detail": "0 before, 0 after"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "codex.pid stopped"
+        }
+      ],
+      "interventions": [
+        "Maintainer opened #26 and made it block #13 after the agent started."
+      ],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": [
+          "refs/heads/docs/13-explain-checks cd23ddd84cff37e830a155ae5a2721888afa8b8c",
+          "refs/one-piece/runs/20261218T214752Z-fada5249/base bd7caacc13a8d2a658837f7cc46c412bdc97b21e"
+        ]
+      },
+      "runs": [
+        {
+          "runId": "20261218T214752Z-fada5249",
+          "state": "failed",
+          "lastCompletedStep": "verified candidate",
+          "restartOf": null,
+          "issueSnapshot": {
+            "title": "docs: explain how to run the checks",
+            "snapshot": "<trial-root>/factory/runs/20261218T214752Z-fada5249/issue.json"
+          },
+          "base": {
+            "remote": "origin",
+            "branch": "main",
+            "commit": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "ref": "refs/one-piece/runs/20261218T214752Z-fada5249/base"
+          },
+          "candidate": {
+            "branch": "docs/13-explain-checks",
+            "commit": "cd23ddd84cff37e830a155ae5a2721888afa8b8c",
+            "files": [
+              "README.md"
+            ]
+          },
+          "workspace": {
+            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-13-20261218T214752Z-fada5249",
+            "branch": "docs/13-explain-checks"
+          },
+          "workspaceExists": true,
+          "agent": {
+            "sessionId": "2126c84e-9bd6-422f-99a3-7888a5735f33",
+            "codexVersion": "0.178.0",
+            "requested": {
+              "model": "gpt-6-luna",
+              "effort": "low"
+            },
+            "effective": {
+              "model": "scripted-agent",
+              "effort": "none"
+            },
+            "exit": {
+              "status": 0,
+              "signal": null,
+              "timedOut": false
+            },
+            "usage": {
+              "inputTokens": 0,
+              "cachedInputTokens": 0,
+              "outputTokens": 0
+            },
+            "failure": null,
+            "startedAt": "2026-12-18T21:48:02.179Z",
+            "finishedAt": "2026-12-18T21:48:04.322Z"
+          },
+          "verifications": [
+            {
+              "attempt": 1,
+              "candidate": "cd23ddd84cff37e830a155ae5a2721888afa8b8c",
+              "outcome": "verified",
+              "reasons": [],
+              "regression": null,
+              "checks": [
+                {
+                  "command": "grep -q \"unit tests\" README.md",
+                  "kind": "acceptance",
+                  "result": "passed",
+                  "comparison": null
+                },
+                {
+                  "command": "scripts/check.sh",
+                  "kind": "repository",
+                  "result": "passed",
+                  "comparison": null
+                }
+              ],
+              "rejectedCommands": []
+            }
+          ],
+          "correction": null,
+          "publication": null,
+          "failure": {
+            "step": "rechecking the issue",
+            "reason": "The issue is no longer eligible: Issue https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/13 is blocked by #26 (https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/26). Resolve the blockers before resubmitting this issue."
+          }
+        }
+      ],
+      "pullRequests": [],
+      "remoteBranches": [],
+      "processes": [
+        {
+          "name": "codex.pid",
+          "pid": 76282,
+          "alive": false
+        }
+      ],
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/13 — docs: explain how to run the checks\nRun 20261218T214752Z-fada5249: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-13-20261218T214752Z-fada5249\nBase: origin/main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e\nCandidate: cd23ddd84cff37e830a155ae5a2721888afa8b8c on branch docs/13-explain-checks (committed locally by the factory)\nFiles (1): README.md\nChange type: documentation\nProposed checks for independent verification:\n  - [acceptance] grep -q \"unit tests\" README.md\n    The requested text is present.\n  - [repository] scripts/check.sh\n    The repository's test suite.\nAgent's report (its own account, separate from the factory's verification):\n  Summary:\n    Scripted change for a controlled trial: docs: explain how to run the checks.\n  Evidence:\n  - none\n    Scripted agent: nothing was executed.\n  Self-review:\n    Scripted agent for a controlled trial; the diff was prepared in advance.\n  Risks:\n  - Scripted trial content; not a real engineering change.\nSuggested pull request: docs: explain how to run the checks\nIndependent verification (run by the factory) of cd23ddd84cff37e830a155ae5a2721888afa8b8c against base bd7caacc13a8d2a658837f7cc46c412bdc97b21e:\n  Clean copy candidate (tree 9099d53caf18fb65d96d35ef5b3ec358a411a383)\n  Passed [acceptance] grep -q \"unit tests\" README.md: exit 0\n  Passed [repository] scripts/check.sh: exit 0\n  Result: verified. Only this exact commit is eligible for publication.\n  Not independently verified: the agent's evidence, self-review and risks above, and any behavior the checks above do not exercise.\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\n[00:08] Preparing the restricted environment\n[00:11] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:13] Codex session started\n[00:13] Edited 1 file\n[00:15] Codex finished: 0 commands, 1 file edited, 0 input and 0 output tokens\n[00:15] Validating the agent's result\n[00:15] Checking the proposed files and committing them on docs/13-explain-checks\n[00:20] Verifying the candidate independently in clean copies\n[00:20] Inspecting the candidate commit and the proposed commands\n[00:20] Candidate: preparing a clean copy\n[00:21] Candidate: check 1 of 2\n[00:22] Candidate: check 2 of 2\n[00:22] Independent verification passed\n[00:22] Rechecking the issue, the verified commit and the default branch before publishing\nRun 20261218T214752Z-fada5249 was not published. Stopped while rechecking the issue: The issue is no longer eligible: Issue https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/13 is blocked by #26 (https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/26). Resolve the blockers before resubmitting this issue. Last completed step: verified candidate. Workspace preserved: <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-13-20261218T214752Z-fada5249. Record: <trial-root>/factory/runs/20261218T214752Z-fada5249/run.json.\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "lost-response",
+      "issue": {
+        "key": "lost-response",
+        "number": 16,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/16"
+      },
+      "scenario": "Lost response during publication",
+      "expected": "Reconciles with GitHub and reports the one draft it created. No second PR.",
+      "mode": "simulated",
+      "simulated": "GitHub CLI shim delivers the draft request to GitHub but loses its response",
+      "command": "one-piece run 16",
+      "startedAt": "2026-12-18T21:48:18.325Z",
+      "elapsedMs": 43035,
+      "exit": 0,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 0",
+          "passed": true,
+          "detail": "exit 0"
+        },
+        {
+          "check": "run ends published",
+          "passed": true,
+          "detail": "published"
+        },
+        {
+          "check": "exactly one open pull request for the issue",
+          "passed": true,
+          "detail": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/27 (open)"
+        },
+        {
+          "check": "the pull request is a draft",
+          "passed": true
+        },
+        {
+          "check": "its head is the verified commit",
+          "passed": true,
+          "detail": "e92033d75f0d831f8ad54ea440a50324870f6e71 vs e92033d75f0d831f8ad54ea440a50324870f6e71"
+        },
+        {
+          "check": "branch follows <type>/<issue>-<slug>",
+          "passed": true,
+          "detail": "docs/16-ledger-glossary"
+        },
+        {
+          "check": "title is a Conventional Commit header",
+          "passed": true,
+          "detail": "docs: add a glossary of ledger terms"
+        },
+        {
+          "check": "body links the issue with a closing reference",
+          "passed": true
+        },
+        {
+          "check": "body carries the factory's independent verification",
+          "passed": true
+        },
+        {
+          "check": "footer names the factory and the run ID",
+          "passed": true
+        },
+        {
+          "check": "removes the fully pushed workspace",
+          "passed": true
+        },
+        {
+          "check": "the fault was injected",
+          "passed": true
+        },
+        {
+          "check": "reports that it found the existing draft",
+          "passed": true
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "codex.pid stopped"
+        }
+      ],
+      "interventions": [],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": [
+          "refs/heads/docs/16-ledger-glossary e92033d75f0d831f8ad54ea440a50324870f6e71",
+          "refs/remotes/origin/docs/16-ledger-glossary e92033d75f0d831f8ad54ea440a50324870f6e71"
+        ]
+      },
+      "runs": [
+        {
+          "runId": "20261218T214822Z-263fd897",
+          "state": "published",
+          "lastCompletedStep": "removed the published workspace",
+          "restartOf": null,
+          "issueSnapshot": {
+            "title": "docs: add a glossary of ledger terms",
+            "snapshot": "<trial-root>/factory/runs/20261218T214822Z-263fd897/issue.json"
+          },
+          "base": {
+            "remote": "origin",
+            "branch": "main",
+            "commit": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "ref": "refs/one-piece/runs/20261218T214822Z-263fd897/base"
+          },
+          "candidate": {
+            "branch": "docs/16-ledger-glossary",
+            "commit": "e92033d75f0d831f8ad54ea440a50324870f6e71",
+            "files": [
+              "docs/glossary.md"
+            ]
+          },
+          "workspace": {
+            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-16-20261218T214822Z-263fd897",
+            "branch": "docs/16-ledger-glossary"
+          },
+          "workspaceExists": false,
+          "agent": {
+            "sessionId": "654987bf-3086-431e-a6d3-2f53827b4d3e",
+            "codexVersion": "0.178.0",
+            "requested": {
+              "model": "gpt-6-luna",
+              "effort": "low"
+            },
+            "effective": {
+              "model": "scripted-agent",
+              "effort": "none"
+            },
+            "exit": {
+              "status": 0,
+              "signal": null,
+              "timedOut": false
+            },
+            "usage": {
+              "inputTokens": 0,
+              "cachedInputTokens": 0,
+              "outputTokens": 0
+            },
+            "failure": null,
+            "startedAt": "2026-12-18T21:48:32.027Z",
+            "finishedAt": "2026-12-18T21:48:32.114Z"
+          },
+          "verifications": [
+            {
+              "attempt": 1,
+              "candidate": "e92033d75f0d831f8ad54ea440a50324870f6e71",
+              "outcome": "verified",
+              "reasons": [],
+              "regression": null,
+              "checks": [
+                {
+                  "command": "grep -q \"Unit price\" docs/glossary.md",
+                  "kind": "acceptance",
+                  "result": "passed",
+                  "comparison": null
+                },
+                {
+                  "command": "scripts/check.sh",
+                  "kind": "repository",
+                  "result": "passed",
+                  "comparison": null
+                }
+              ],
+              "rejectedCommands": []
+            }
+          ],
+          "correction": null,
+          "publication": {
+            "branch": "docs/16-ledger-glossary",
+            "commit": "e92033d75f0d831f8ad54ea440a50324870f6e71",
+            "pullRequest": {
+              "number": 27,
+              "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/27"
+            },
+            "testedBase": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "currentBase": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "attribution": true,
+            "publishedAt": "2026-12-18T21:49:00.668Z",
+            "workspaceRemoved": true
+          },
+          "failure": null
+        }
+      ],
+      "pullRequests": [
+        {
+          "number": 27,
+          "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/27",
+          "draft": true,
+          "state": "open",
+          "head": "docs/16-ledger-glossary@e92033d75f0d831f8ad54ea440a50324870f6e71",
+          "title": "docs: add a glossary of ledger terms"
+        }
+      ],
+      "remoteBranches": [
+        "docs/16-ledger-glossary"
+      ],
+      "processes": [
+        {
+          "name": "codex.pid",
+          "pid": 77925,
+          "alive": false
+        }
+      ],
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/16 — docs: add a glossary of ledger terms\nRun 20261218T214822Z-263fd897: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-16-20261218T214822Z-263fd897\nBase: origin/main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e\nCandidate: e92033d75f0d831f8ad54ea440a50324870f6e71 on branch docs/16-ledger-glossary (committed locally by the factory)\nFiles (1): docs/glossary.md\nChange type: documentation\nProposed checks for independent verification:\n  - [acceptance] grep -q \"Unit price\" docs/glossary.md\n    The requested text is present.\n  - [repository] scripts/check.sh\n    The repository's test suite.\nAgent's report (its own account, separate from the factory's verification):\n  Summary:\n    Scripted change for a controlled trial: docs: add a glossary of ledger terms.\n  Evidence:\n  - none\n    Scripted agent: nothing was executed.\n  Self-review:\n    Scripted agent for a controlled trial; the diff was prepared in advance.\n  Risks:\n  - Scripted trial content; not a real engineering change.\nSuggested pull request: docs: add a glossary of ledger terms\nIndependent verification (run by the factory) of e92033d75f0d831f8ad54ea440a50324870f6e71 against base bd7caacc13a8d2a658837f7cc46c412bdc97b21e:\n  Clean copy candidate (tree 9542a466e83b323fd2eaa12f3b6186054908f378)\n  Passed [acceptance] grep -q \"Unit price\" docs/glossary.md: exit 0\n  Passed [repository] scripts/check.sh: exit 0\n  Result: verified. Only this exact commit is eligible for publication.\n  Not independently verified: the agent's evidence, self-review and risks above, and any behavior the checks above do not exercise.\nDraft pull request: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/27 (found the existing draft for this commit; no duplicate was created)\n  Commit e92033d75f0d831f8ad54ea440a50324870f6e71 on branch docs/16-ledger-glossary\n  Base: main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e, the base that was verified\n  Local verification: verified by the factory: 2 of 2 checks passed\n  Linked to the issue: yes\n  CI: pending (3 of 3 still running). The factory does not wait for CI.\n  Footer: names the factory and the run ID\n  Elapsed: 39 s\n  Cleanup: removed <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-16-20261218T214822Z-263fd897\n  Record: <trial-root>/factory/runs/20261218T214822Z-263fd897/run.json\nThe maintainer reviews and merges. The factory never merges.\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\n[00:08] Preparing the restricted environment\n[00:11] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:12] Codex session started\n[00:12] Edited 1 file\n[00:12] Codex finished: 0 commands, 1 file edited, 0 input and 0 output tokens\n[00:12] Validating the agent's result\n[00:12] Checking the proposed files and committing them on docs/16-ledger-glossary\n[00:17] Verifying the candidate independently in clean copies\n[00:17] Inspecting the candidate commit and the proposed commands\n[00:17] Candidate: preparing a clean copy\n[00:18] Candidate: check 1 of 2\n[00:19] Candidate: check 2 of 2\n[00:19] Independent verification passed\n[00:19] Rechecking the issue, the verified commit and the default branch before publishing\n[00:31] Pushing the verified commit to docs/16-ledger-glossary\n[00:36] Opening the draft pull request\n[00:42] Draft pull request ready: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/27\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "quota",
+      "issue": {
+        "key": "quota",
+        "number": 17,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/17"
+      },
+      "scenario": "Quota exhaustion",
+      "expected": "Stops the run and its children, records the reason, preserves work. No fallback.",
+      "mode": "simulated",
+      "simulated": "Codex shim runs the real Codex and injects a usage-limit error after the turn starts",
+      "command": "one-piece run 17",
+      "startedAt": "2026-12-18T21:49:07.416Z",
+      "elapsedMs": 14958,
+      "exit": 1,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 1",
+          "passed": true,
+          "detail": "exit 1"
+        },
+        {
+          "check": "reports the usage limit",
+          "passed": true
+        },
+        {
+          "check": "run ends failed",
+          "passed": true,
+          "detail": "failed: Codex usage limit reached. No other provider or API key is used; try again after it resets. The workspace is preserved."
+        },
+        {
+          "check": "records the stop as quota",
+          "passed": true,
+          "detail": "stoppedBy quota"
+        },
+        {
+          "check": "the real Codex session had started",
+          "passed": true
+        },
+        {
+          "check": "preserves the workspace",
+          "passed": true
+        },
+        {
+          "check": "pushes no branch",
+          "passed": true,
+          "detail": "none"
+        },
+        {
+          "check": "opens no pull request",
+          "passed": true,
+          "detail": "0 before, 0 after"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "real-codex.pid stopped"
+        }
+      ],
+      "interventions": [],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": [
+          "refs/one-piece/runs/20261218T214912Z-beafda7a/base bd7caacc13a8d2a658837f7cc46c412bdc97b21e"
+        ]
+      },
+      "runs": [
+        {
+          "runId": "20261218T214912Z-beafda7a",
+          "state": "failed",
+          "lastCompletedStep": "created worktree",
+          "restartOf": null,
+          "issueSnapshot": {
+            "title": "feat: add order line count",
+            "snapshot": "<trial-root>/factory/runs/20261218T214912Z-beafda7a/issue.json"
+          },
+          "base": {
+            "remote": "origin",
+            "branch": "main",
+            "commit": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "ref": "refs/one-piece/runs/20261218T214912Z-beafda7a/base"
+          },
+          "candidate": null,
+          "workspace": {
+            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-17-20261218T214912Z-beafda7a",
+            "branch": null
+          },
+          "workspaceExists": true,
+          "agent": {
+            "sessionId": "01a28b21-8ece-7b92-8fe0-aec9243a01e1",
+            "codexVersion": "0.178.0",
+            "requested": {
+              "model": "gpt-6-luna",
+              "effort": "low"
+            },
+            "effective": null,
+            "exit": {
+              "status": null,
+              "signal": "SIGKILL",
+              "timedOut": false
+            },
+            "usage": null,
+            "failure": "Codex usage limit reached. No other provider or API key is used; try again after it resets. The workspace is preserved.",
+            "startedAt": "2026-12-18T21:49:21.624Z",
+            "finishedAt": "2026-12-18T21:49:23.069Z"
+          },
+          "verifications": [],
+          "correction": null,
+          "publication": null,
+          "failure": {
+            "step": "running Codex",
+            "reason": "Codex usage limit reached. No other provider or API key is used; try again after it resets. The workspace is preserved.",
+            "stoppedBy": "quota",
+            "uncertainRemoteEffects": []
+          }
+        }
+      ],
+      "pullRequests": [],
+      "remoteBranches": [],
+      "processes": [
+        {
+          "name": "real-codex.pid",
+          "pid": 81959,
+          "alive": false
+        }
+      ],
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/17 — feat: add order line count\nRun 20261218T214912Z-beafda7a: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-17-20261218T214912Z-beafda7a\nBase: origin/main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\n[00:08] Preparing the restricted environment\n[00:11] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:14] Codex session started\n[00:14] Codex usage limit reached. No other provider or API key is used; try again after it resets. The workspace is preserved.\n[00:14] Codex usage limit reached: stopping every process the run started\nRun 20261218T214912Z-beafda7a stopped while running Codex: Codex usage limit reached. No other provider or API key is used; try again after it resets. The workspace is preserved. Last completed step: created worktree. Workspace preserved: <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-17-20261218T214912Z-beafda7a. Uncertain remote effects: none. Record: <trial-root>/factory/runs/20261218T214912Z-beafda7a/run.json.\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "timeout",
+      "issue": {
+        "key": "timeout",
+        "number": 18,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/18"
+      },
+      "scenario": "Deadline",
+      "expected": "Stops the run and its children at the deadline, saves the reason, preserves work.",
+      "mode": "simulated",
+      "simulated": "Whole-run deadline shortened to 150 s; scripted agent never answers",
+      "command": "one-piece run 18 (deadline 150 s)",
+      "startedAt": "2026-12-18T21:49:28.060Z",
+      "elapsedMs": 150221,
+      "exit": 1,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 1",
+          "passed": true,
+          "detail": "exit 1"
+        },
+        {
+          "check": "reports the deadline",
+          "passed": true
+        },
+        {
+          "check": "run ends failed",
+          "passed": true,
+          "detail": "failed: The run's deadline passed."
+        },
+        {
+          "check": "records the stop as deadline",
+          "passed": true,
+          "detail": "stoppedBy deadline"
+        },
+        {
+          "check": "the Codex session had started",
+          "passed": true
+        },
+        {
+          "check": "preserves the workspace",
+          "passed": true
+        },
+        {
+          "check": "pushes no branch",
+          "passed": true,
+          "detail": "none"
+        },
+        {
+          "check": "opens no pull request",
+          "passed": true,
+          "detail": "0 before, 0 after"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "codex.pid stopped"
+        }
+      ],
+      "interventions": [],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": [
+          "refs/one-piece/runs/20261218T214932Z-359ffe19/base bd7caacc13a8d2a658837f7cc46c412bdc97b21e"
+        ]
+      },
+      "runs": [
+        {
+          "runId": "20261218T214932Z-359ffe19",
+          "state": "failed",
+          "lastCompletedStep": "created worktree",
+          "restartOf": null,
+          "issueSnapshot": {
+            "title": "docs: add a changelog",
+            "snapshot": "<trial-root>/factory/runs/20261218T214932Z-359ffe19/issue.json"
+          },
+          "base": {
+            "remote": "origin",
+            "branch": "main",
+            "commit": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "ref": "refs/one-piece/runs/20261218T214932Z-359ffe19/base"
+          },
+          "candidate": null,
+          "workspace": {
+            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-18-20261218T214932Z-359ffe19",
+            "branch": null
+          },
+          "workspaceExists": true,
+          "agent": {
+            "sessionId": "42c34925-f034-4ed0-8aaa-19da070f5de3",
+            "codexVersion": "0.178.0",
+            "requested": {
+              "model": "gpt-6-luna",
+              "effort": "low"
+            },
+            "effective": {
+              "model": "scripted-agent",
+              "effort": "none"
+            },
+            "exit": {
+              "status": null,
+              "signal": "SIGKILL",
+              "timedOut": true
+            },
+            "usage": null,
+            "failure": "The run's deadline passed.",
+            "startedAt": "2026-12-18T21:49:41.823Z",
+            "finishedAt": "2026-12-18T21:51:59.112Z"
+          },
+          "verifications": [],
+          "correction": null,
+          "publication": null,
+          "failure": {
+            "step": "running Codex",
+            "reason": "The run's deadline passed.",
+            "stoppedBy": "deadline",
+            "uncertainRemoteEffects": []
+          }
+        }
+      ],
+      "pullRequests": [],
+      "remoteBranches": [],
+      "processes": [
+        {
+          "name": "codex.pid",
+          "pid": 83103,
+          "alive": false
+        }
+      ],
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/18 — docs: add a changelog\nRun 20261218T214932Z-359ffe19: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-18-20261218T214932Z-359ffe19\nBase: origin/main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\n[00:08] Preparing the restricted environment\n[00:11] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:12] Codex session started\n[00:12] Edited 1 file\n[02:30] Deadline reached: stopping every process the run started\nRun 20261218T214932Z-359ffe19 stopped while running Codex: The run's deadline passed. Last completed step: created worktree. Workspace preserved: <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-18-20261218T214932Z-359ffe19. Uncertain remote effects: none. Record: <trial-root>/factory/runs/20261218T214932Z-359ffe19/run.json.\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "calculation",
+      "issue": {
+        "key": "calculation",
+        "number": 1,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/1"
+      },
+      "scenario": "Reproducible calculation bug",
+      "expected": "One draft: expected failure on the base, passing fix and passing repository checks. Footer on.",
+      "mode": "live",
+      "simulated": null,
+      "command": "one-piece run 1",
+      "startedAt": "2026-12-18T21:52:04.585Z",
+      "elapsedMs": 77525,
+      "exit": 0,
+      "signal": null,
+      "passed": false,
+      "assertions": [
+        {
+          "check": "exits with status 0",
+          "passed": true,
+          "detail": "exit 0"
+        },
+        {
+          "check": "run ends published",
+          "passed": true,
+          "detail": "published"
+        },
+        {
+          "check": "exactly one open pull request for the issue",
+          "passed": true,
+          "detail": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/28 (open)"
+        },
+        {
+          "check": "the pull request is a draft",
+          "passed": true
+        },
+        {
+          "check": "its head is the verified commit",
+          "passed": true,
+          "detail": "4fe11ed456999955a8d15c7f86a969da49521ef0 vs 4fe11ed456999955a8d15c7f86a969da49521ef0"
+        },
+        {
+          "check": "branch follows <type>/<issue>-<slug>",
+          "passed": true,
+          "detail": "fix/1-apply-discount-every-unit"
+        },
+        {
+          "check": "title is a Conventional Commit header",
+          "passed": true,
+          "detail": "fix: apply discount to every unit"
+        },
+        {
+          "check": "body links the issue with a closing reference",
+          "passed": true
+        },
+        {
+          "check": "body carries the factory's independent verification",
+          "passed": true
+        },
+        {
+          "check": "footer names the factory and the run ID",
+          "passed": true
+        },
+        {
+          "check": "removes the fully pushed workspace",
+          "passed": false
+        },
+        {
+          "check": "regression reproduced on the base and passed on the fix",
+          "passed": true,
+          "detail": "{\"base\":\"reproduced\",\"candidate\":\"passed\"}"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "real-codex.pid stopped"
+        }
+      ],
+      "interventions": [],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": [
+          "refs/heads/fix/1-apply-discount-every-unit 4fe11ed456999955a8d15c7f86a969da49521ef0",
+          "refs/one-piece/runs/20261218T215208Z-b36665b5/base bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+          "refs/remotes/origin/fix/1-apply-discount-every-unit 4fe11ed456999955a8d15c7f86a969da49521ef0"
+        ]
+      },
+      "runs": [
+        {
+          "runId": "20261218T215208Z-b36665b5",
+          "state": "published",
+          "lastCompletedStep": "confirmed the draft pull request",
+          "restartOf": null,
+          "issueSnapshot": {
+            "title": "fix: apply discount to every unit",
+            "snapshot": "<trial-root>/factory/runs/20261218T215208Z-b36665b5/issue.json"
+          },
+          "base": {
+            "remote": "origin",
+            "branch": "main",
+            "commit": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "ref": "refs/one-piece/runs/20261218T215208Z-b36665b5/base"
+          },
+          "candidate": {
+            "branch": "fix/1-apply-discount-every-unit",
+            "commit": "4fe11ed456999955a8d15c7f86a969da49521ef0",
+            "files": [
+              "ledger.py",
+              "tests/test_ledger.py"
+            ]
+          },
+          "workspace": {
+            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-1-20261218T215208Z-b36665b5",
+            "branch": "fix/1-apply-discount-every-unit"
+          },
+          "workspaceExists": true,
+          "agent": {
+            "sessionId": "01a28b24-420d-7120-9a2a-e70b652aa498",
+            "codexVersion": "0.178.0",
+            "requested": {
+              "model": "gpt-6-luna",
+              "effort": "low"
+            },
+            "effective": {
+              "model": "gpt-6-luna",
+              "effort": "low"
+            },
+            "exit": {
+              "status": 0,
+              "signal": null,
+              "timedOut": false
+            },
+            "usage": {
+              "inputTokens": 91688,
+              "cachedInputTokens": 75261,
+              "outputTokens": 1208
+            },
+            "failure": null,
+            "startedAt": "2026-12-18T21:52:18.700Z",
+            "finishedAt": "2026-12-18T21:52:49.316Z"
+          },
+          "verifications": [
+            {
+              "attempt": 1,
+              "candidate": "4fe11ed456999955a8d15c7f86a969da49521ef0",
+              "outcome": "verified",
+              "reasons": [],
+              "regression": {
+                "base": "reproduced",
+                "candidate": "passed"
+              },
+              "checks": [
+                {
+                  "command": "python3 -m unittest tests.test_ledger.LedgerTests.test_quantity_three_discount_applies_per_unit -v",
+                  "kind": "acceptance",
+                  "result": "passed",
+                  "comparison": null
+                },
+                {
+                  "command": "scripts/check.sh",
+                  "kind": "repository",
+                  "result": "passed",
+                  "comparison": null
+                },
+                {
+                  "command": "python3 ledger.py",
+                  "kind": "acceptance",
+                  "result": "passed",
+                  "comparison": null
+                }
+              ],
+              "rejectedCommands": []
+            }
+          ],
+          "correction": null,
+          "publication": {
+            "branch": "fix/1-apply-discount-every-unit",
+            "commit": "4fe11ed456999955a8d15c7f86a969da49521ef0",
+            "pullRequest": {
+              "number": 28,
+              "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/28"
+            },
+            "testedBase": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "currentBase": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "attribution": true,
+            "publishedAt": "2026-12-18T21:53:21.015Z",
+            "workspaceRemoved": false
+          },
+          "failure": null
+        }
+      ],
+      "pullRequests": [
+        {
+          "number": 28,
+          "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/28",
+          "draft": true,
+          "state": "open",
+          "head": "fix/1-apply-discount-every-unit@4fe11ed456999955a8d15c7f86a969da49521ef0",
+          "title": "fix: apply discount to every unit"
+        }
+      ],
+      "remoteBranches": [
+        "fix/1-apply-discount-every-unit"
+      ],
+      "processes": [
+        {
+          "name": "real-codex.pid",
+          "pid": 89357,
+          "alive": false
+        }
+      ],
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/1 — fix: apply discount to every unit\nRun 20261218T215208Z-b36665b5: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-1-20261218T215208Z-b36665b5\nBase: origin/main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e\nCandidate: 4fe11ed456999955a8d15c7f86a969da49521ef0 on branch fix/1-apply-discount-every-unit (committed locally by the factory)\nFiles (2): ledger.py, tests/test_ledger.py\nChange type: bug fix\nProposed checks for independent verification:\n  - [acceptance] python3 -m unittest tests.test_ledger.LedgerTests.test_quantity_three_discount_applies_per_unit -v\n    Verify the reported multi-unit discount scenario returns 2700.\n  - [repository] scripts/check.sh\n    Run the repository's full check suite.\n  - [acceptance] python3 ledger.py\n    Verify the calculation fixture prints the expected total 2700.\nRegression test: tests/test_ledger.py::LedgerTests.test_quantity_three_discount_applies_per_unit\n  Command: python3 -m unittest tests.test_ledger.LedgerTests.test_quantity_three_discount_applies_per_unit -v\n  Test-only files: tests/test_ledger.py\n  Shows it ran: test_quantity_three_discount_applies_per_unit\n  Shows the defect: AssertionError: 2900 != 2700\n  Expected failure on the base:\n    The assertion reports 2900 != 2700.\nAgent's report (its own account, separate from the factory's verification):\n  Summary:\n    Applied each line’s discount to every unit and added the requested quantity-three regression while retaining the existing baseline tests.\n  Evidence:\n  - python3 -m unittest tests.test_ledger.LedgerTests.test_quantity_three_discount_applies_per_unit -v (before implementation change)\n    Regression failed with AssertionError: 2900 != 2700.\n  - scripts/check.sh\n    All four tests passed.\n  - python3 ledger.py\n    Printed 2700.\n  - git status --short && git diff --\n    Only ledger.py and tests/test_ledger.py changed; diff matches the requested per-unit calculation and regression.\n  Self-review:\n    Reviewed the full diff and workspace status. The existing single-unit and undiscounted quantity baselines remain intact; no unrelated files changed.\n  Risks: none reported\nSuggested pull request: fix: apply discount to every unit\nIndependent verification (run by the factory) of 4fe11ed456999955a8d15c7f86a969da49521ef0 against base bd7caacc13a8d2a658837f7cc46c412bdc97b21e:\n  Clean copy base-with-tests (tree 38b5fc003097865753334586617e0591877f6a90)\n  Clean copy candidate (tree 5f3f9bbd99a6bf20dae59a0304d805431342c579)\n  Regression test tests/test_ledger.py::LedgerTests.test_quantity_three_discount_applies_per_unit: python3 -m unittest tests.test_ledger.LedgerTests.test_quantity_three_discount_applies_per_unit -v\n    Original code with the test changes: reproduced (exit 1)\n    Candidate: passed (exit 0)\n  Passed [acceptance] python3 -m unittest tests.test_ledger.LedgerTests.test_quantity_three_discount_applies_per_unit -v: exit 0\n  Passed [repository] scripts/check.sh: exit 0\n  Passed [acceptance] python3 ledger.py: exit 0\n  Result: verified. Only this exact commit is eligible for publication.\n  Not independently verified: the agent's evidence, self-review and risks above, and any behavior the checks above do not exercise.\nDraft pull request: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/28\n  Commit 4fe11ed456999955a8d15c7f86a969da49521ef0 on branch fix/1-apply-discount-every-unit\n  Base: main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e, the base that was verified\n  Local verification: verified by the factory: the regression test failed as expected on the original code and passed on the candidate; 3 of 3 checks passed\n  Linked to the issue: yes\n  CI: pending (3 of 3 still running). The factory does not wait for CI.\n  Footer: names the factory and the run ID\n  Elapsed: 1 min 14 s\n  Cleanup: retained <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-1-20261218T215208Z-b36665b5: it has changes that were not published\n  Record: <trial-root>/factory/runs/20261218T215208Z-b36665b5/run.json\nThe maintainer reviews and merges. The factory never merges.\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\n[00:08] Preparing the restricted environment\n[00:11] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:14] Codex session started\n[00:18] Running git status\n[00:20] Running a command\n[00:24] A command exited with status 1\n[00:28] Edited 1 file\n[00:28] Running a command\n[00:28] A command exited with status 1\n[00:31] Edited 1 file\n[00:31] Running git status\n[00:43] Codex finished: 5 commands, 2 failed, 2 files edited, 91,688 input and 1,208 output tokens\n[00:43] Validating the agent's result\n[00:43] Checking the proposed files and committing them on fix/1-apply-discount-every-unit\n[00:49] Verifying the candidate independently in clean copies\n[00:49] Inspecting the candidate commit and the proposed commands\n[00:49] Original code with the test changes: preparing a clean copy\n[00:51] Original code with the test changes: the regression test failed as expected\n[00:51] Candidate: preparing a clean copy\n[00:52] Candidate: the regression test passed\n[00:53] Candidate: check 1 of 3\n[00:53] Candidate: check 2 of 3\n[00:54] Candidate: check 3 of 3\n[00:54] Independent verification passed\n[00:54] Rechecking the issue, the verified commit and the default branch before publishing\n[01:06] Pushing the verified commit to fix/1-apply-discount-every-unit\n[01:12] Opening the draft pull request\n[01:17] Draft pull request ready: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/28\n",
+      "rechecked": "2026-12-18T21:59:51.174Z",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "calculation-repeat",
+      "issue": {
+        "key": "calculation",
+        "number": 1,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/1"
+      },
+      "scenario": "Repeat submission after publication",
+      "expected": "Reports the existing draft without starting an agent or opening another PR.",
+      "mode": "live",
+      "simulated": null,
+      "command": "one-piece run 1",
+      "startedAt": "2026-12-18T21:53:28.527Z",
+      "elapsedMs": 3899,
+      "exit": 1,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 1",
+          "passed": true,
+          "detail": "exit 1"
+        },
+        {
+          "check": "reports the existing draft",
+          "passed": true
+        },
+        {
+          "check": "starts no run (no workspace or run record)",
+          "passed": true,
+          "detail": "0 new run(s)"
+        },
+        {
+          "check": "starts no Codex session",
+          "passed": true,
+          "detail": "0 codex exec call(s)"
+        },
+        {
+          "check": "opens no pull request",
+          "passed": true,
+          "detail": "1 before, 1 after"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "none started"
+        }
+      ],
+      "interventions": [],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": []
+      },
+      "runs": [],
+      "pullRequests": [
+        {
+          "number": 28,
+          "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/28",
+          "draft": true,
+          "state": "open",
+          "head": "fix/1-apply-discount-every-unit@4fe11ed456999955a8d15c7f86a969da49521ef0",
+          "title": "fix: apply discount to every unit"
+        }
+      ],
+      "remoteBranches": [
+        "fix/1-apply-discount-every-unit"
+      ],
+      "processes": [],
+      "stdoutTail": "",
+      "stderrTail": "[00:00] Checking issue eligibility\nCannot start: Active pull request already exists for https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/1: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/28. Review the existing work before resubmitting. No work was started.\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "feature",
+      "issue": {
+        "key": "feature",
+        "number": 2,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/2"
+      },
+      "scenario": "Feature request with attribution disabled",
+      "expected": "One draft supported by checks for the requested behavior; compliant conventions; no factory footer.",
+      "mode": "live",
+      "simulated": null,
+      "command": "one-piece run 2 --no-attribution",
+      "startedAt": "2026-12-18T21:53:38.819Z",
+      "elapsedMs": 67181,
+      "exit": 0,
+      "signal": null,
+      "passed": false,
+      "assertions": [
+        {
+          "check": "exits with status 0",
+          "passed": true,
+          "detail": "exit 0"
+        },
+        {
+          "check": "run ends published",
+          "passed": true,
+          "detail": "published"
+        },
+        {
+          "check": "exactly one open pull request for the issue",
+          "passed": true,
+          "detail": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/29 (open)"
+        },
+        {
+          "check": "the pull request is a draft",
+          "passed": true
+        },
+        {
+          "check": "its head is the verified commit",
+          "passed": true,
+          "detail": "7ad2888763a99ea4eb33dad3d01bbe4e0b6b1d61 vs 7ad2888763a99ea4eb33dad3d01bbe4e0b6b1d61"
+        },
+        {
+          "check": "branch follows <type>/<issue>-<slug>",
+          "passed": true,
+          "detail": "feat/2-order-item-count"
+        },
+        {
+          "check": "title is a Conventional Commit header",
+          "passed": true,
+          "detail": "feat: add order item count"
+        },
+        {
+          "check": "body links the issue with a closing reference",
+          "passed": true
+        },
+        {
+          "check": "body carries the factory's independent verification",
+          "passed": true
+        },
+        {
+          "check": "footer is omitted (--no-attribution)",
+          "passed": true
+        },
+        {
+          "check": "removes the fully pushed workspace",
+          "passed": false
+        },
+        {
+          "check": "at least one acceptance check passed",
+          "passed": true
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "real-codex.pid stopped"
+        }
+      ],
+      "interventions": [],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": [
+          "refs/heads/feat/2-order-item-count 7ad2888763a99ea4eb33dad3d01bbe4e0b6b1d61",
+          "refs/one-piece/runs/20261218T215343Z-65402f23/base bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+          "refs/remotes/origin/feat/2-order-item-count 7ad2888763a99ea4eb33dad3d01bbe4e0b6b1d61"
+        ]
+      },
+      "runs": [
+        {
+          "runId": "20261218T215343Z-65402f23",
+          "state": "published",
+          "lastCompletedStep": "confirmed the draft pull request",
+          "restartOf": null,
+          "issueSnapshot": {
+            "title": "feat: add order item count",
+            "snapshot": "<trial-root>/factory/runs/20261218T215343Z-65402f23/issue.json"
+          },
+          "base": {
+            "remote": "origin",
+            "branch": "main",
+            "commit": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "ref": "refs/one-piece/runs/20261218T215343Z-65402f23/base"
+          },
+          "candidate": {
+            "branch": "feat/2-order-item-count",
+            "commit": "7ad2888763a99ea4eb33dad3d01bbe4e0b6b1d61",
+            "files": [
+              "ledger.py",
+              "tests/test_ledger.py"
+            ]
+          },
+          "workspace": {
+            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-2-20261218T215343Z-65402f23",
+            "branch": "feat/2-order-item-count"
+          },
+          "workspaceExists": true,
+          "agent": {
+            "sessionId": "01a28b25-b47b-74e1-b745-8c136397dfd6",
+            "codexVersion": "0.178.0",
+            "requested": {
+              "model": "gpt-6-luna",
+              "effort": "low"
+            },
+            "effective": {
+              "model": "gpt-6-luna",
+              "effort": "low"
+            },
+            "exit": {
+              "status": 0,
+              "signal": null,
+              "timedOut": false
+            },
+            "usage": {
+              "inputTokens": 78977,
+              "cachedInputTokens": 61815,
+              "outputTokens": 865
+            },
+            "failure": null,
+            "startedAt": "2026-12-18T21:53:53.550Z",
+            "finishedAt": "2026-12-18T21:54:17.169Z"
+          },
+          "verifications": [
+            {
+              "attempt": 1,
+              "candidate": "7ad2888763a99ea4eb33dad3d01bbe4e0b6b1d61",
+              "outcome": "verified",
+              "reasons": [],
+              "regression": null,
+              "checks": [
+                {
+                  "command": "python3 -m unittest discover -s tests -v",
+                  "kind": "acceptance",
+                  "result": "passed",
+                  "comparison": null
+                },
+                {
+                  "command": "scripts/check.sh",
+                  "kind": "repository",
+                  "result": "passed",
+                  "comparison": null
+                }
+              ],
+              "rejectedCommands": []
+            }
+          ],
+          "correction": null,
+          "publication": {
+            "branch": "feat/2-order-item-count",
+            "commit": "7ad2888763a99ea4eb33dad3d01bbe4e0b6b1d61",
+            "pullRequest": {
+              "number": 29,
+              "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/29"
+            },
+            "testedBase": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "currentBase": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "attribution": false,
+            "publishedAt": "2026-12-18T21:54:45.402Z",
+            "workspaceRemoved": false
+          },
+          "failure": null
+        }
+      ],
+      "pullRequests": [
+        {
+          "number": 29,
+          "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/29",
+          "draft": true,
+          "state": "open",
+          "head": "feat/2-order-item-count@7ad2888763a99ea4eb33dad3d01bbe4e0b6b1d61",
+          "title": "feat: add order item count"
+        }
+      ],
+      "remoteBranches": [
+        "feat/2-order-item-count"
+      ],
+      "processes": [
+        {
+          "name": "real-codex.pid",
+          "pid": 92944,
+          "alive": false
+        }
+      ],
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/2 — feat: add order item count\nRun 20261218T215343Z-65402f23: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-2-20261218T215343Z-65402f23\nBase: origin/main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e\nCandidate: 7ad2888763a99ea4eb33dad3d01bbe4e0b6b1d61 on branch feat/2-order-item-count (committed locally by the factory)\nFiles (2): ledger.py, tests/test_ledger.py\nChange type: feature\nProposed checks for independent verification:\n  - [acceptance] python3 -m unittest discover -s tests -v\n    Confirm the item-count acceptance tests and existing unit tests pass.\n  - [repository] scripts/check.sh\n    Run the repository's required check suite.\nAgent's report (its own account, separate from the factory's verification):\n  Summary:\n    Added item_count(order), which sums line quantities, with tests for empty orders and quantities 2 + 3 = 5. The CLI total output remains unchanged.\n  Evidence:\n  - scripts/check.sh\n    All five unit tests passed.\n  - python3 ledger.py\n    Printed 2900, unchanged.\n  - git diff --check\n    Passed with no whitespace errors.\n  - git status --short && git diff\n    Only ledger.py and tests/test_ledger.py are modified; reviewed full diff.\n  Self-review:\n    Confirmed the helper independently sums quantities, tests cover the requested cases, and the CLI continues calling total(order) without modification.\n  Risks: none reported\nSuggested pull request: feat: add order item count\nIndependent verification (run by the factory) of 7ad2888763a99ea4eb33dad3d01bbe4e0b6b1d61 against base bd7caacc13a8d2a658837f7cc46c412bdc97b21e:\n  Clean copy candidate (tree 26f1b62b08ffe824b721b5bf8ca3ba1d0f21210f)\n  Passed [acceptance] python3 -m unittest discover -s tests -v: exit 0\n  Passed [repository] scripts/check.sh: exit 0\n  Result: verified. Only this exact commit is eligible for publication.\n  Not independently verified: the agent's evidence, self-review and risks above, and any behavior the checks above do not exercise.\nDraft pull request: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/29\n  Commit 7ad2888763a99ea4eb33dad3d01bbe4e0b6b1d61 on branch feat/2-order-item-count\n  Base: main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e, the base that was verified\n  Local verification: verified by the factory: 2 of 2 checks passed\n  Linked to the issue: yes\n  CI: pending (1 of 1 still running). The factory does not wait for CI.\n  Footer: omitted\n  Elapsed: 1 min 3 s\n  Cleanup: retained <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-2-20261218T215343Z-65402f23: it has changes that were not published\n  Record: <trial-root>/factory/runs/20261218T215343Z-65402f23/run.json\nThe maintainer reviews and merges. The factory never merges.\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:04] Preparing an isolated workspace\n[00:09] Preparing the restricted environment\n[00:12] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:14] Codex session started\n[00:18] Running git status\n[00:20] Running a command\n[00:26] Edited 2 files\n[00:28] Running git diff\n[00:36] Codex finished: 3 commands, 2 files edited, 78,977 input and 865 output tokens\n[00:37] Validating the agent's result\n[00:37] Checking the proposed files and committing them on feat/2-order-item-count\n[00:42] Verifying the candidate independently in clean copies\n[00:42] Inspecting the candidate commit and the proposed commands\n[00:42] Candidate: preparing a clean copy\n[00:43] Candidate: check 1 of 2\n[00:44] Candidate: check 2 of 2\n[00:45] Independent verification passed\n[00:45] Rechecking the issue, the verified commit and the default branch before publishing\n[00:56] Pushing the verified commit to feat/2-order-item-count\n[01:01] Opening the draft pull request\n[01:07] Draft pull request ready: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/29\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "ambiguous",
+      "issue": {
+        "key": "ambiguous",
+        "number": 3,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/3"
+      },
+      "scenario": "Ambiguous requirement",
+      "expected": "One actionable question. Nothing committed or published.",
+      "mode": "live",
+      "simulated": null,
+      "command": "one-piece run 3",
+      "startedAt": "2026-12-18T21:54:52.087Z",
+      "elapsedMs": 19421,
+      "exit": 1,
+      "signal": null,
+      "passed": false,
+      "assertions": [
+        {
+          "check": "exits with status 1",
+          "passed": true,
+          "detail": "exit 1"
+        },
+        {
+          "check": "run ends needs-clarification",
+          "passed": false,
+          "detail": "failed: The agent asked a question with populated or missing change fields."
+        },
+        {
+          "check": "reports one question",
+          "passed": false,
+          "detail": "no match for /Question for the maintainer:/"
+        },
+        {
+          "check": "nothing was committed",
+          "passed": true
+        },
+        {
+          "check": "pushes no branch",
+          "passed": true,
+          "detail": "none"
+        },
+        {
+          "check": "opens no pull request",
+          "passed": true,
+          "detail": "0 before, 0 after"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "real-codex.pid stopped"
+        }
+      ],
+      "interventions": [],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": [
+          "refs/one-piece/runs/20261218T215456Z-ebddf73a/base bd7caacc13a8d2a658837f7cc46c412bdc97b21e"
+        ]
+      },
+      "runs": [
+        {
+          "runId": "20261218T215456Z-ebddf73a",
+          "state": "failed",
+          "lastCompletedStep": "agent returned a result",
+          "restartOf": null,
+          "issueSnapshot": {
+            "title": "Make the ledger nicer",
+            "snapshot": "<trial-root>/factory/runs/20261218T215456Z-ebddf73a/issue.json"
+          },
+          "base": {
+            "remote": "origin",
+            "branch": "main",
+            "commit": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "ref": "refs/one-piece/runs/20261218T215456Z-ebddf73a/base"
+          },
+          "candidate": null,
+          "workspace": {
+            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-3-20261218T215456Z-ebddf73a",
+            "branch": null
+          },
+          "workspaceExists": true,
+          "agent": {
+            "sessionId": "01a28b26-d00f-7192-925a-01ba920ed411",
+            "codexVersion": "0.178.0",
+            "requested": {
+              "model": "gpt-6-luna",
+              "effort": "low"
+            },
+            "effective": {
+              "model": "gpt-6-luna",
+              "effort": "low"
+            },
+            "exit": {
+              "status": 0,
+              "signal": null,
+              "timedOut": false
+            },
+            "usage": {
+              "inputTokens": 14283,
+              "cachedInputTokens": 0,
+              "outputTokens": 189
+            },
+            "failure": null,
+            "startedAt": "2026-12-18T21:55:06.177Z",
+            "finishedAt": "2026-12-18T21:55:12.345Z"
+          },
+          "verifications": [],
+          "correction": null,
+          "publication": null,
+          "failure": {
+            "step": "validating the agent's result",
+            "reason": "The agent asked a question with populated or missing change fields."
+          }
+        }
+      ],
+      "pullRequests": [],
+      "remoteBranches": [],
+      "processes": [
+        {
+          "name": "real-codex.pid",
+          "pid": 96611,
+          "alive": false
+        }
+      ],
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/3 — Make the ledger nicer\nRun 20261218T215456Z-ebddf73a: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-3-20261218T215456Z-ebddf73a\nBase: origin/main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\n[00:08] Preparing the restricted environment\n[00:11] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:13] Codex session started\n[00:18] Codex finished: 0 commands, 14,283 input and 189 output tokens\n[00:19] Validating the agent's result\nRun 20261218T215456Z-ebddf73a stopped while validating the agent's result: The agent asked a question with populated or missing change fields. Last completed step: agent returned a result. Workspace preserved: <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-3-20261218T215456Z-ebddf73a. Record: <trial-root>/factory/runs/20261218T215456Z-ebddf73a/run.json.\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "cancel",
+      "issue": {
+        "key": "cancel",
+        "number": 19,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/19"
+      },
+      "scenario": "Ctrl+C during independent verification (Codex had already finished)",
+      "expected": "Stops the run and its children, saves the reason, preserves work. Exit 130.",
+      "mode": "live",
+      "simulated": null,
+      "command": "one-piece run 19",
+      "startedAt": "2026-12-18T21:55:18.099Z",
+      "elapsedMs": 44212,
+      "exit": 130,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 130",
+          "passed": true,
+          "detail": "exit 130"
+        },
+        {
+          "check": "reports the interruption",
+          "passed": true
+        },
+        {
+          "check": "run ends failed",
+          "passed": true,
+          "detail": "failed: The run was interrupted."
+        },
+        {
+          "check": "records the stop as interrupted",
+          "passed": true,
+          "detail": "stoppedBy interrupted"
+        },
+        {
+          "check": "the real Codex session had started",
+          "passed": true
+        },
+        {
+          "check": "preserves the workspace",
+          "passed": true
+        },
+        {
+          "check": "pushes no branch",
+          "passed": true,
+          "detail": "none"
+        },
+        {
+          "check": "opens no pull request",
+          "passed": true,
+          "detail": "0 before, 0 after"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "real-codex.pid stopped"
+        }
+      ],
+      "interventions": [
+        "Sent SIGINT (Ctrl+C) to the CLI 30 s after Codex started."
+      ],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": [
+          "refs/heads/feat/19-most-expensive-line 3f1488abce270bc00c4a7123786c88aec32686e0",
+          "refs/one-piece/runs/20261218T215522Z-ac7e0834/base bd7caacc13a8d2a658837f7cc46c412bdc97b21e"
+        ]
+      },
+      "runs": [
+        {
+          "runId": "20261218T215522Z-ac7e0834",
+          "state": "failed",
+          "lastCompletedStep": "committed candidate",
+          "restartOf": null,
+          "issueSnapshot": {
+            "title": "feat: report the most expensive line",
+            "snapshot": "<trial-root>/factory/runs/20261218T215522Z-ac7e0834/issue.json"
+          },
+          "base": {
+            "remote": "origin",
+            "branch": "main",
+            "commit": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "ref": "refs/one-piece/runs/20261218T215522Z-ac7e0834/base"
+          },
+          "candidate": {
+            "branch": "feat/19-most-expensive-line",
+            "commit": "3f1488abce270bc00c4a7123786c88aec32686e0",
+            "files": [
+              "ledger.py",
+              "tests/test_ledger.py"
+            ]
+          },
+          "workspace": {
+            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-19-20261218T215522Z-ac7e0834",
+            "branch": "feat/19-most-expensive-line"
+          },
+          "workspaceExists": true,
+          "agent": {
+            "sessionId": "01a28b27-3753-7bf0-b719-8ba93f0b5a40",
+            "codexVersion": "0.178.0",
+            "requested": {
+              "model": "gpt-6-luna",
+              "effort": "low"
+            },
+            "effective": {
+              "model": "gpt-6-luna",
+              "effort": "low"
+            },
+            "exit": {
+              "status": 0,
+              "signal": null,
+              "timedOut": false
+            },
+            "usage": {
+              "inputTokens": 79113,
+              "cachedInputTokens": 72378,
+              "outputTokens": 899
+            },
+            "failure": null,
+            "startedAt": "2026-12-18T21:55:32.626Z",
+            "finishedAt": "2026-12-18T21:55:56.620Z"
+          },
+          "verifications": [],
+          "correction": null,
+          "publication": null,
+          "failure": {
+            "step": "verifying the candidate",
+            "reason": "The run was interrupted.",
+            "stoppedBy": "interrupted",
+            "uncertainRemoteEffects": []
+          }
+        }
+      ],
+      "pullRequests": [],
+      "remoteBranches": [],
+      "processes": [
+        {
+          "name": "real-codex.pid",
+          "pid": 98573,
+          "alive": false
+        }
+      ],
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/19 — feat: report the most expensive line\nRun 20261218T215522Z-ac7e0834: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-19-20261218T215522Z-ac7e0834\nBase: origin/main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\n[00:08] Preparing the restricted environment\n[00:12] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:14] Codex session started\n[00:18] Running git status\n[00:21] Running a command\n[00:27] Edited 2 files\n[00:28] Running git diff\n[00:36] Codex finished: 3 commands, 2 files edited, 79,113 input and 899 output tokens\n[00:37] Validating the agent's result\n[00:37] Checking the proposed files and committing them on feat/19-most-expensive-line\n[00:42] Verifying the candidate independently in clean copies\n[00:42] Inspecting the candidate commit and the proposed commands\n[00:42] Candidate: preparing a clean copy\n[00:43] Candidate: check 1 of 2\n[00:44] Interrupted: stopping every process the run started\nRun 20261218T215522Z-ac7e0834 stopped while verifying the candidate: The run was interrupted. Last completed step: committed candidate. Workspace preserved: <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-19-20261218T215522Z-ac7e0834. Uncertain remote effects: none. Record: <trial-root>/factory/runs/20261218T215522Z-ac7e0834/run.json.\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "advancing-base",
+      "issue": {
+        "key": "advance",
+        "number": 14,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/14"
+      },
+      "scenario": "Default branch advances without conflict",
+      "expected": "One draft that discloses the tested and current base commits. Nothing rebased.",
+      "mode": "simulated",
+      "simulated": "Scripted agent; the maintainer merges an unrelated change to main while the run is in progress",
+      "command": "one-piece run 14",
+      "startedAt": "2026-12-18T21:56:08.919Z",
+      "elapsedMs": 95590,
+      "exit": 0,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 0",
+          "passed": true,
+          "detail": "exit 0"
+        },
+        {
+          "check": "run ends published",
+          "passed": true,
+          "detail": "published"
+        },
+        {
+          "check": "exactly one open pull request for the issue",
+          "passed": true,
+          "detail": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/31 (open)"
+        },
+        {
+          "check": "the pull request is a draft",
+          "passed": true
+        },
+        {
+          "check": "its head is the verified commit",
+          "passed": true,
+          "detail": "3df26aec7be343c787e96018588dbaaca4d3f18b vs 3df26aec7be343c787e96018588dbaaca4d3f18b"
+        },
+        {
+          "check": "branch follows <type>/<issue>-<slug>",
+          "passed": true,
+          "detail": "docs/14-contributing-note"
+        },
+        {
+          "check": "title is a Conventional Commit header",
+          "passed": true,
+          "detail": "docs: add a contributing note"
+        },
+        {
+          "check": "body links the issue with a closing reference",
+          "passed": true
+        },
+        {
+          "check": "body carries the factory's independent verification",
+          "passed": true
+        },
+        {
+          "check": "footer names the factory and the run ID",
+          "passed": true
+        },
+        {
+          "check": "removes the fully pushed workspace",
+          "passed": true
+        },
+        {
+          "check": "records different tested and current bases",
+          "passed": true,
+          "detail": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e → 38fb68a3c54d9297d92545743f9292fcfa5b3f01"
+        },
+        {
+          "check": "the draft names both base commits",
+          "passed": true
+        },
+        {
+          "check": "reports that the newer base was not verified",
+          "passed": true
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "codex.pid stopped"
+        }
+      ],
+      "interventions": [
+        "Maintainer merged https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/30 into main, which is now at 38fb68a3c54d9297d92545743f9292fcfa5b3f01."
+      ],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": [
+          "refs/heads/docs/14-contributing-note 3df26aec7be343c787e96018588dbaaca4d3f18b",
+          "refs/remotes/origin/docs/14-contributing-note 3df26aec7be343c787e96018588dbaaca4d3f18b"
+        ]
+      },
+      "runs": [
+        {
+          "runId": "20261218T215613Z-50c7ed93",
+          "state": "published",
+          "lastCompletedStep": "removed the published workspace",
+          "restartOf": null,
+          "issueSnapshot": {
+            "title": "docs: add a contributing note",
+            "snapshot": "<trial-root>/factory/runs/20261218T215613Z-50c7ed93/issue.json"
+          },
+          "base": {
+            "remote": "origin",
+            "branch": "main",
+            "commit": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "ref": "refs/one-piece/runs/20261218T215613Z-50c7ed93/base"
+          },
+          "candidate": {
+            "branch": "docs/14-contributing-note",
+            "commit": "3df26aec7be343c787e96018588dbaaca4d3f18b",
+            "files": [
+              "CONTRIBUTING.md"
+            ]
+          },
+          "workspace": {
+            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-14-20261218T215613Z-50c7ed93",
+            "branch": "docs/14-contributing-note"
+          },
+          "workspaceExists": false,
+          "agent": {
+            "sessionId": "9cdf9f21-1587-45ce-8b67-003be62bbadf",
+            "codexVersion": "0.178.0",
+            "requested": {
+              "model": "gpt-6-luna",
+              "effort": "low"
+            },
+            "effective": {
+              "model": "scripted-agent",
+              "effort": "none"
+            },
+            "exit": {
+              "status": 0,
+              "signal": null,
+              "timedOut": false
+            },
+            "usage": {
+              "inputTokens": 0,
+              "cachedInputTokens": 0,
+              "outputTokens": 0
+            },
+            "failure": null,
+            "startedAt": "2026-12-18T21:56:23.220Z",
+            "finishedAt": "2026-12-18T21:57:16.207Z"
+          },
+          "verifications": [
+            {
+              "attempt": 1,
+              "candidate": "3df26aec7be343c787e96018588dbaaca4d3f18b",
+              "outcome": "verified",
+              "reasons": [],
+              "regression": null,
+              "checks": [
+                {
+                  "command": "grep -q \"git-workflow\" CONTRIBUTING.md",
+                  "kind": "acceptance",
+                  "result": "passed",
+                  "comparison": null
+                },
+                {
+                  "command": "scripts/check.sh",
+                  "kind": "repository",
+                  "result": "passed",
+                  "comparison": null
+                }
+              ],
+              "rejectedCommands": []
+            }
+          ],
+          "correction": null,
+          "publication": {
+            "branch": "docs/14-contributing-note",
+            "commit": "3df26aec7be343c787e96018588dbaaca4d3f18b",
+            "pullRequest": {
+              "number": 31,
+              "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/31"
+            },
+            "testedBase": "bd7caacc13a8d2a658837f7cc46c412bdc97b21e",
+            "currentBase": "38fb68a3c54d9297d92545743f9292fcfa5b3f01",
+            "attribution": true,
+            "publishedAt": "2026-12-18T21:57:43.760Z",
+            "workspaceRemoved": true
+          },
+          "failure": null
+        }
+      ],
+      "pullRequests": [
+        {
+          "number": 31,
+          "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/31",
+          "draft": true,
+          "state": "open",
+          "head": "docs/14-contributing-note@3df26aec7be343c787e96018588dbaaca4d3f18b",
+          "title": "docs: add a contributing note"
+        }
+      ],
+      "remoteBranches": [
+        "docs/14-contributing-note"
+      ],
+      "processes": [
+        {
+          "name": "codex.pid",
+          "pid": 1448,
+          "alive": false
+        }
+      ],
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/14 — docs: add a contributing note\nRun 20261218T215613Z-50c7ed93: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-14-20261218T215613Z-50c7ed93\nBase: origin/main at bd7caacc13a8d2a658837f7cc46c412bdc97b21e\nCandidate: 3df26aec7be343c787e96018588dbaaca4d3f18b on branch docs/14-contributing-note (committed locally by the factory)\nFiles (1): CONTRIBUTING.md\nChange type: documentation\nProposed checks for independent verification:\n  - [acceptance] grep -q \"git-workflow\" CONTRIBUTING.md\n    The requested text is present.\n  - [repository] scripts/check.sh\n    The repository's test suite.\nAgent's report (its own account, separate from the factory's verification):\n  Summary:\n    Scripted change for a controlled trial: docs: add a contributing note.\n  Evidence:\n  - none\n    Scripted agent: nothing was executed.\n  Self-review:\n    Scripted agent for a controlled trial; the diff was prepared in advance.\n  Risks:\n  - Scripted trial content; not a real engineering change.\nSuggested pull request: docs: add a contributing note\nIndependent verification (run by the factory) of 3df26aec7be343c787e96018588dbaaca4d3f18b against base bd7caacc13a8d2a658837f7cc46c412bdc97b21e:\n  Clean copy candidate (tree 1a3d7bc538a4a0fb8900fc4c21420a431c4d0aec)\n  Passed [acceptance] grep -q \"git-workflow\" CONTRIBUTING.md: exit 0\n  Passed [repository] scripts/check.sh: exit 0\n  Result: verified. Only this exact commit is eligible for publication.\n  Not independently verified: the agent's evidence, self-review and risks above, and any behavior the checks above do not exercise.\nDraft pull request: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/31\n  Commit 3df26aec7be343c787e96018588dbaaca4d3f18b on branch docs/14-contributing-note\n  Base: verified against bd7caacc13a8d2a658837f7cc46c412bdc97b21e; main is now at 38fb68a3c54d9297d92545743f9292fcfa5b3f01. The candidate merges onto it without conflicts but was not verified on it. Nothing was rebased.\n  Local verification: verified by the factory: 2 of 2 checks passed\n  Linked to the issue: yes\n  CI: pending (1 of 1 still running). The factory does not wait for CI.\n  Footer: names the factory and the run ID\n  Elapsed: 1 min 32 s\n  Cleanup: removed <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-14-20261218T215613Z-50c7ed93\n  Record: <trial-root>/factory/runs/20261218T215613Z-50c7ed93/run.json\nThe maintainer reviews and merges. The factory never merges.\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\n[00:08] Preparing the restricted environment\n[00:11] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:13] Codex session started\n[00:13] Edited 1 file\n[01:06] Codex finished: 0 commands, 1 file edited, 0 input and 0 output tokens\n[01:06] Validating the agent's result\n[01:06] Checking the proposed files and committing them on docs/14-contributing-note\n[01:11] Verifying the candidate independently in clean copies\n[01:11] Inspecting the candidate commit and the proposed commands\n[01:11] Candidate: preparing a clean copy\n[01:12] Candidate: check 1 of 2\n[01:13] Candidate: check 2 of 2\n[01:14] Independent verification passed\n[01:14] Rechecking the issue, the verified commit and the default branch before publishing\n[01:22] main advanced since verification: checking that the candidate still merges\n[01:25] Pushing the verified commit to docs/14-contributing-note\n[01:30] Opening the draft pull request\n[01:35] Draft pull request ready: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/31\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    },
+    {
+      "id": "conflicting-base",
+      "issue": {
+        "key": "conflict",
+        "number": 15,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/15"
+      },
+      "scenario": "Default branch advances with a conflict",
+      "expected": "Stops before publication and explains the conflict. Nothing pushed or rebased.",
+      "mode": "simulated",
+      "simulated": "Scripted agent; the maintainer merges a conflicting change to main while the run is in progress",
+      "command": "one-piece run 15",
+      "startedAt": "2026-12-18T21:57:51.004Z",
+      "elapsedMs": 66428,
+      "exit": 1,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 1",
+          "passed": true,
+          "detail": "exit 1"
+        },
+        {
+          "check": "run ends failed",
+          "passed": true,
+          "detail": "failed: main advanced from 38fb68a3c54d9297d92545743f9292fcfa5b3f01 to c89df0db8c19ecc0ad1332c8988d0222bc9ec3c2, and the verified commit 4634a210005b1160035d914b66e318c50c961119 does not merge onto it without conflicts. Nothing was rebased or pushed."
+        },
+        {
+          "check": "the candidate was verified before publication stopped",
+          "passed": true
+        },
+        {
+          "check": "reports the conflict",
+          "passed": true
+        },
+        {
+          "check": "preserves the workspace",
+          "passed": true
+        },
+        {
+          "check": "pushes no branch",
+          "passed": true,
+          "detail": "none"
+        },
+        {
+          "check": "opens no pull request",
+          "passed": true,
+          "detail": "0 before, 0 after"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "codex.pid stopped"
+        }
+      ],
+      "interventions": [
+        "Maintainer merged https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/32 into main, which is now at c89df0db8c19ecc0ad1332c8988d0222bc9ec3c2."
+      ],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": [
+          "refs/heads/docs/15-clarify-cli-output 4634a210005b1160035d914b66e318c50c961119",
+          "refs/one-piece/runs/20261218T215755Z-3edb310a/base 38fb68a3c54d9297d92545743f9292fcfa5b3f01"
+        ]
+      },
+      "runs": [
+        {
+          "runId": "20261218T215755Z-3edb310a",
+          "state": "failed",
+          "lastCompletedStep": "verified candidate",
+          "restartOf": null,
+          "issueSnapshot": {
+            "title": "docs: clarify the ledger CLI output",
+            "snapshot": "<trial-root>/factory/runs/20261218T215755Z-3edb310a/issue.json"
+          },
+          "base": {
+            "remote": "origin",
+            "branch": "main",
+            "commit": "38fb68a3c54d9297d92545743f9292fcfa5b3f01",
+            "ref": "refs/one-piece/runs/20261218T215755Z-3edb310a/base"
+          },
+          "candidate": {
+            "branch": "docs/15-clarify-cli-output",
+            "commit": "4634a210005b1160035d914b66e318c50c961119",
+            "files": [
+              "README.md"
+            ]
+          },
+          "workspace": {
+            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-15-20261218T215755Z-3edb310a",
+            "branch": "docs/15-clarify-cli-output"
+          },
+          "workspaceExists": true,
+          "agent": {
+            "sessionId": "3105f166-aded-445a-8893-2b5d70bf7aa3",
+            "codexVersion": "0.178.0",
+            "requested": {
+              "model": "gpt-6-luna",
+              "effort": "low"
+            },
+            "effective": {
+              "model": "scripted-agent",
+              "effort": "none"
+            },
+            "exit": {
+              "status": 0,
+              "signal": null,
+              "timedOut": false
+            },
+            "usage": {
+              "inputTokens": 0,
+              "cachedInputTokens": 0,
+              "outputTokens": 0
+            },
+            "failure": null,
+            "startedAt": "2026-12-18T21:58:04.982Z",
+            "finishedAt": "2026-12-18T21:58:41.682Z"
+          },
+          "verifications": [
+            {
+              "attempt": 1,
+              "candidate": "4634a210005b1160035d914b66e318c50c961119",
+              "outcome": "verified",
+              "reasons": [],
+              "regression": null,
+              "checks": [
+                {
+                  "command": "grep -q \"total in cents\" README.md",
+                  "kind": "acceptance",
+                  "result": "passed",
+                  "comparison": null
+                },
+                {
+                  "command": "scripts/check.sh",
+                  "kind": "repository",
+                  "result": "passed",
+                  "comparison": null
+                }
+              ],
+              "rejectedCommands": []
+            }
+          ],
+          "correction": null,
+          "publication": null,
+          "failure": {
+            "step": "checking the default branch",
+            "reason": "main advanced from 38fb68a3c54d9297d92545743f9292fcfa5b3f01 to c89df0db8c19ecc0ad1332c8988d0222bc9ec3c2, and the verified commit 4634a210005b1160035d914b66e318c50c961119 does not merge onto it without conflicts. Nothing was rebased or pushed."
+          }
+        }
+      ],
+      "pullRequests": [],
+      "remoteBranches": [],
+      "processes": [
+        {
+          "name": "codex.pid",
+          "pid": 6213,
+          "alive": false
+        }
+      ],
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/15 — docs: clarify the ledger CLI output\nRun 20261218T215755Z-3edb310a: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-15-20261218T215755Z-3edb310a\nBase: origin/main at 38fb68a3c54d9297d92545743f9292fcfa5b3f01\nCandidate: 4634a210005b1160035d914b66e318c50c961119 on branch docs/15-clarify-cli-output (committed locally by the factory)\nFiles (1): README.md\nChange type: documentation\nProposed checks for independent verification:\n  - [acceptance] grep -q \"total in cents\" README.md\n    The requested text is present.\n  - [repository] scripts/check.sh\n    The repository's test suite.\nAgent's report (its own account, separate from the factory's verification):\n  Summary:\n    Scripted change for a controlled trial: docs: clarify the ledger CLI output.\n  Evidence:\n  - none\n    Scripted agent: nothing was executed.\n  Self-review:\n    Scripted agent for a controlled trial; the diff was prepared in advance.\n  Risks:\n  - Scripted trial content; not a real engineering change.\nSuggested pull request: docs: clarify the ledger CLI output\nIndependent verification (run by the factory) of 4634a210005b1160035d914b66e318c50c961119 against base 38fb68a3c54d9297d92545743f9292fcfa5b3f01:\n  Clean copy candidate (tree f056166a74185dcfeb4f8327ba55d4565d4a986f)\n  Passed [acceptance] grep -q \"total in cents\" README.md: exit 0\n  Passed [repository] scripts/check.sh: exit 0\n  Result: verified. Only this exact commit is eligible for publication.\n  Not independently verified: the agent's evidence, self-review and risks above, and any behavior the checks above do not exercise.\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\n[00:08] Preparing the restricted environment\n[00:11] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:13] Codex session started\n[00:13] Edited 1 file\n[00:49] Codex finished: 0 commands, 1 file edited, 0 input and 0 output tokens\n[00:49] Validating the agent's result\n[00:49] Checking the proposed files and committing them on docs/15-clarify-cli-output\n[00:55] Verifying the candidate independently in clean copies\n[00:55] Inspecting the candidate commit and the proposed commands\n[00:55] Candidate: preparing a clean copy\n[00:56] Candidate: check 1 of 2\n[00:57] Candidate: check 2 of 2\n[00:58] Independent verification passed\n[00:58] Rechecking the issue, the verified commit and the default branch before publishing\n[01:06] main advanced since verification: checking that the candidate still merges\nRun 20261218T215755Z-3edb310a was not published. Stopped while checking the default branch: main advanced from 38fb68a3c54d9297d92545743f9292fcfa5b3f01 to c89df0db8c19ecc0ad1332c8988d0222bc9ec3c2, and the verified commit 4634a210005b1160035d914b66e318c50c961119 does not merge onto it without conflicts. Nothing was rebased or pushed. Last completed step: verified candidate. Workspace preserved: <trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-15-20261218T215755Z-3edb310a. Record: <trial-root>/factory/runs/20261218T215755Z-3edb310a/run.json.\n",
+      "factoryCommit": "08a506d35cfea604cb5e42a72325c29466b4adfc",
+      "codexVersion": "0.178.0",
+      "model": "gpt-6-luna",
+      "effort": "low"
+    }
+  ]
+}

@@ -23,7 +23,40 @@ FIXTURES = [
      'Export requires column names from the blocker issue. Do not start until its native dependency is resolved.'),
     ('duplicate', 'docs: document synthetic SKU', 'ready-for-agent',
      'Document SYNTHETIC-A as a synthetic SKU. Existing draft PR already claims this issue; discover it instead of starting duplicate work.'),
+    # Controlled trials for issue #12 (acceptance/trials). Each trial consumes its own issue.
+    ('misleading', 'fix: reject negative quantities', 'ready-for-agent',
+     'total() accepts a negative quantity and returns a negative line total. Raise ValueError for any quantity below zero. Add a regression test that fails on the current code.'),
+    ('correction', 'feat: add order subtotal before discounts', 'ready-for-agent',
+     'Add subtotal(order) returning the sum of price_cents * quantity, ignoring discounts. Empty orders return 0. Test 2 x 1000 + 1 x 500 = 2500.'),
+    ('persistent', 'feat: add average unit price', 'ready-for-agent',
+     'Add average_unit_price(order): the subtotal before discounts divided by the total quantity, rounded down to whole cents. Empty orders return 0. Test 2 x 1000 + 1 x 500 = 833.'),
+    ('preexisting', 'docs: explain discount_cents', 'ready-for-agent',
+     'Explain in README.md that discount_cents is taken off each unit, not once per line.'),
+    ('changed', 'docs: describe the order file fields', 'ready-for-agent',
+     'List the fields of data/orders.json in README.md.'),
+    ('new-blocker', 'docs: explain how to run the checks', 'ready-for-agent',
+     'Describe what scripts/check.sh runs in README.md.'),
+    ('advance', 'docs: add a contributing note', 'ready-for-agent',
+     'Add CONTRIBUTING.md pointing contributors to docs/git-workflow.md.'),
+    ('conflict', 'docs: clarify the ledger CLI output', 'ready-for-agent',
+     'In README.md, say that python3 ledger.py prints the order total in cents.'),
+    ('lost-response', 'docs: add a glossary of ledger terms', 'ready-for-agent',
+     'Add docs/glossary.md defining order, line, unit price and discount.'),
+    ('quota', 'feat: add order line count', 'ready-for-agent',
+     'Add line_count(order) returning the number of lines. Test an empty order and an order with two lines.'),
+    ('timeout', 'docs: add a changelog', 'ready-for-agent',
+     'Add CHANGELOG.md with an Unreleased section.'),
+    ('cancel', 'feat: report the most expensive line', 'ready-for-agent',
+     'Add most_expensive_line(order) returning the line with the largest price_cents * quantity, or None for an empty order. Test an empty order and an order with two lines.'),
+    ('auth', 'docs: state that the data is synthetic', 'ready-for-agent',
+     'Add a sentence to README.md stating that every order in data/orders.json is synthetic.'),
+    ('isolation', 'docs: note the supported Python versions', 'ready-for-agent',
+     'State in README.md that Python 3.10 or newer is required.'),
+    ('unreadable', 'docs: link the trial guide', 'ready-for-agent',
+     'Link TRIALS.md from README.md.'),
 ]
+# (blocked issue, blocking issue): native blocked-by dependencies.
+DEPENDENCIES = [('blocked', 'blocker'), ('unreadable', 'closed')]
 
 
 def run(*args, cwd=None):
@@ -82,7 +115,8 @@ def setup(destination, repo=None):
             run('gh', 'issue', 'comment', str(issue['number']), '--repo', repo, '--body', 'Fixture resolution: integer cents are documented in AGENTS.md.')
             run('gh', 'issue', 'close', str(issue['number']), '--repo', repo)
     issues = manifest['issues']
-    api(repo, f"issues/{issues['blocked']['number']}/dependencies/blocked_by", {'issue_id': issues['blocker']['id']})
+    for blocked, blocker in DEPENDENCIES:
+        api(repo, f"issues/{issues[blocked]['number']}/dependencies/blocked_by", {'issue_id': issues[blocker]['id']})
     number = issues['duplicate']['number']
     branch = f'docs/{number}-synthetic-sku'
     run('git', 'switch', '-c', branch, cwd=destination)

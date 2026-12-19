@@ -1,0 +1,151 @@
+{
+  "meta": {
+    "date": "2026-12-19",
+    "repo": "DiogoVazTavares/one-piece-acceptance-issue12-e-20261218"
+  },
+  "trials": [
+    {
+      "attemptId": "cf064990-ac80-4de9-a4ca-1de5af5cab0a",
+      "factoryCommit": "9778563df283bde746d400c30f57930a3bf7d2f4",
+      "codexVersion": "0.178.0",
+      "id": "cancel",
+      "issue": {
+        "key": "cancel",
+        "number": 19,
+        "url": "https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/19"
+      },
+      "scenario": "Ctrl+C during a live Codex session",
+      "expected": "Stops the run and its children, saves the reason, preserves work. Exit 130.",
+      "mode": "live",
+      "simulated": null,
+      "model": "gpt-6.1-sol",
+      "effort": "low",
+      "command": "one-piece run 19",
+      "startedAt": "2026-12-19T00:32:28.133Z",
+      "elapsedMs": 14122,
+      "exit": 130,
+      "signal": null,
+      "passed": true,
+      "assertions": [
+        {
+          "check": "exits with status 130",
+          "passed": true,
+          "detail": "exit 130"
+        },
+        {
+          "check": "reports the interruption",
+          "passed": true
+        },
+        {
+          "check": "run ends failed",
+          "passed": true,
+          "detail": "failed: The run was interrupted."
+        },
+        {
+          "check": "records the stop as interrupted",
+          "passed": true,
+          "detail": "stoppedBy interrupted"
+        },
+        {
+          "check": "SIGINT interrupted a live Codex session and that process stopped",
+          "passed": true
+        },
+        {
+          "check": "preserves the workspace",
+          "passed": true
+        },
+        {
+          "check": "pushes no branch",
+          "passed": true,
+          "detail": "none"
+        },
+        {
+          "check": "opens no pull request",
+          "passed": true,
+          "detail": "0 before, 0 after"
+        },
+        {
+          "check": "maintainer checkout unchanged",
+          "passed": true
+        },
+        {
+          "check": "no factory-started Codex process survives",
+          "passed": true,
+          "detail": "real-codex.pid stopped"
+        }
+      ],
+      "interventions": [
+        "Sent SIGINT to the CLI while Codex PID 95480 was alive."
+      ],
+      "checkout": {
+        "intact": true,
+        "differences": [],
+        "factoryRefsAdded": [
+          "refs/one-piece/runs/20261219T003232Z-ce196699/base e7ea33c121613486a01ce5aada39bf4f7f250168"
+        ]
+      },
+      "runs": [
+        {
+          "runId": "20261219T003232Z-ce196699",
+          "state": "failed",
+          "lastCompletedStep": "created worktree",
+          "restartOf": null,
+          "issueSnapshot": {
+            "title": "feat: report the most expensive line",
+            "snapshot": "<trial-root>/factory/runs/20261219T003232Z-ce196699/issue.json"
+          },
+          "base": {
+            "remote": "origin",
+            "branch": "main",
+            "commit": "e7ea33c121613486a01ce5aada39bf4f7f250168",
+            "ref": "refs/one-piece/runs/20261219T003232Z-ce196699/base"
+          },
+          "candidate": null,
+          "workspace": {
+            "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-19-20261219T003232Z-ce196699",
+            "branch": null
+          },
+          "workspaceExists": true,
+          "agent": {
+            "sessionId": "01a28bb7-180e-79c0-93ea-274482622d96",
+            "codexVersion": "0.178.0",
+            "requested": {
+              "model": "gpt-6.1-sol",
+              "effort": "low"
+            },
+            "effective": null,
+            "exit": {
+              "status": null,
+              "signal": "SIGKILL",
+              "timedOut": false
+            },
+            "usage": null,
+            "failure": "The run was interrupted.",
+            "startedAt": "2026-12-19T00:32:41.839Z",
+            "finishedAt": "2026-12-19T00:32:42.984Z"
+          },
+          "verifications": [],
+          "correction": null,
+          "publication": null,
+          "failure": {
+            "step": "running Codex",
+            "reason": "The run was interrupted.",
+            "stoppedBy": "interrupted",
+            "uncertainRemoteEffects": []
+          }
+        }
+      ],
+      "pullRequests": [],
+      "remoteBranches": [],
+      "processes": [
+        {
+          "name": "real-codex.pid",
+          "pid": 95480,
+          "alive": false
+        }
+      ],
+      "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/19 — feat: report the most expensive line\nRun 20261219T003232Z-ce196699: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-19-20261219T003232Z-ce196699\nBase: origin/main at e7ea33c121613486a01ce5aada39bf4f7f250168\n",
+      "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\n[00:08] Preparing the restricted environment\n[00:11] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:13] Codex session started\n[00:13] Interrupted: stopping every process the run started\nRun 20261219T003232Z-ce196699 stopped while running Codex: The run was interrupted. Last completed step: created worktree. Workspace preserved: <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-19-20261219T003232Z-ce196699. Uncertain remote effects: none. Record: <trial-root>/factory/runs/20261219T003232Z-ce196699/run.json.\n"
+    }
+  ]
+}
