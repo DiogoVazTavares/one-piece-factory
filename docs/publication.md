@@ -36,7 +36,10 @@ By default the description ends with `Opened by One Piece Factory · run <run-id
 4. `--no-attribution` for the run.
 
 ```json
-{ "attribution": false, "repositories": { "github.com/owner/name": { "attribution": true } } }
+{
+  "attribution": false,
+  "repositories": { "github.com/owner/name": { "attribution": true } }
+}
 ```
 
 Preferences live with the factory, so the target repository needs no configuration. An invalid file stops publication before anything is pushed. Omitting the footer leaves the evidence in the draft and the run record unchanged.

@@ -16,6 +16,7 @@ and `conventions`, enforces administrators and linear history. Issue #4 is
 closed and draft PR #8 claims issue #7. No live Codex run was used.
 
 Two earlier online attempts exposed setup defects that were corrected:
+
 - `one-piece-acceptance-issue2-20261216`: baseline only; label creation collided
   with GitHub's built-in `wontfix`. Labels now use create with force.
 - `one-piece-acceptance-issue2-b-20261216`: issues and draft PR exist, but setup

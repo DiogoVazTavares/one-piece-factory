@@ -1,16 +1,38 @@
 import { checkEligibility, EligibilityError } from "./eligibility";
-import { ExistingWorkError, loadRun, prepareWorkspace, WorkspaceError, type RunRecord } from "./workspace";
+import {
+  ExistingWorkError,
+  loadRun,
+  prepareWorkspace,
+  WorkspaceError,
+  type RunRecord,
+} from "./workspace";
 import { version } from "../package.json";
 import { existsSync } from "node:fs";
 import { parseArguments, UsageError, type Command } from "./arguments";
 import { printable, printableLine as line } from "./printable";
-import { ImplementationError, implementIssue, type ImplementationResult } from "./implement";
+import {
+  ImplementationError,
+  implementIssue,
+  type ImplementationResult,
+} from "./implement";
 import { createProgress, progressMode } from "./progress";
 import { comparisonText } from "./verification-evidence";
 import type { Execution, TestRun, Verification } from "./verify";
-import { createSupervisor, RUN_DEADLINE_MS, RunStopped, stopOf, supervise, type StopReason, type Supervisor } from "./supervisor";
+import {
+  createSupervisor,
+  RUN_DEADLINE_MS,
+  RunStopped,
+  stopOf,
+  supervise,
+  type StopReason,
+  type Supervisor,
+} from "./supervisor";
 import { ciText } from "./publication-github";
-import { PublicationError, publishCandidate, type PublicationResult } from "./publish";
+import {
+  PublicationError,
+  publishCandidate,
+  type PublicationResult,
+} from "./publish";
 
 export const HELP = `One Piece Factory — turn one GitHub issue into a draft pull request.
 
@@ -53,38 +75,75 @@ for one with {"repositories": {"github.com/owner/name": {"attribution": false}}}
 --no-attribution turns it off for one run.
 `;
 
-const indent = (text: string) => printable(text).trim().split("\n").map(line => `    ${line}`).join("\n");
+const indent = (text: string) =>
+  printable(text)
+    .trim()
+    .split("\n")
+    .map((line) => `    ${line}`)
+    .join("\n");
 const diagnostic = (text: string) => console.error(line(text));
-const where = (run: RunRecord) => `workspace ${run.workspace.path}${run.workspace.branch ? `, branch ${run.workspace.branch}` : ""}`;
+const where = (run: RunRecord) =>
+  `workspace ${run.workspace.path}${run.workspace.branch ? `, branch ${run.workspace.branch}` : ""}`;
 
-const observed = (execution: Execution | null) => !execution ? "not run"
-  : execution.timedOut ? "timed out" : execution.signal ? `stopped by signal ${execution.signal}` : `exit ${execution.status}`;
-const testRun = (run: TestRun) => `${run.result.replace("-", " ")} (${observed(run.execution)})`;
+const observed = (execution: Execution | null) =>
+  !execution
+    ? "not run"
+    : execution.timedOut
+      ? "timed out"
+      : execution.signal
+        ? `stopped by signal ${execution.signal}`
+        : `exit ${execution.status}`;
+const testRun = (run: TestRun) =>
+  `${run.result.replace("-", " ")} (${observed(run.execution)})`;
 
 /** What the factory itself ran and observed, kept apart from the agent's report. */
-function verificationReport(verification: Verification, title = "Independent verification") {
-  console.log(`${title} (run by the factory) of ${verification.candidate} against base ${verification.base}:`);
+function verificationReport(
+  verification: Verification,
+  title = "Independent verification",
+) {
+  console.log(
+    `${title} (run by the factory) of ${verification.candidate} against base ${verification.base}:`,
+  );
   for (const copy of verification.copies) {
-    const setup = copy.setup.length ? ` · setup: ${copy.setup.map(execution => observed(execution)).join(", ")}` : "";
+    const setup = copy.setup.length
+      ? ` · setup: ${copy.setup.map((execution) => observed(execution)).join(", ")}`
+      : "";
     console.log(`  Clean copy ${copy.label} (tree ${copy.tree})${setup}`);
   }
   const { regression } = verification;
   if (regression) {
-    console.log(`  Regression test ${line(regression.test)}: ${line(regression.command)}`);
-    console.log(`    Original code with the test changes: ${testRun(regression.base)}`);
+    console.log(
+      `  Regression test ${line(regression.test)}: ${line(regression.command)}`,
+    );
+    console.log(
+      `    Original code with the test changes: ${testRun(regression.base)}`,
+    );
     console.log(`    Candidate: ${testRun(regression.candidate)}`);
   }
   for (const check of verification.checks) {
-    const base = check.comparison ? ` · original code: ${observed(check.baseExecution)} · ${comparisonText[check.comparison]}` : "";
-    console.log(`  ${check.result === "passed" ? "Passed" : "Not passed"} [${check.kind}] ${line(check.command)}: ${observed(check.execution)}${base}`);
+    const base = check.comparison
+      ? ` · original code: ${observed(check.baseExecution)} · ${comparisonText[check.comparison]}`
+      : "";
+    console.log(
+      `  ${check.result === "passed" ? "Passed" : "Not passed"} [${check.kind}] ${line(check.command)}: ${observed(check.execution)}${base}`,
+    );
   }
-  for (const rejected of verification.rejectedCommands) console.log(`  Rejected before running: ${line(rejected.command)} (${rejected.reason})`);
+  for (const rejected of verification.rejectedCommands)
+    console.log(
+      `  Rejected before running: ${line(rejected.command)} (${rejected.reason})`,
+    );
   if (verification.outcome === "verified") {
-    console.log("  Result: verified. Only this exact commit is eligible for publication.");
+    console.log(
+      "  Result: verified. Only this exact commit is eligible for publication.",
+    );
   } else {
-    console.log(`  Result: rejected.\n${verification.reasons.map(reason => `  - ${line(reason)}`).join("\n")}`);
+    console.log(
+      `  Result: rejected.\n${verification.reasons.map((reason) => `  - ${line(reason)}`).join("\n")}`,
+    );
   }
-  console.log(`  Not independently verified: the agent's evidence, self-review and risks above, and any behavior the checks above do not exercise.`);
+  console.log(
+    `  Not independently verified: the agent's evidence, self-review and risks above, and any behavior the checks above do not exercise.`,
+  );
 }
 
 /** The agent's account stays separate from anything the factory established itself. */
@@ -93,40 +152,80 @@ function details(result: ImplementationResult) {
   if (result.outcome === "question") {
     console.log(`Question for the maintainer: ${line(result.question)}`);
     console.log(`Agent summary:\n${indent(result.summary)}`);
-    if (result.evidence.length) console.log(`Evidence the agent reported (not observed by the factory):\n${result.evidence.map(item => `  - ${line(item.command)}\n${indent(item.observed)}`).join("\n")}`);
-    console.log(`Commands the factory observed during the session: ${result.observedCommands}`);
-    if (result.risks.length) console.log(`Risks the agent noted:\n${result.risks.map(risk => `  - ${line(risk)}`).join("\n")}`);
-    diagnostic(`Run ${run.runId} stopped: the agent needs a product decision before implementing. Nothing was committed.`
-      + ` Workspace preserved: ${run.workspace.path}. Record: ${result.record}.`
-      + " Answer on the issue, then resubmit with --restart for a fresh attempt; this one is kept.");
+    if (result.evidence.length)
+      console.log(
+        `Evidence the agent reported (not observed by the factory):\n${result.evidence.map((item) => `  - ${line(item.command)}\n${indent(item.observed)}`).join("\n")}`,
+      );
+    console.log(
+      `Commands the factory observed during the session: ${result.observedCommands}`,
+    );
+    if (result.risks.length)
+      console.log(
+        `Risks the agent noted:\n${result.risks.map((risk) => `  - ${line(risk)}`).join("\n")}`,
+      );
+    diagnostic(
+      `Run ${run.runId} stopped: the agent needs a product decision before implementing. Nothing was committed.` +
+        ` Workspace preserved: ${run.workspace.path}. Record: ${result.record}.` +
+        " Answer on the issue, then resubmit with --restart for a fresh attempt; this one is kept.",
+    );
     return;
   }
   const { handoff, correction } = result;
   const reportingAgent = correction ? run.correction?.agent : run.agent;
   const candidate = run.candidate!;
-  console.log(`Candidate: ${candidate.commit} on branch ${line(candidate.branch)} (committed locally by the factory)`);
-  console.log(`Files (${candidate.files.length}): ${line(candidate.files.join(", "))}`);
+  console.log(
+    `Candidate: ${candidate.commit} on branch ${line(candidate.branch)} (committed locally by the factory)`,
+  );
+  console.log(
+    `Files (${candidate.files.length}): ${line(candidate.files.join(", "))}`,
+  );
   console.log(`Change type: ${handoff.changeType.replace("_", " ")}`);
-  if (handoff.setup.length) console.log(`Proposed setup for each clean copy:\n${result.verification.setup.map(entry => `  - ${line(entry.command)}\n${indent(entry.purpose)}`).join("\n")}`);
-  console.log(`Proposed checks for independent verification:\n${result.verification.checks.map(check => `  - [${check.kind}] ${line(check.command)}\n${indent(check.purpose)}`).join("\n")}`);
+  if (handoff.setup.length)
+    console.log(
+      `Proposed setup for each clean copy:\n${result.verification.setup.map((entry) => `  - ${line(entry.command)}\n${indent(entry.purpose)}`).join("\n")}`,
+    );
+  console.log(
+    `Proposed checks for independent verification:\n${result.verification.checks.map((check) => `  - [${check.kind}] ${line(check.command)}\n${indent(check.purpose)}`).join("\n")}`,
+  );
   if (result.verification.regression) {
-    const { test, command, testFiles, testMarker, failureMarker } = result.verification.regression;
+    const { test, command, testFiles, testMarker, failureMarker } =
+      result.verification.regression;
     const expectedFailure = result.verification.agent.expectedFailure ?? "";
-    console.log(`Regression test: ${line(test)}\n  Command: ${line(command)}\n  Test-only files: ${line(testFiles.join(", "))}`
-      + `\n  Shows it ran: ${line(testMarker)}\n  Shows the defect: ${line(failureMarker)}\n  Expected failure on the base:\n${indent(expectedFailure)}`);
+    console.log(
+      `Regression test: ${line(test)}\n  Command: ${line(command)}\n  Test-only files: ${line(testFiles.join(", "))}` +
+        `\n  Shows it ran: ${line(testMarker)}\n  Shows the defect: ${line(failureMarker)}\n  Expected failure on the base:\n${indent(expectedFailure)}`,
+    );
   }
-  console.log("Agent's report (its own account, separate from the factory's verification):");
+  console.log(
+    "Agent's report (its own account, separate from the factory's verification):",
+  );
   console.log(`  Summary:\n${indent(handoff.summary)}`);
-  console.log(`  Evidence (as the agent reports it):\n${handoff.evidence.map(item => `  - ${line(item.command)}\n${indent(item.observed)}`).join("\n")}`);
-  console.log(`  Commands the factory observed during this attempt: ${reportingAgent?.commands ?? "not recorded"}`);
+  console.log(
+    `  Evidence (as the agent reports it):\n${handoff.evidence.map((item) => `  - ${line(item.command)}\n${indent(item.observed)}`).join("\n")}`,
+  );
+  console.log(
+    `  Commands the factory observed during this attempt: ${reportingAgent?.commands ?? "not recorded"}`,
+  );
   console.log(`  Self-review:\n${indent(handoff.selfReview)}`);
-  console.log(`  Risks:${handoff.risks.length ? `\n${handoff.risks.map(risk => `  - ${line(risk)}`).join("\n")}` : " none reported"}`);
+  console.log(
+    `  Risks:${handoff.risks.length ? `\n${handoff.risks.map((risk) => `  - ${line(risk)}`).join("\n")}` : " none reported"}`,
+  );
   console.log(`Suggested pull request: ${line(handoff.pullRequest.title)}`);
   if (correction) {
-    verificationReport(correction.rejected, "First verification, before the correction");
-    console.log(`Correction: the rejection went back to Codex session ${run.correction?.sessionId ?? "(unknown)"}; the factory committed its edits as ${candidate.commit} and discarded the earlier evidence.`);
+    verificationReport(
+      correction.rejected,
+      "First verification, before the correction",
+    );
+    console.log(
+      `Correction: the rejection went back to Codex session ${run.correction?.sessionId ?? "(unknown)"}; the factory committed its edits as ${candidate.commit} and discarded the earlier evidence.`,
+    );
   }
-  verificationReport(result.verification, correction ? "Verification of the corrected candidate" : "Independent verification");
+  verificationReport(
+    result.verification,
+    correction
+      ? "Verification of the corrected candidate"
+      : "Independent verification",
+  );
 }
 
 function duration(ms: number) {
@@ -136,34 +235,56 @@ function duration(ms: number) {
 }
 
 function verificationSummary(verification: Verification) {
-  const passed = verification.checks.filter(check => check.result === "passed").length;
-  const regression = verification.regression ? "the regression test failed as expected on the original code and passed on the candidate; " : "";
+  const passed = verification.checks.filter(
+    (check) => check.result === "passed",
+  ).length;
+  const regression = verification.regression
+    ? "the regression test failed as expected on the original code and passed on the candidate; "
+    : "";
   return `verified by the factory: ${regression}${passed} of ${verification.checks.length} ${verification.checks.length === 1 ? "check" : "checks"} passed`;
 }
 
-function report(result: ImplementationResult, publication: PublicationResult | null) {
+function report(
+  result: ImplementationResult,
+  publication: PublicationResult | null,
+) {
   details(result);
   if (result.outcome !== "candidate") return 1;
   const { run } = result;
   if (result.verification.outcome !== "verified") {
-    diagnostic(`Run ${run.runId} stopped: independent verification rejected the ${result.correction ? "corrected " : ""}candidate, so it will not be published.`
-      + (run.state === "failed" ? ` ${run.failure.reason}` : "")
-      + ` The candidate commit and workspace are preserved: ${run.workspace.path}. Record: ${result.record}.`);
+    diagnostic(
+      `Run ${run.runId} stopped: independent verification rejected the ${result.correction ? "corrected " : ""}candidate, so it will not be published.` +
+        (run.state === "failed" ? ` ${run.failure.reason}` : "") +
+        ` The candidate commit and workspace are preserved: ${run.workspace.path}. Record: ${result.record}.`,
+    );
     return 1;
   }
-  if (!publication) throw new Error("A verified candidate was neither published nor stopped.");
+  if (!publication)
+    throw new Error("A verified candidate was neither published nor stopped.");
   const { pullRequest, testedBase, currentBase } = publication;
   const { branch, commit, attribution } = publication.run.publication;
   const baseBranch = publication.run.base.branch;
-  console.log(`Draft pull request: ${pullRequest.url}${publication.reconciled.pullRequest ? " (found the existing draft for this commit; no duplicate was created)" : ""}`);
-  console.log(`  Commit ${commit} on branch ${line(branch)}${publication.reconciled.push ? " (already on the remote; not pushed again)" : ""}`);
-  console.log(currentBase === testedBase
-    ? `  Base: ${baseBranch} at ${testedBase}, the base that was verified`
-    : `  Base: verified against ${testedBase}; ${baseBranch} is now at ${currentBase}. The candidate merges onto it without conflicts but was not verified on it. Nothing was rebased.`);
-  console.log(`  Local verification: ${verificationSummary(result.verification)}`);
+  console.log(
+    `Draft pull request: ${pullRequest.url}${publication.reconciled.pullRequest ? " (found the existing draft for this commit; no duplicate was created)" : ""}`,
+  );
+  console.log(
+    `  Commit ${commit} on branch ${line(branch)}${publication.reconciled.push ? " (already on the remote; not pushed again)" : ""}`,
+  );
+  console.log(
+    currentBase === testedBase
+      ? `  Base: ${baseBranch} at ${testedBase}, the base that was verified`
+      : `  Base: verified against ${testedBase}; ${baseBranch} is now at ${currentBase}. The candidate merges onto it without conflicts but was not verified on it. Nothing was rebased.`,
+  );
+  console.log(
+    `  Local verification: ${verificationSummary(result.verification)}`,
+  );
   console.log("  Linked to the issue: yes");
-  console.log(`  CI: ${ciText(publication.ci)}. The factory does not wait for CI.`);
-  console.log(`  Footer: ${attribution ? "names the factory and the run ID" : "omitted"}`);
+  console.log(
+    `  CI: ${ciText(publication.ci)}. The factory does not wait for CI.`,
+  );
+  console.log(
+    `  Footer: ${attribution ? "names the factory and the run ID" : "omitted"}`,
+  );
   console.log(`  Elapsed: ${duration(publication.elapsedMs)}`);
   console.log(`  Cleanup: ${line(publication.cleanup.detail)}`);
   console.log(`  Record: ${publication.record}`);
@@ -178,26 +299,48 @@ const STOPPING: Record<StopReason, string> = {
 };
 
 /** Reports a stopped run from its record, which the failing step has already written. */
-async function reportStop(stop: RunStopped, error: unknown, stage: string, supervisor: Supervisor) {
-  const recorded = error instanceof ImplementationError || error instanceof WorkspaceError || error instanceof PublicationError ? error : null;
-  const run = recorded?.runId ? await loadRun(recorded.runId).catch(() => null) : null;
+async function reportStop(
+  stop: RunStopped,
+  error: unknown,
+  stage: string,
+  supervisor: Supervisor,
+) {
+  const recorded =
+    error instanceof ImplementationError ||
+    error instanceof WorkspaceError ||
+    error instanceof PublicationError
+      ? error
+      : null;
+  const run = recorded?.runId
+    ? await loadRun(recorded.runId).catch(() => null)
+    : null;
   if (!run && recorded?.runId) {
     const stepped = recorded instanceof WorkspaceError ? null : recorded;
-    const details = stepped ? ` Last completed step: ${stepped.lastCompletedStep}. Workspace: ${stepped.workspace}.` : "";
+    const details = stepped
+      ? ` Last completed step: ${stepped.lastCompletedStep}. Workspace: ${stepped.workspace}.`
+      : "";
     const step = stepped ? stepped.step : stage;
-    diagnostic(`Run ${recorded.runId} stopped while ${step}: ${stop.message}${details}`
-      + ` Uncertain remote effects: ${supervisor.uncertainRemoteEffects.join("; ") || "none"}.`
-      + ` Could not confirm the run record: ${recorded.recordPath}.`);
+    diagnostic(
+      `Run ${recorded.runId} stopped while ${step}: ${stop.message}${details}` +
+        ` Uncertain remote effects: ${supervisor.uncertainRemoteEffects.join("; ") || "none"}.` +
+        ` Could not confirm the run record: ${recorded.recordPath}.`,
+    );
   } else if (!run) {
     diagnostic(`Stopped while ${stage}: ${stop.message} No work was started.`);
   } else {
     const failure = run.state === "failed" ? run.failure : null;
-    if (!failure?.stoppedBy) diagnostic("Could not confirm the stop in the run record.");
-    const uncertain = failure?.uncertainRemoteEffects ?? supervisor.uncertainRemoteEffects;
-    const workspace = existsSync(run.workspace.path) ? `Workspace preserved: ${run.workspace.path}.` : "No workspace was created.";
-    diagnostic(`Run ${run.runId} stopped while ${failure?.step ?? stage}: ${failure?.reason ?? stop.message}`
-      + ` Last completed step: ${run.lastCompletedStep}. ${workspace}`
-      + ` Uncertain remote effects: ${uncertain.length ? uncertain.join("; ") : "none"}. Record: ${recorded!.recordPath}.`);
+    if (!failure?.stoppedBy)
+      diagnostic("Could not confirm the stop in the run record.");
+    const uncertain =
+      failure?.uncertainRemoteEffects ?? supervisor.uncertainRemoteEffects;
+    const workspace = existsSync(run.workspace.path)
+      ? `Workspace preserved: ${run.workspace.path}.`
+      : "No workspace was created.";
+    diagnostic(
+      `Run ${run.runId} stopped while ${failure?.step ?? stage}: ${failure?.reason ?? stop.message}` +
+        ` Last completed step: ${run.lastCompletedStep}. ${workspace}` +
+        ` Uncertain remote effects: ${uncertain.length ? uncertain.join("; ") : "none"}. Record: ${recorded!.recordPath}.`,
+    );
   }
   return stop.reason === "interrupted" ? 130 : 1;
 }
@@ -207,21 +350,30 @@ export type MainOptions = {
   deadlineMs?: number;
 };
 
-async function submit(command: Extract<Command, { kind: "run" }>, options: MainOptions): Promise<number> {
+async function submit(
+  command: Extract<Command, { kind: "run" }>,
+  options: MainOptions,
+): Promise<number> {
   const progress = createProgress({
-    mode: progressMode({ verbose: command.verbose, terminal: process.stderr.isTTY === true }),
-    write: text => process.stderr.write(text), columns: process.stderr.columns,
+    mode: progressMode({
+      verbose: command.verbose,
+      terminal: process.stderr.isTTY === true,
+    }),
+    write: (text) => process.stderr.write(text),
+    columns: process.stderr.columns,
   });
   const supervisor = createSupervisor({
     deadline: new Date(Date.now() + (options.deadlineMs ?? RUN_DEADLINE_MS)),
-    onStop: reason => progress.step(STOPPING[reason]),
+    onStop: (reason) => progress.step(STOPPING[reason]),
   });
   let interrupts = 0;
   const interrupt = () => {
     // A second interrupt skips recording; the exit hook still stops every process.
     if (++interrupts > 1) {
       progress.done();
-      diagnostic("Stopped immediately. The run record may not show this interruption.");
+      diagnostic(
+        "Stopped immediately. The run record may not show this interruption.",
+      );
       process.exit(130);
     }
     supervisor.stop("interrupted");
@@ -237,19 +389,41 @@ async function submit(command: Extract<Command, { kind: "run" }>, options: MainO
       const issue = await checkEligibility(command.issue);
       console.log(line(`Eligible: ${issue.url} — ${issue.title}`));
       stage = "preparing the workspace";
-      progress.step(command.restart ? "Preparing a fresh attempt in a new isolated workspace" : "Preparing an isolated workspace");
-      const run = await prepareWorkspace(issue, { restart: command.restart, submittedAt });
+      progress.step(
+        command.restart
+          ? "Preparing a fresh attempt in a new isolated workspace"
+          : "Preparing an isolated workspace",
+      );
+      const run = await prepareWorkspace(issue, {
+        restart: command.restart,
+        submittedAt,
+      });
       if (run.restartOf) {
         const previous = await loadRun(run.restartOf).catch(() => null);
-        console.log(line(`Restarting after run ${run.restartOf}${previous ? ` (${previous.state}): ${where(previous)}` : ""}. It is kept unchanged.`));
+        console.log(
+          line(
+            `Restarting after run ${run.restartOf}${previous ? ` (${previous.state}): ${where(previous)}` : ""}. It is kept unchanged.`,
+          ),
+        );
       }
       console.log(line(`Run ${run.runId}: workspace ${run.workspace.path}`));
-      console.log(line(`Base: ${run.base.remote}/${run.base.branch} at ${run.base.commit}`));
+      console.log(
+        line(
+          `Base: ${run.base.remote}/${run.base.branch} at ${run.base.commit}`,
+        ),
+      );
       stage = "implementing the issue";
       implemented = await implementIssue(run, { progress });
-      if (implemented.outcome !== "candidate" || implemented.verification.outcome !== "verified") return null;
+      if (
+        implemented.outcome !== "candidate" ||
+        implemented.verification.outcome !== "verified"
+      )
+        return null;
       stage = "publishing the draft pull request";
-      return publishCandidate(run.runId, { progress, noAttribution: !command.attribution });
+      return publishCandidate(run.runId, {
+        progress,
+        noAttribution: !command.attribution,
+      });
     });
     progress.done();
     return report(implemented!, publication);
@@ -257,7 +431,9 @@ async function submit(command: Extract<Command, { kind: "run" }>, options: MainO
     progress.done();
     // What the agent did and what the factory verified stay visible when publication stops.
     if (implemented) details(implemented);
-    const stop = stopOf(error) ?? (supervisor.stopped ? new RunStopped(supervisor.stopped) : null);
+    const stop =
+      stopOf(error) ??
+      (supervisor.stopped ? new RunStopped(supervisor.stopped) : null);
     if (!stop) throw error;
     return await reportStop(stop, error, stage, supervisor);
   } finally {
@@ -266,13 +442,21 @@ async function submit(command: Extract<Command, { kind: "run" }>, options: MainO
   }
 }
 
-export async function main(args: readonly string[], options: MainOptions = {}): Promise<number> {
+export async function main(
+  args: readonly string[],
+  options: MainOptions = {},
+): Promise<number> {
   try {
     const command = parseArguments(args);
     switch (command.kind) {
-      case "help": console.log(HELP); return 0;
-      case "version": console.log(version); return 0;
-      case "run": return await submit(command, options);
+      case "help":
+        console.log(HELP);
+        return 0;
+      case "version":
+        console.log(version);
+        return 0;
+      case "run":
+        return await submit(command, options);
     }
   } catch (error) {
     if (error instanceof EligibilityError) {
@@ -284,17 +468,23 @@ export async function main(args: readonly string[], options: MainOptions = {}): 
       return 1;
     }
     if (error instanceof PublicationError) {
-      diagnostic(`Run ${error.runId} was not published. Stopped while ${error.step}: ${error.message}`
-        + ` Last completed step: ${error.lastCompletedStep}. Workspace preserved: ${error.workspace}. Record: ${error.recordPath}.`);
+      diagnostic(
+        `Run ${error.runId} was not published. Stopped while ${error.step}: ${error.message}` +
+          ` Last completed step: ${error.lastCompletedStep}. Workspace preserved: ${error.workspace}. Record: ${error.recordPath}.`,
+      );
       return 1;
     }
     if (error instanceof ImplementationError) {
-      diagnostic(`Run ${error.runId} stopped while ${error.step}: ${error.message}`
-        + ` Last completed step: ${error.lastCompletedStep}. Workspace preserved: ${error.workspace}. Record: ${error.recordPath}.`);
+      diagnostic(
+        `Run ${error.runId} stopped while ${error.step}: ${error.message}` +
+          ` Last completed step: ${error.lastCompletedStep}. Workspace preserved: ${error.workspace}. Record: ${error.recordPath}.`,
+      );
       return 1;
     }
     if (error instanceof WorkspaceError) {
-      const record = error.runId ? ` Run ${error.runId} stopped; record: ${error.recordPath}.` : " No work was started.";
+      const record = error.runId
+        ? ` Run ${error.runId} stopped; record: ${error.recordPath}.`
+        : " No work was started.";
       diagnostic(`Cannot prepare the workspace: ${error.message}${record}`);
       return 1;
     }

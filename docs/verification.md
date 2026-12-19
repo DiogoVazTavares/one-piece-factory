@@ -8,11 +8,11 @@ The agent designs the checks and the regression test and explains the expected f
 
 The handoff (`HANDOFF_SCHEMA` in `src/handoff.ts`) carries the plan:
 
-| Field | Purpose |
-|---|---|
-| `setup` | Commands that prepare a fresh copy, such as `pnpm install --frozen-lockfile`. They run first in every copy, including the original code. |
-| `checks` | Each command is marked `acceptance` (shows the issue's acceptance criteria) or `repository` (the repository's own tests, linters and type checks). For a test-based acceptance check, set `test_marker` to the unique test name on the passing result line. Use `null` for repository checks and non-test acceptance checks such as compilation. |
-| `regression` | For a bug fix: the test, one command that runs only that test, the test-only files, the expected failure in prose, and two exact markers. `test_marker` is printed whenever the test runs, such as its name. `failure_marker` is printed on the original code and shows the defect. |
+| Field        | Purpose                                                                                                                                                                                                                                                                                                                                          |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `setup`      | Commands that prepare a fresh copy, such as `pnpm install --frozen-lockfile`. They run first in every copy, including the original code.                                                                                                                                                                                                         |
+| `checks`     | Each command is marked `acceptance` (shows the issue's acceptance criteria) or `repository` (the repository's own tests, linters and type checks). For a test-based acceptance check, set `test_marker` to the unique test name on the passing result line. Use `null` for repository checks and non-test acceptance checks such as compilation. |
+| `regression` | For a bug fix: the test, one command that runs only that test, the test-only files, the expected failure in prose, and two exact markers. `test_marker` is printed whenever the test runs, such as its name. `failure_marker` is printed on the original code and shows the defect.                                                              |
 
 ## What the factory does
 
@@ -27,13 +27,13 @@ The handoff (`HANDOFF_SCHEMA` in `src/handoff.ts`) carries the plan:
 
 The candidate is **verified** only if every step succeeds. Anything else rejects it with factory-written reasons. That includes a test that passes on both versions, a skipped test, a test that never ran, a setup error, a missing dependency, an ambiguous pass, a timeout and the run's deadline.
 
-| Observation | Original code with the test changes | Candidate |
-|---|---|---|
-| Exit 0 | Rejected: does not show the defect | Required |
-| Test marker missing | Rejected: the test did not run | Rejected |
-| Skip on the test's line | Rejected | Rejected |
-| Nonzero exit without the failure marker | Rejected: another failure, such as a missing dependency | Rejected |
-| Failure marker present | Required | Rejected as ambiguous |
+| Observation                             | Original code with the test changes                     | Candidate             |
+| --------------------------------------- | ------------------------------------------------------- | --------------------- |
+| Exit 0                                  | Rejected: does not show the defect                      | Required              |
+| Test marker missing                     | Rejected: the test did not run                          | Rejected              |
+| Skip on the test's line                 | Rejected                                                | Rejected              |
+| Nonzero exit without the failure marker | Rejected: another failure, such as a missing dependency | Rejected              |
+| Failure marker present                  | Required                                                | Rejected as ambiguous |
 
 Choose a reporter that prints the test name beside its result. The verifier recognises Node spec and TAP output, Bun, Jest and verbose pytest result lines. A standalone shell regression can announce a single `test: name` line and use its exit code as the result. For a shell acceptance test, print a TAP pass such as `ok 1 - counts transactions` after the assertions succeed.
 

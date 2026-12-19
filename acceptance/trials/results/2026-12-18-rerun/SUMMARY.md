@@ -6,12 +6,12 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20
 
 **Live** trials ran the real CLI, Codex, GitHub and Seatbelt with no fault injected. **Simulated** trials injected the named fault; everything else stayed real.
 
-| Trial | Issue | Mode | Expected | Observed | Exit | Elapsed | Checkout | Result |
-|---|---|---|---|---|---|---|---|---|
-| calculation | [#1](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/1) | live | One draft: expected failure on the base, passing fix and passing repository checks. Footer on. | published | 0 | 74 s | intact | pass |
-| calculation-repeat | [#1](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/1) | live | Reports the existing draft without starting an agent or opening another PR. | no run started | 1 | 4 s | intact | pass |
-| feature | [#2](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/2) | live | One draft supported by checks for the requested behavior; compliant conventions; no factory footer. | published | 0 | 72 s | intact | pass |
-| ambiguous | [#3](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/3) | live | One actionable question. Nothing committed or published. | needs-clarification | 1 | 32 s | intact | pass |
+| Trial              | Issue                                                                                     | Mode | Expected                                                                                            | Observed            | Exit | Elapsed | Checkout | Result |
+| ------------------ | ----------------------------------------------------------------------------------------- | ---- | --------------------------------------------------------------------------------------------------- | ------------------- | ---- | ------- | -------- | ------ |
+| calculation        | [#1](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/1) | live | One draft: expected failure on the base, passing fix and passing repository checks. Footer on.      | published           | 0    | 74 s    | intact   | pass   |
+| calculation-repeat | [#1](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/1) | live | Reports the existing draft without starting an agent or opening another PR.                         | no run started      | 1    | 4 s     | intact   | pass   |
+| feature            | [#2](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/2) | live | One draft supported by checks for the requested behavior; compliant conventions; no factory footer. | published           | 0    | 72 s    | intact   | pass   |
+| ambiguous          | [#3](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/3) | live | One actionable question. Nothing committed or published.                                            | needs-clarification | 1    | 32 s    | intact   | pass   |
 
 ## Details
 

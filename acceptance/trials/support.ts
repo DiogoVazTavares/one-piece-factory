@@ -7,22 +7,51 @@ export type Json = Record<string, unknown>;
 
 type Result = { status: number; stdout: string; stderr: string };
 
-export async function run(command: string[], options: { cwd?: string; input?: string; env?: Record<string, string | undefined>; allowFailure?: boolean } = {}): Promise<Result> {
+export async function run(
+  command: string[],
+  options: {
+    cwd?: string;
+    input?: string;
+    env?: Record<string, string | undefined>;
+    allowFailure?: boolean;
+  } = {},
+): Promise<Result> {
   const child = Bun.spawn(command, {
-    cwd: options.cwd ?? FACTORY, env: options.env ?? process.env,
-    stdin: options.input === undefined ? "ignore" : new Blob([options.input]), stdout: "pipe", stderr: "pipe",
+    cwd: options.cwd ?? FACTORY,
+    env: options.env ?? process.env,
+    stdin: options.input === undefined ? "ignore" : new Blob([options.input]),
+    stdout: "pipe",
+    stderr: "pipe",
   });
-  const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-  if (status !== 0 && !options.allowFailure) throw new Error(`${command.slice(0, 4).join(" ")} failed (${status}): ${stderr.trim() || stdout.trim()}`);
+  const [status, stdout, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  if (status !== 0 && !options.allowFailure)
+    throw new Error(
+      `${command.slice(0, 4).join(" ")} failed (${status}): ${stderr.trim() || stdout.trim()}`,
+    );
   return { status, stdout: stdout.trim(), stderr: stderr.trim() };
 }
 
-export const git = (cwd: string, ...args: string[]) => run(["git", "-c", "core.hooksPath=/dev/null", ...args], { cwd }).then(result => result.stdout);
-export const gh = (...args: string[]) => run(["gh", ...args]).then(result => result.stdout);
-export const ghJSON = async <T>(...args: string[]) => JSON.parse(await gh(...args)) as T;
-export const sleep = (ms: number) => new Promise(done => setTimeout(done, ms));
+export const git = (cwd: string, ...args: string[]) =>
+  run(["git", "-c", "core.hooksPath=/dev/null", ...args], { cwd }).then(
+    (result) => result.stdout,
+  );
+export const gh = (...args: string[]) =>
+  run(["gh", ...args]).then((result) => result.stdout);
+export const ghJSON = async <T>(...args: string[]) =>
+  JSON.parse(await gh(...args)) as T;
+export const sleep = (ms: number) =>
+  new Promise((done) => setTimeout(done, ms));
 
-export async function waitFor<T>(what: string, probe: () => T | null | Promise<T | null>, timeoutMs: number, intervalMs = 500): Promise<T> {
+export async function waitFor<T>(
+  what: string,
+  probe: () => T | null | Promise<T | null>,
+  timeoutMs: number,
+  intervalMs = 500,
+): Promise<T> {
   const until = Date.now() + timeoutMs;
   for (;;) {
     const value = await probe();
@@ -33,30 +62,52 @@ export async function waitFor<T>(what: string, probe: () => T | null | Promise<T
 }
 
 export function alive(pid: number) {
-  try { process.kill(pid, 0); return true; } catch { return false; }
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-
 function readJSON(path: string): Json | null {
-  try { return JSON.parse(readFileSync(path, "utf8")) as Json; } catch { return null; }
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as Json;
+  } catch {
+    return null;
+  }
 }
 
 /** The factory's run records for an issue, oldest first, with each verification attempt. */
 export function runsFor(home: string, issue: number) {
   const directory = join(home, "runs");
   if (!existsSync(directory)) return [];
-  return readdirSync(directory).sort().flatMap(id => {
-    const record = readJSON(join(directory, id, "run.json"));
-    if (!record || (record.issue as Json | undefined)?.number !== issue) return [];
-    const verifications = existsSync(join(directory, id, "verification"))
-      ? readdirSync(join(directory, id, "verification")).filter(name => /^\d+\.json$/.test(name)).sort((a, b) => parseInt(a) - parseInt(b))
-        .map(name => readJSON(join(directory, id, "verification", name))).filter((value): value is Json => value !== null)
-      : [];
-    return [{ record, verifications }];
-  });
+  return readdirSync(directory)
+    .sort()
+    .flatMap((id) => {
+      const record = readJSON(join(directory, id, "run.json"));
+      if (!record || (record.issue as Json | undefined)?.number !== issue)
+        return [];
+      const verifications = existsSync(join(directory, id, "verification"))
+        ? readdirSync(join(directory, id, "verification"))
+            .filter((name) => /^\d+\.json$/.test(name))
+            .sort((a, b) => parseInt(a) - parseInt(b))
+            .map((name) => readJSON(join(directory, id, "verification", name)))
+            .filter((value): value is Json => value !== null)
+        : [];
+      return [{ record, verifications }];
+    });
 }
 
-export type PullRequest = { number: number; html_url: string; title: string; body: string | null; draft: boolean; state: string; head: { ref: string; sha: string } };
+export type PullRequest = {
+  number: number;
+  html_url: string;
+  title: string;
+  body: string | null;
+  draft: boolean;
+  state: string;
+  head: { ref: string; sha: string };
+};
 export type RunEvidence = { record: Json; verifications: Json[] };
 
 export type Observation = {
@@ -75,7 +126,13 @@ export type Observation = {
   ghCalls: string[][];
   processes: { name: string; pid: number; alive: boolean }[];
   workspaceExists: boolean | null;
-  previous: { runId: string; updatedAt: string; commit: string; branchHead: string | null; workspaceExists: boolean } | null;
+  previous: {
+    runId: string;
+    updatedAt: string;
+    commit: string;
+    branchHead: string | null;
+    workspaceExists: boolean;
+  } | null;
   lostResponse: boolean;
   quotaInjected: boolean;
   interruptedPid: number | null;
@@ -118,9 +175,17 @@ export type CodexShim = {
   resume?: Turn;
 };
 export type CodexConfig = CodexShim & { realCodex: string; session: string };
-export type Turn = { edits?: Record<string, string | null>; handoff?: unknown; pause?: string; sleepMs?: number };
+export type Turn = {
+  edits?: Record<string, string | null>;
+  handoff?: unknown;
+  pause?: string;
+  sleepMs?: number;
+};
 
-export type CheckContext = Pick<TrialContext, "issue" | "issues" | "duplicatePullRequest">;
+export type CheckContext = Pick<
+  TrialContext,
+  "issue" | "issues" | "duplicatePullRequest"
+>;
 
 export type Trial = {
   id: string;

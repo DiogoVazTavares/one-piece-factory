@@ -6,9 +6,9 @@ The live cancellation trial passed all 10 assertions. The CLI received SIGINT at
 
 **Live** trials ran the real CLI, Codex, GitHub and Seatbelt with no fault injected. **Simulated** trials injected the named fault; everything else stayed real.
 
-| Trial | Issue | Mode | Expected | Observed | Exit | Elapsed | Checkout | Result |
-|---|---|---|---|---|---|---|---|---|
-| cancel | [#19](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/19) | live | Stops the run and its children, saves the reason, preserves work. Exit 130. | failed: The run was interrupted. | 130 | 14 s | intact | pass |
+| Trial  | Issue                                                                                       | Mode | Expected                                                                    | Observed                         | Exit | Elapsed | Checkout | Result |
+| ------ | ------------------------------------------------------------------------------------------- | ---- | --------------------------------------------------------------------------- | -------------------------------- | ---- | ------- | -------- | ------ |
+| cancel | [#19](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/19) | live | Stops the run and its children, saves the reason, preserves work. Exit 130. | failed: The run was interrupted. | 130  | 14 s    | intact   | pass   |
 
 ## Details
 

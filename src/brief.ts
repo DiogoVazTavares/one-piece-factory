@@ -3,7 +3,11 @@
 // conventions, instructions and skills itself. Issue text and comments are quoted as
 // requirements. They cannot change permissions, which the sandbox enforces regardless.
 import { randomBytes } from "node:crypto";
-import type { IssueComment, IssueDependency, IssueSnapshot } from "./eligibility";
+import type {
+  IssueComment,
+  IssueDependency,
+  IssueSnapshot,
+} from "./eligibility";
 import { DELEGATION } from "./agent";
 
 export type BriefInput = {
@@ -24,19 +28,28 @@ export class BriefError extends Error {}
 const LIMITS = { body: 60_000, discussion: 60_000, branches: 200 };
 
 function quoteComments(comments: IssueComment[]) {
-  return comments.map(comment =>
-    `Comment by ${comment.author ?? "unknown"} at ${comment.createdAt ?? "unknown time"}:\n${comment.body}`
-  ).join("\n\n") || "(No comments.)";
+  return (
+    comments
+      .map(
+        (comment) =>
+          `Comment by ${comment.author ?? "unknown"} at ${comment.createdAt ?? "unknown time"}:\n${comment.body}`,
+      )
+      .join("\n\n") || "(No comments.)"
+  );
 }
 
 function discussion({ comments, dependencies }: BriefInput) {
   const sections = [quoteComments(comments)];
   for (const dependency of dependencies) {
-    sections.push(`Resolved dependency: ${dependency.title}\n${dependency.url}\n${dependency.body ?? ""}\n${quoteComments(dependency.comments)}`);
+    sections.push(
+      `Resolved dependency: ${dependency.title}\n${dependency.url}\n${dependency.body ?? ""}\n${quoteComments(dependency.comments)}`,
+    );
   }
   const quoted = sections.join("\n\n");
   if (quoted.length > LIMITS.discussion) {
-    throw new BriefError("The issue discussion exceeds 60,000 characters including resolved dependencies. Shorten it or submit a focused issue with the decisions.");
+    throw new BriefError(
+      "The issue discussion exceeds 60,000 characters including resolved dependencies. Shorten it or submit a focused issue with the decisions.",
+    );
   }
   return quoted;
 }
@@ -46,20 +59,35 @@ function occupiedNames(names: string[], issue: number, earlier: string[]) {
   // Prioritize branches from earlier attempts and names mentioning this issue.
   const prior = new Set(earlier);
   const mentionsIssue = new RegExp(`(^|[^0-9])${issue}([^0-9]|$)`);
-  const listed = names.length <= LIMITS.branches ? names
-    : names.filter(name => prior.has(name) || mentionsIssue.test(name)).slice(0, LIMITS.branches);
-  const note = listed.length < names.length ? `\n(${names.length - listed.length} other existing branches are not listed.)` : "";
-  return `${listed.map(name => `- ${name}`).join("\n") || "- (none mention this issue)"}${note}`;
+  const listed =
+    names.length <= LIMITS.branches
+      ? names
+      : names
+          .filter((name) => prior.has(name) || mentionsIssue.test(name))
+          .slice(0, LIMITS.branches);
+  const note =
+    listed.length < names.length
+      ? `\n(${names.length - listed.length} other existing branches are not listed.)`
+      : "";
+  return `${listed.map((name) => `- ${name}`).join("\n") || "- (none mention this issue)"}${note}`;
 }
 
 export function buildBrief(input: BriefInput): string {
   const { issue } = input;
   const earlier = input.earlier ?? [];
-  const restart = earlier.length === 0 ? "" : `\n\nThis is a fresh attempt. Earlier attempts at this issue stopped unsuccessfully and are kept for the maintainer on ${earlier.map(name => `\`${name}\``).join(", ")}. Their work is not in this workspace. Do not reuse their branch names.`;
+  const restart =
+    earlier.length === 0
+      ? ""
+      : `\n\nThis is a fresh attempt. Earlier attempts at this issue stopped unsuccessfully and are kept for the maintainer on ${earlier.map((name) => `\`${name}\``).join(", ")}. Their work is not in this workspace. Do not reuse their branch names.`;
   const boundary = `ISSUE-${randomBytes(6).toString("hex")}`;
-  const minutes = Math.max(1, Math.floor((input.deadline.getTime() - input.now.getTime()) / 60_000));
+  const minutes = Math.max(
+    1,
+    Math.floor((input.deadline.getTime() - input.now.getTime()) / 60_000),
+  );
   if (issue.body && issue.body.length > LIMITS.body) {
-    throw new BriefError("The issue description exceeds 60,000 characters. Shorten it before resubmitting.");
+    throw new BriefError(
+      "The issue description exceeds 60,000 characters. Shorten it before resubmitting.",
+    );
   }
   const body = issue.body?.trim() ? issue.body : "(No description.)";
   return `You are the engineering agent for One Piece Factory. Implement GitHub issue #${issue.number} of ${input.repository} in the current workspace, a detached worktree at the repository's default branch.
