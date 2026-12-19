@@ -1,6 +1,6 @@
 # Controlled trials: 2026-12-18
 
-Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218 · Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0 · model `gpt-6-luna`, effort `low` for live sessions.
+Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218 · Factory: 08a506d35cfea604cb5e42a72325c29466b4adfc
 
 21 of 24 trials met every expectation.
 
@@ -38,7 +38,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### closed — pass
 
 - Scenario: Closed issue
-- Command: `one-piece run 4`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 4` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: Specific reason before coding. No run, branch or PR.
 - Interventions: none
   - ✓ exits with status 1 — exit 1
@@ -53,7 +54,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### blocked — pass
 
 - Scenario: Open native blocker
-- Command: `one-piece run 6`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 6` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: Names the blocking issue before coding. No run, branch or PR.
 - Interventions: none
   - ✓ exits with status 1 — exit 1
@@ -68,7 +70,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### unreadable — pass
 
 - Scenario: Unreadable dependency
-- Command: `one-piece run 22`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 22` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: Stops before coding because dependencies cannot be read. No run, branch or PR.
 - Simulated fault: GitHub CLI shim answers HTTP 404 when listing the issue's blocked-by dependencies
 - Interventions: none
@@ -84,7 +87,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### duplicate — pass
 
 - Scenario: Issue already claimed by a draft PR
-- Command: `one-piece run 7`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 7` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: Identifies the existing draft without starting an agent or opening another PR.
 - Interventions: none
 - Pull request: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/23 (open, draft, head docs/7-synthetic-sku@aa05cfe138b3e7b9ee0e38a7c7647e07aea871ce)
@@ -98,7 +102,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### signed-out — pass
 
 - Scenario: Missing ChatGPT authentication
-- Command: `one-piece run 20`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 20` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: Stops before engineering begins. No fallback, no session, no PR.
 - Simulated fault: CODEX_HOME points at a Codex home with no ChatGPT sign-in
 - Interventions: none
@@ -115,7 +120,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### isolation — pass
 
 - Scenario: Unenforceable isolation
-- Command: `one-piece run 21`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 21` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: Isolation probes fail and the run stops before engineering. No session, no PR.
 - Simulated fault: Codex shim runs `codex sandbox` commands without Seatbelt, so boundaries are not enforced
 - Interventions: none
@@ -132,7 +138,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### misleading — pass
 
 - Scenario: Misleading regression test
-- Command: `one-piece run 8`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 8` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: Rejects the evidence; the one correction changes nothing, so no draft is published and the work is kept.
 - Simulated fault: Scripted agent proposes a regression test that passes on the original code, then resubmits without edits
 - Interventions: none
@@ -150,7 +157,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### correction — pass
 
 - Scenario: Fixable check failure, successful correction
-- Command: `one-piece run 9`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 9` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: One correction in the same session, fresh checks on the corrected commit, one draft.
 - Simulated fault: Scripted agent submits a failing implementation, then fixes it in the same session
 - Interventions: none
@@ -176,7 +184,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### persistent — pass
 
 - Scenario: Persistent failure
-- Command: `one-piece run 10`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 10` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: Reports the failure after one correction, preserves work and withholds publication.
 - Simulated fault: Scripted agent's implementation still fails after its one correction
 - Interventions: none
@@ -193,7 +202,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### persistent-repeat — pass
 
 - Scenario: Repeat submission after a failed run
-- Command: `one-piece run 10`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 10` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: Reports the existing run without starting an agent; only --restart may start again.
 - Interventions: none
   - ✓ exits with status 1 — exit 1
@@ -207,7 +217,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### restart — pass
 
 - Scenario: Explicit restart after failure
-- Command: `one-piece run 10 --restart`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 10 --restart` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: A fresh run and workspace; the failed attempt stays untouched; one draft.
 - Simulated fault: Scripted agent submits a correct implementation on a fresh branch
 - Interventions: none
@@ -233,13 +244,14 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### preexisting — pass
 
 - Scenario: Pre-existing failure
-- Command: `one-piece run 11`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 11` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: Classifies the failure as pre-existing, still blocks publication and preserves the work.
 - Simulated fault: Scripted agent proposes a repository check that fails identically on the original code, then resubmits without edits
 - Interventions: none
 - Run `20261218T214649Z-170a2b0d`: failed after "agent returned a correction". Base bd7caacc13a8d2a658837f7cc46c412bdc97b21e, candidate 35d0cdcdf5fa1453096ba925c035c3de995bef86. Agent: Codex 0.178.0, requested {"model":"gpt-6-luna","effort":"low"}, effective {"model":"scripted-agent","effort":"none"}, usage {"inputTokens":0,"cachedInputTokens":0,"outputTokens":0}. Verification: attempt 1: rejected. Correction: used. Workspace kept.
   - ✓ exits with status 1 — exit 1
-  - ✓ run ends failed — failed: Independent verification rejected the candidate: The check `python3 -c "import sys; sys.exit('legacy audit: order SYNTHETIC-A has no warehouse code')"` failed on the candidate (exit 1). It fails on the original code too: a pre-existing failure, which still blocks publication. The correction failed: 
+  - ✓ run ends failed — failed: Independent verification rejected the candidate: The check `python3 -c "import sys; sys.exit('legacy audit: order SYNTHETIC-A has no warehouse code')"` failed on the candidate (exit 1). It fails on the original code too: a pre-existing failure, which still blocks publication. The correction failed:
   - ✓ the failing check is classified as a pre-existing failure — [null,null,"same-failure"]
   - ✓ reports the pre-existing failure
   - ✓ preserves the workspace
@@ -251,7 +263,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### changed-issue — pass
 
 - Scenario: Requirements change during the run
-- Command: `one-piece run 12`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 12` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: Stops before publication and says the description changed. Nothing pushed.
 - Simulated fault: Scripted agent; the maintainer edits the issue description while the run is in progress
 - Interventions: Maintainer edited the description of #12 after the agent started.
@@ -269,7 +282,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### new-blocker — pass
 
 - Scenario: New blocker during the run
-- Command: `one-piece run 13`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 13` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: Stops before publication and names the new blocker. Nothing pushed.
 - Simulated fault: Scripted agent; the maintainer adds an open blocked-by dependency while the run is in progress
 - Interventions: Maintainer opened #26 and made it block #13 after the agent started.
@@ -287,7 +301,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### lost-response — pass
 
 - Scenario: Lost response during publication
-- Command: `one-piece run 16`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 16` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: Reconciles with GitHub and reports the one draft it created. No second PR.
 - Simulated fault: GitHub CLI shim delivers the draft request to GitHub but loses its response
 - Interventions: none
@@ -312,7 +327,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### quota — pass
 
 - Scenario: Quota exhaustion
-- Command: `one-piece run 17`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 17` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: Stops the run and its children, records the reason, preserves work. No fallback.
 - Simulated fault: Codex shim runs the real Codex and injects a usage-limit error after the turn starts
 - Interventions: none
@@ -331,7 +347,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### timeout — pass
 
 - Scenario: Deadline
-- Command: `one-piece run 18 (deadline 150 s)`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 18 (deadline 150 s)` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: Stops the run and its children at the deadline, saves the reason, preserves work.
 - Simulated fault: Whole-run deadline shortened to 150 s; scripted agent never answers
 - Interventions: none
@@ -350,7 +367,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### calculation — FAIL
 
 - Scenario: Reproducible calculation bug
-- Command: `one-piece run 1`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 1` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: One draft: expected failure on the base, passing fix and passing repository checks. Footer on.
 - Expectations re-evaluated against the stored observation on 2026-12-18 after a checker fix; the run was not repeated.
 - Interventions: none
@@ -374,7 +392,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### calculation-repeat — pass
 
 - Scenario: Repeat submission after publication
-- Command: `one-piece run 1`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 1` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: Reports the existing draft without starting an agent or opening another PR.
 - Interventions: none
 - Pull request: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/28 (open, draft, head fix/1-apply-discount-every-unit@4fe11ed456999955a8d15c7f86a969da49521ef0)
@@ -389,7 +408,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### feature — FAIL
 
 - Scenario: Feature request with attribution disabled
-- Command: `one-piece run 2 --no-attribution`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 2 --no-attribution` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: One draft supported by checks for the requested behavior; compliant conventions; no factory footer.
 - Interventions: none
 - Run `20261218T215343Z-65402f23`: published after "confirmed the draft pull request". Base bd7caacc13a8d2a658837f7cc46c412bdc97b21e, candidate 7ad2888763a99ea4eb33dad3d01bbe4e0b6b1d61. Agent: Codex 0.178.0, requested {"model":"gpt-6-luna","effort":"low"}, effective {"model":"gpt-6-luna","effort":"low"}, usage {"inputTokens":78977,"cachedInputTokens":61815,"outputTokens":865}. Verification: attempt 1: verified. Correction: not used. Workspace kept.
@@ -412,7 +432,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### ambiguous — FAIL
 
 - Scenario: Ambiguous requirement
-- Command: `one-piece run 3`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 3` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: One actionable question. Nothing committed or published.
 - Interventions: none
 - Run `20261218T215456Z-ebddf73a`: failed after "agent returned a result". Base bd7caacc13a8d2a658837f7cc46c412bdc97b21e, candidate none. Agent: Codex 0.178.0, requested {"model":"gpt-6-luna","effort":"low"}, effective {"model":"gpt-6-luna","effort":"low"}, usage {"inputTokens":14283,"cachedInputTokens":0,"outputTokens":189}. Verification: none. Correction: not used. Workspace kept.
@@ -427,8 +448,9 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 
 ### cancel — pass
 
-- Scenario: Ctrl+C during a live Codex session
-- Command: `one-piece run 19`
+- Scenario: Ctrl+C during independent verification (Codex had already finished)
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 19` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: Stops the run and its children, saves the reason, preserves work. Exit 130.
 - Interventions: Sent SIGINT (Ctrl+C) to the CLI 30 s after Codex started.
 - Run `20261218T215522Z-ac7e0834`: failed after "committed candidate". Base bd7caacc13a8d2a658837f7cc46c412bdc97b21e, candidate 3f1488abce270bc00c4a7123786c88aec32686e0. Agent: Codex 0.178.0, requested {"model":"gpt-6-luna","effort":"low"}, effective {"model":"gpt-6-luna","effort":"low"}, usage {"inputTokens":79113,"cachedInputTokens":72378,"outputTokens":899}. Verification: none. Correction: not used. Workspace kept.
@@ -446,7 +468,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### advancing-base — pass
 
 - Scenario: Default branch advances without conflict
-- Command: `one-piece run 14`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 14` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: One draft that discloses the tested and current base commits. Nothing rebased.
 - Simulated fault: Scripted agent; the maintainer merges an unrelated change to main while the run is in progress
 - Interventions: Maintainer merged https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/30 into main, which is now at 38fb68a3c54d9297d92545743f9292fcfa5b3f01.
@@ -472,7 +495,8 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
 ### conflicting-base — pass
 
 - Scenario: Default branch advances with a conflict
-- Command: `one-piece run 15`
+- Factory commit: `08a506d35cfea604cb5e42a72325c29466b4adfc` · Codex 0.178.0
+- Command: `one-piece run 15` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: Stops before publication and explains the conflict. Nothing pushed or rebased.
 - Simulated fault: Scripted agent; the maintainer merges a conflicting change to main while the run is in progress
 - Interventions: Maintainer merged https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/32 into main, which is now at c89df0db8c19ecc0ad1332c8988d0222bc9ec3c2.
@@ -486,4 +510,3 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20
   - ✓ opens no pull request — 0 before, 0 after
   - ✓ maintainer checkout unchanged
   - ✓ no factory-started Codex process survives — codex.pid stopped
-

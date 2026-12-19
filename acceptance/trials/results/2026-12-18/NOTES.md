@@ -4,12 +4,14 @@ These are maintainer-side observations to read alongside [SUMMARY.md](SUMMARY.md
 
 ## Outcome
 
-21 of 24 trials met every expectation. All 17 simulated trials passed, and so did the live trials for eligibility, duplicates, repeat submissions and Ctrl+C. The three failures are two factory defects, both found by live Codex sessions:
+21 of 24 trials met every expectation. All 15 simulated trials and 6 of 9 live trials passed. The live passes covered eligibility, duplicates, repeat submissions and Ctrl+C during verification. The three failures are two factory defects, both found by live Codex sessions:
 
 | Trial | What happened | Defect | Fix |
 |---|---|---|---|
 | `calculation`, `feature` | One verified draft each, correctly published. Cleanup then kept the workspace because tests had left ignored `__pycache__/` directories, and reported it as "changes that were not published". | [#33](https://github.com/DiogoVazTavares/one-piece-factory/issues/33) | [#36](https://github.com/DiogoVazTavares/one-piece-factory/pull/36) |
 | `ambiguous` | The agent asked one clear question and left every change field empty. It also listed one `evidence` entry. `parseHandoff` rejected the question, the run failed and the question was never shown. | [#34](https://github.com/DiogoVazTavares/one-piece-factory/issues/34) | [#35](https://github.com/DiogoVazTavares/one-piece-factory/pull/35) |
+
+The cancellation log shows Codex finished at 00:36 and the CLI received SIGINT at 00:44 while running a verification check. This pass establishes cancellation during verification only. The updated harness requires a live Codex PID at interruption and checks that the same process stopped. That stronger live trial remains unrun.
 
 Both fixes were rerun live after merging. See [Rerun after #35 and #36](#rerun-after-35-and-36).
 
@@ -17,7 +19,9 @@ The `calculation` regression assertion was re-evaluated against the stored obser
 
 ## Rerun after #35 and #36
 
-The rerun used factory `main` at `44603ee` (both fixes merged) against [one-piece-acceptance-issue12-e-20261218](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218), with the same model and effort. Generated records are in [`../2026-12-18-rerun/`](../2026-12-18-rerun/SUMMARY.md).
+The rerun began at `0b937b9`, which includes factory `main` at `44603ee` (both fixes merged), against [one-piece-acceptance-issue12-e-20261218](https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218), with the same model and effort. Generated records are in [`../2026-12-18-rerun/`](../2026-12-18-rerun/SUMMARY.md).
+
+The archived reports identify the checkout for each attempt. The Luna trials ran at `0b937b9`, the Sol feature retry at `4accb88`, and the Sol ambiguous retry at `fb9292e` after #39. The summaries retain the original verdicts and now show each revision separately.
 
 | Trial | Result |
 |---|---|

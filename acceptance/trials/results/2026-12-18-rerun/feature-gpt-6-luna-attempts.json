@@ -149,10 +149,12 @@
         "alive": false
       }
     ],
-    "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/2 \u2014 feat: add order item count\nRun 20261218T230904Z-3298496e: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-2-20261218T230904Z-3298496e\nBase: origin/main at e7ea33c121613486a01ce5aada39bf4f7f250168\nQuestion for the maintainer: Would you like me to continue by inspecting the repository and implementing issue #2?\nAgent summary:\n    I could not inspect the repository or implement issue #2 in this turn.\n",
+    "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/2 — feat: add order item count\nRun 20261218T230904Z-3298496e: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-2-20261218T230904Z-3298496e\nBase: origin/main at e7ea33c121613486a01ce5aada39bf4f7f250168\nQuestion for the maintainer: Would you like me to continue by inspecting the repository and implementing issue #2?\nAgent summary:\n    I could not inspect the repository or implement issue #2 in this turn.\n",
     "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\n[00:07] Preparing the restricted environment\n[00:10] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:13] Codex session started\n[00:16] Codex finished: 0 commands, 14,255 input and 99 output tokens\n[00:16] Validating the agent's result\nRun 20261218T230904Z-3298496e stopped: the agent needs a product decision before implementing. Nothing was committed. Workspace preserved: <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-2-20261218T230904Z-3298496e. Record: <trial-root>/factory/runs/20261218T230904Z-3298496e/run.json. Answer on the issue, then resubmit with --restart for a fresh attempt; this one is kept.\n",
     "model": "gpt-6-luna",
-    "effort": "low"
+    "effort": "low",
+    "factoryCommit": "0b937b924e3a259e72dc00542086c07ace401526",
+    "codexVersion": "0.178.0"
   },
   {
     "id": "feature",
@@ -304,9 +306,11 @@
         "alive": false
       }
     ],
-    "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/2 \u2014 feat: add order item count\nRestarting after run 20261218T230904Z-3298496e (needs-clarification): workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-2-20261218T230904Z-3298496e. It is kept unchanged.\nRun 20261218T231037Z-50a0fde3: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-2-20261218T231037Z-50a0fde3\nBase: origin/main at e7ea33c121613486a01ce5aada39bf4f7f250168\nQuestion for the maintainer: Please provide workspace tool access so I can inspect the repository, implement the feature, and run its checks.\nAgent summary:\n    I can\u2019t inspect the repository or implement issue #2 because this turn has no tool access to the workspace.\n",
+    "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/2 — feat: add order item count\nRestarting after run 20261218T230904Z-3298496e (needs-clarification): workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-2-20261218T230904Z-3298496e. It is kept unchanged.\nRun 20261218T231037Z-50a0fde3: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-2-20261218T231037Z-50a0fde3\nBase: origin/main at e7ea33c121613486a01ce5aada39bf4f7f250168\nQuestion for the maintainer: Please provide workspace tool access so I can inspect the repository, implement the feature, and run its checks.\nAgent summary:\n    I can’t inspect the repository or implement issue #2 because this turn has no tool access to the workspace.\n",
     "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing a fresh attempt in a new isolated workspace\n[00:07] Preparing the restricted environment\n[00:10] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:12] Codex session started\n[00:16] Codex finished: 0 commands, 14,267 input and 110 output tokens\n[00:16] Validating the agent's result\nRun 20261218T231037Z-50a0fde3 stopped: the agent needs a product decision before implementing. Nothing was committed. Workspace preserved: <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-2-20261218T231037Z-50a0fde3. Record: <trial-root>/factory/runs/20261218T231037Z-50a0fde3/run.json. Answer on the issue, then resubmit with --restart for a fresh attempt; this one is kept.\n",
     "model": "gpt-6-luna",
-    "effort": "low"
+    "effort": "low",
+    "factoryCommit": "0b937b924e3a259e72dc00542086c07ace401526",
+    "codexVersion": "0.178.0"
   }
 ]

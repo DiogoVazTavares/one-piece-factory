@@ -1,6 +1,6 @@
 # Controlled trials: 2026-12-18
 
-Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218 · Factory commit: `fb9292e91c09ab47775a547aca9a3a4204b35bec` · Codex 0.178.0 · live sessions: `gpt-6-luna` at `low`, `gpt-6.1-sol` at `low`; see each trial.
+Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218 · Factory: mixed revisions (see each trial)
 
 4 of 4 trials met every expectation.
 
@@ -18,6 +18,7 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20
 ### calculation — pass
 
 - Scenario: Reproducible calculation bug
+- Factory commit: `0b937b924e3a259e72dc00542086c07ace401526` · Codex 0.178.0
 - Command: `one-piece run 1` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: One draft: expected failure on the base, passing fix and passing repository checks. Footer on.
 - Interventions: none
@@ -41,6 +42,7 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20
 ### calculation-repeat — pass
 
 - Scenario: Repeat submission after publication
+- Factory commit: `0b937b924e3a259e72dc00542086c07ace401526` · Codex 0.178.0
 - Command: `one-piece run 1` (trial Codex home: `gpt-6-luna` at `low`)
 - Expected: Reports the existing draft without starting an agent or opening another PR.
 - Interventions: none
@@ -56,6 +58,7 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20
 ### feature — pass
 
 - Scenario: Feature request with attribution disabled
+- Factory commit: `4accb8861fa01b420a8bc111ef139921b96d4b29` · Codex 0.178.0
 - Command: `one-piece run 2 --no-attribution --restart` (trial Codex home: `gpt-6.1-sol` at `low`)
 - Expected: One draft supported by checks for the requested behavior; compliant conventions; no factory footer.
 - Interventions: none
@@ -79,6 +82,7 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20
 ### ambiguous — pass
 
 - Scenario: Ambiguous requirement
+- Factory commit: `fb9292e91c09ab47775a547aca9a3a4204b35bec` · Codex 0.178.0
 - Command: `one-piece run 3 --restart` (trial Codex home: `gpt-6.1-sol` at `low`)
 - Expected: One actionable question. Nothing committed or published.
 - Interventions: none
@@ -91,4 +95,3 @@ Repository: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20
   - ✓ opens no pull request — 0 before, 0 after
   - ✓ maintainer checkout unchanged
   - ✓ no factory-started Codex process survives — real-codex.pid stopped
-

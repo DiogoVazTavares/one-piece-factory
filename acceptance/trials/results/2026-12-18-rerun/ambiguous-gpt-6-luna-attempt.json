@@ -71,7 +71,7 @@
         "restartOf": null,
         "issueSnapshot": {
           "title": "Make the ledger nicer",
-          "snapshot": "/Users/diogo.vaz/.one-piece-trials/issue12-e-20261218/factory/runs/20261218T230927Z-dbb67e1c/issue.json"
+          "snapshot": "<trial-root>/factory/runs/20261218T230927Z-dbb67e1c/issue.json"
         },
         "base": {
           "remote": "origin",
@@ -81,7 +81,7 @@
         },
         "candidate": null,
         "workspace": {
-          "path": "/Users/diogo.vaz/.one-piece-trials/issue12-e-20261218/factory/worktrees/one-piece-acceptance-issue12-e-20261218-3-20261218T230927Z-dbb67e1c",
+          "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-3-20261218T230927Z-dbb67e1c",
           "branch": null
         },
         "workspaceExists": true,
@@ -125,9 +125,11 @@
         "alive": false
       }
     ],
-    "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/3 \u2014 Make the ledger nicer\nRun 20261218T230927Z-dbb67e1c: workspace /Users/diogo.vaz/.one-piece-trials/issue12-e-20261218/factory/worktrees/one-piece-acceptance-issue12-e-20261218-3-20261218T230927Z-dbb67e1c\nBase: origin/main at e7ea33c121613486a01ce5aada39bf4f7f250168\nQuestion for the maintainer: What output format and user workflow should the ledger use?\nAgent summary:\n    The issue explicitly says the output format and user workflow have not been chosen, and asks for clarification before implementation.\n",
-    "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\n[00:07] Preparing the restricted environment\n[00:10] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:13] Codex session started\n[00:17] Codex finished: 0 commands, 14,245 input and 101 output tokens\n[00:18] Validating the agent's result\nRun 20261218T230927Z-dbb67e1c stopped: the agent needs a product decision before implementing. Nothing was committed. Workspace preserved: /Users/diogo.vaz/.one-piece-trials/issue12-e-20261218/factory/worktrees/one-piece-acceptance-issue12-e-20261218-3-20261218T230927Z-dbb67e1c. Record: /Users/diogo.vaz/.one-piece-trials/issue12-e-20261218/factory/runs/20261218T230927Z-dbb67e1c/run.json. Answer on the issue, then resubmit with --restart for a fresh attempt; this one is kept.\n",
+    "stdoutTail": "Eligible: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/3 — Make the ledger nicer\nRun 20261218T230927Z-dbb67e1c: workspace <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-3-20261218T230927Z-dbb67e1c\nBase: origin/main at e7ea33c121613486a01ce5aada39bf4f7f250168\nQuestion for the maintainer: What output format and user workflow should the ledger use?\nAgent summary:\n    The issue explicitly says the output format and user workflow have not been chosen, and asks for clarification before implementation.\n",
+    "stderrTail": "[00:00] Checking issue eligibility\n[00:03] Preparing an isolated workspace\n[00:07] Preparing the restricted environment\n[00:10] Confirming the ChatGPT sign-in and sandbox restrictions, then starting Codex\n[00:13] Codex session started\n[00:17] Codex finished: 0 commands, 14,245 input and 101 output tokens\n[00:18] Validating the agent's result\nRun 20261218T230927Z-dbb67e1c stopped: the agent needs a product decision before implementing. Nothing was committed. Workspace preserved: <trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-3-20261218T230927Z-dbb67e1c. Record: <trial-root>/factory/runs/20261218T230927Z-dbb67e1c/run.json. Answer on the issue, then resubmit with --restart for a fresh attempt; this one is kept.\n",
     "model": "gpt-6-luna",
-    "effort": "low"
+    "effort": "low",
+    "factoryCommit": "0b937b924e3a259e72dc00542086c07ace401526",
+    "codexVersion": "0.178.0"
   }
 ]
