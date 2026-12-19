@@ -74,7 +74,11 @@ export type Observation = {
   codexCalls: string[][];
   ghCalls: string[][];
   processes: { name: string; pid: number; alive: boolean }[];
-  shim: string;
+  workspaceExists: boolean | null;
+  previous: { runId: string; updatedAt: string; commit: string; branchHead: string | null; workspaceExists: boolean } | null;
+  lostResponse: boolean;
+  quotaInjected: boolean;
+  interruptedPid: number | null;
 };
 
 export type Assertion = { check: string; passed: boolean; detail?: string };
@@ -104,18 +108,19 @@ export type Context = {
 export type TrialContext = Context & {
   /** The trial's Codex shim directory: calls, process IDs and pause files. */
   shim: string;
-  ghShim: string;
   issue: Issue;
-  startedAt: Date;
 };
-export type RunningContext = TrialContext & { pid: number; exited: Promise<number> };
+export type RunningContext = TrialContext & { exited: Promise<number> };
 
 export type CodexShim = {
-  mode?: "passthrough" | "scripted" | "quota" | "unconfined-sandbox";
+  mode: "passthrough" | "scripted" | "quota" | "unconfined-sandbox";
   first?: Turn;
   resume?: Turn;
 };
+export type CodexConfig = CodexShim & { realCodex: string; session: string };
 export type Turn = { edits?: Record<string, string | null>; handoff?: unknown; pause?: string; sleepMs?: number };
+
+export type CheckContext = Pick<TrialContext, "issue" | "issues" | "duplicatePullRequest">;
 
 export type Trial = {
   id: string;
@@ -133,9 +138,8 @@ export type Trial = {
   signedOut?: boolean;
   /** A shorter whole-run deadline than the CLI's 60 minutes. */
   deadlineMs?: number;
-  /** Maintainer actions before submission; returns their descriptions. */
-  before?: (context: TrialContext) => Promise<string[]>;
+  interruptOnSession?: boolean;
   /** Maintainer actions while the run is in progress; returns their descriptions. */
   during?: (context: RunningContext) => Promise<string[]>;
-  check: (observation: Observation, context: TrialContext) => Assertion[];
+  check: (observation: Observation, context: CheckContext) => Assertion[];
 };

@@ -13,13 +13,15 @@ bun --no-env-file acceptance/trials/harness.ts \
   [--model gpt-6-luna] [--effort low] [--results DIR] [--list]
 ```
 
-The first run calls `acceptance/setup.py --github` to create a **new public repository** with every fixture issue. It gives the checkout and the maintainer clone a synthetic repository-local Git identity, because an identity set by an `includeIf` rule for another directory does not apply under the trial root. Then it gives the maintainer's checkout some work in progress: a local branch, staged, unstaged and untracked files, and a `.env` marker. Trials run in the order `--list` shows. Pass the same `--root` to run more trials against the same repository. Records for repeated trials are replaced; the rest are kept.
+The first run calls `acceptance/setup.py --github` to create a **new public repository** with every fixture issue. It gives the checkout and the maintainer clone a synthetic repository-local Git identity, because an identity set by an `includeIf` rule for another directory does not apply under the trial root. Then it gives the maintainer's checkout some work in progress: a local branch, staged, unstaged and untracked files, and a `.env` marker. Trials run in the order `--list` shows. Pass the same `--root` to run more trials against the same repository. Each attempt gets a separate shim directory and stored observation. The report shows the latest attempt for each trial, with the factory commit and Codex version captured at execution.
 
-`--restart` adds `--restart` to the selected trials, for a fresh attempt after an unsuccessful run, as a maintainer would. `--recheck id,id` re-evaluates recorded trials against their stored observations after a checker fix, without running them again.
+`--restart` adds `--restart` to the selected trials, for a fresh attempt after an unsuccessful run, as a maintainer would. `--recheck id,id` re-evaluates recorded trials against their stored observations after a checker fix, without running them again. Supply the original `--root` and `--repo`. Rechecks run offline using saved fixture metadata, workspace and branch observations, process states and fault markers. Older attempts without these inputs cannot be rechecked.
 
 Most trials use up their fixture issue. Run the whole set again only against a new repository. The two base-branch trials merge changes into `main`, so they run last.
 
 Trial state lives under `~/.one-piece-trials/` because the sandbox denies `/private/tmp`. That includes `ONE_PIECE_HOME`, run records, workspaces, shims and a maintainer clone. Nothing is written to `~/.one-piece` or `~/.codex`.
+
+Run `bun test acceptance/trials` for offline regression tests. These use synthetic observations and a local stand-in for GitHub.
 
 ## What is live and what is simulated
 
@@ -40,8 +42,9 @@ Maintainer actions during a run, such as editing the issue, adding a blocker or 
 
 - The expected outcome, and the observed exit status, output, run records and remote state.
 - For each new run, the milestone baseline: issue snapshot, base and candidate commits, Codex version, requested and effective model and effort, token usage, verification attempts and their reasons, correction, publication and failure.
-- Pull requests and remote branches for the issue, before and after.
-- **Checkout integrity:** files, index, `HEAD`, refs, stash and Git configuration, compared before and after. Two kinds of addition are allowed: the factory's own `refs/one-piece/` refs, and branches it created for the issue's runs, with their remote-tracking refs once pushed.
-- Whether any Codex process the factory started is still alive.
+- Pull requests before and after the trial, and remote branches for the issue after the trial.
+- **Checkout integrity:** files, index, `HEAD`, refs, stash and Git configuration, compared before and after. Every pre-existing ref must retain its SHA. Two kinds of addition are allowed: the factory's own `refs/one-piece/` refs, and branches it created for the issue's runs, with their remote-tracking refs once pushed.
+- Whether any Codex process the factory started is still alive. The cancellation trial sends SIGINT on the session-start progress event after confirming the real Codex PID is alive, then checks that PID stopped.
+- For published drafts, the final verification must have passed the repository suite and all other checks. Its candidate, run record, publication and remote head must agree.
 
-`results/<date>/SUMMARY.md` is the readable record. `trials.json` holds everything, with local paths shortened to `~` and `<trial-root>`.
+`results/<date>/SUMMARY.md` is the readable record. `trials.json` holds everything, with local paths shortened to `~` and `<trial-root>`. Both exported files use the same redaction for common credential formats. Inspect them before sharing. Keep raw observations, logs and trial state private.

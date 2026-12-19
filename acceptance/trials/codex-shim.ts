@@ -11,27 +11,11 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-type Turn = {
-  /** Paths relative to the workspace; null deletes the file. */
-  edits?: Record<string, string | null>;
-  /** The structured handoff returned as the final message. */
-  handoff?: unknown;
-  /** Announce `ready-<name>` and wait for `go-<name>` before answering, for mid-run interventions. */
-  pause?: string;
-  /** Sleep before answering, for deadline trials. */
-  sleepMs?: number;
-};
-type Config = {
-  realCodex: string;
-  mode: "passthrough" | "scripted" | "quota" | "unconfined-sandbox";
-  session?: string;
-  first?: Turn;
-  resume?: Turn;
-};
+import type { CodexConfig } from "./support";
 
 const [directory, ...args] = process.argv.slice(2);
 if (!directory) process.exit(2);
-const config = JSON.parse(readFileSync(join(directory, "shim.json"), "utf8")) as Config;
+const config = JSON.parse(readFileSync(join(directory, "shim.json"), "utf8")) as CodexConfig;
 // Arguments only: the environment can hold sign-in material.
 appendFileSync(join(directory, "calls.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), args: args.filter(arg => !arg.startsWith("permissions.")) })}\n`);
 
@@ -67,7 +51,7 @@ async function scripted(): Promise<never> {
   readFileSync(0, "utf8");
   const resume = args.includes("resume");
   const turn = (resume ? config.resume : config.first) ?? {};
-  const session = config.session!;
+  const session = config.session;
   if (resume && args[args.indexOf("resume") + 1] !== session) process.exit(3);
   writeFileSync(join(directory!, "codex.pid"), String(process.pid));
   // Codex's session record, from which the factory reads the effective model and effort.

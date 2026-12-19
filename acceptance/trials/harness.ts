@@ -3,20 +3,20 @@
 // interventions and checkout integrity for every trial. See acceptance/trials/README.md.
 //
 //   bun --no-env-file acceptance/trials/harness.ts --repo OWNER/one-piece-acceptance-NAME
-import { existsSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { existsSync, readFileSync, symlinkSync } from "node:fs";
 import { chmod, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { publicEvidence } from "./evidence";
+import { integrity, type Snapshot } from "./integrity";
 import { TRIALS } from "./scenarios";
-import { alive, FACTORY, gh, ghJSON, git, run, runsFor, sleep, type Assertion, type Context, type Json, type Observation, type PullRequest, type RunEvidence, type Trial, type TrialContext } from "./support";
+import { alive, FACTORY, gh, ghJSON, git, run, runsFor, sleep, type Assertion, type Context, type Json, type Observation, type PullRequest, type RunEvidence, type Trial, type CheckContext, type CodexConfig } from "./support";
 
 const BUN = process.execPath;
 
 // ---------------------------------------------------------------------------------------------
 // The maintainer's checkout must survive every trial unchanged
-
-type Snapshot = { files: Record<string, string>; head: string; index: string; status: string; refs: string[]; stash: string; config: string };
 
 async function snapshot(checkout: string): Promise<Snapshot> {
   const files: Record<string, string> = {};
@@ -38,22 +38,6 @@ async function snapshot(checkout: string): Promise<Snapshot> {
     stash: await git(checkout, "stash", "list"),
     config: await readFile(join(checkout, ".git", "config"), "utf8"),
   };
-}
-
-/** Differences outside what the factory may add: its private refs and branches it created for its runs. */
-function integrity(before: Snapshot, after: Snapshot, factoryBranches: string[]) {
-  const ours = (line: string) => line.startsWith("refs/one-piece/") || factoryBranches.some(branch =>
-    line.startsWith(`refs/heads/${branch} `) || line.startsWith(`refs/remotes/origin/${branch} `));
-  const differences: string[] = [];
-  const names = new Set([...Object.keys(before.files), ...Object.keys(after.files)]);
-  for (const name of names) if (before.files[name] !== after.files[name]) differences.push(`file ${name} changed`);
-  for (const key of ["head", "index", "status", "stash", "config"] as const) if (before[key] !== after[key]) differences.push(`${key} changed`);
-  const refsBefore = before.refs.filter(line => !ours(line));
-  const refsAfter = after.refs.filter(line => !ours(line));
-  for (const line of refsBefore) if (!refsAfter.includes(line)) differences.push(`ref changed or removed: ${line}`);
-  for (const line of refsAfter) if (!refsBefore.includes(line)) differences.push(`ref added: ${line}`);
-  const factoryRefs = after.refs.filter(ours).filter(line => !before.refs.includes(line));
-  return { intact: differences.length === 0, differences, factoryRefsAdded: factoryRefs };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -84,11 +68,21 @@ function pids(directory: string) {
   });
 }
 
+/** Session progress comes from thread.started. Never signal a later verification step. */
+export function interruptSession(progress: string, directory: string, cli: Pick<Bun.Subprocess, "exitCode" | "kill">) {
+  if (cli.exitCode !== null || !progress.includes("Codex session started") || progress.includes("Codex finished:")) return null;
+  const session = pids(directory).find(p => p.name === "real-codex.pid" && p.alive);
+  if (!session) return null;
+  cli.kill("SIGINT");
+  return session.pid;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Running one trial
 
+type Attempt = { attemptId: string; factoryCommit: string; codexVersion: string };
 
-type Record_ = {
+type TrialRecord = Attempt & {
   id: string; issue: { key: string; number: number; url: string }; scenario: string; expected: string;
   mode: "live" | "simulated"; simulated: string | null; command: string; startedAt: string; elapsedMs: number;
   /** The model and effort the trial Codex home selected for live sessions. Older records have none. */
@@ -107,18 +101,42 @@ async function wrapper(path: string, script: string, directory: string) {
   await chmod(path, 0o755);
 }
 
-async function runTrial(trial: Trial, context: Context, extra: string[] = []): Promise<Record_> {
+export async function prepareShims(trial: Trial, context: Context, attemptId: string) {
   const issue = context.issues[trial.issue];
   if (!issue) throw new Error(`Fixture issue '${trial.issue}' is missing from the fixture map.`);
-  const shim = join(context.root, "shims", trial.id);
+  const shim = join(context.root, "shims", trial.id, attemptId);
+  await mkdir(join(context.root, "shims", trial.id), { recursive: true });
+  await mkdir(shim);
   const codexDirectory = join(shim, "codex");
   const ghDirectory = join(shim, "gh");
   await wrapper(join(codexDirectory, "codex"), join(import.meta.dir, "codex-shim.ts"), codexDirectory);
   await wrapper(join(ghDirectory, "gh"), join(import.meta.dir, "gh-shim.ts"), ghDirectory);
   const codex = typeof trial.codex === "function" ? trial.codex(context, issue.number) : trial.codex;
-  await writeFile(join(codexDirectory, "shim.json"), JSON.stringify({ realCodex: context.realCodex, mode: "passthrough", session: crypto.randomUUID(), ...codex }, null, 2));
+  const config: CodexConfig = { realCodex: context.realCodex, session: crypto.randomUUID(), ...(codex ?? { mode: "passthrough" }) };
+  await writeFile(join(codexDirectory, "shim.json"), JSON.stringify(config, null, 2));
   await writeFile(join(ghDirectory, "shim.json"), JSON.stringify({ realGh: context.realGh, ...trial.gh }, null, 2));
 
+  return { issue, codexDirectory, ghDirectory };
+}
+
+function workspaceExists(record: Json | undefined) {
+  const path = (record?.workspace as Json | undefined)?.path;
+  return typeof path === "string" && path ? existsSync(path) : null;
+}
+
+function previousAttempt(record: Json | undefined, after: Snapshot): Observation["previous"] {
+  const candidate = record?.candidate as Json | undefined;
+  if (!record || !candidate) return null;
+  const ref = `refs/heads/${candidate.branch} `;
+  return {
+    runId: String(record.runId), updatedAt: String(record.updatedAt), commit: String(candidate.commit),
+    branchHead: after.refs.find(line => line.startsWith(ref))?.slice(ref.length) ?? null,
+    workspaceExists: workspaceExists(record) === true,
+  };
+}
+
+async function runTrial(trial: Trial, context: Context, attempt: Attempt, extra: string[]): Promise<TrialRecord> {
+  const { issue, codexDirectory, ghDirectory } = await prepareShims(trial, context, attempt.attemptId);
   const flags = [...trial.args ?? [], ...extra.filter(flag => !trial.args?.includes(flag))];
   const cli = trial.deadlineMs
     ? [BUN, "--no-env-file", join(import.meta.dir, "deadline-entry.ts"), String(trial.deadlineMs), "run", String(issue.number), ...flags]
@@ -132,9 +150,8 @@ async function runTrial(trial: Trial, context: Context, extra: string[] = []): P
 
   const interventions: string[] = [];
   const startedAt = new Date();
-  const current = trialContext(context, trial, startedAt);
-  for (const step of await trial.before?.(current) ?? []) interventions.push(step);
-  const runsBefore = runsFor(context.factoryHome, issue.number).map(entry => entry.record.runId);
+  const earlier = runsFor(context.factoryHome, issue.number);
+  const runsBefore = earlier.map(entry => entry.record.runId);
   const pullRequestsBefore = await pullRequestsFor(context.repo, issue.number);
   const before = await snapshot(context.checkout);
 
@@ -143,50 +160,59 @@ async function runTrial(trial: Trial, context: Context, extra: string[] = []): P
   const started = Date.now();
   const child = Bun.spawn(cli, { cwd: context.checkout, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   const guard = setTimeout(() => child.kill("SIGKILL"), 75 * 60_000);
+  let interruptedPid: number | null = null;
   const tee = async (stream: ReadableStream<Uint8Array>, echo: boolean) => {
     let text = "";
     const decoder = new TextDecoder();
     for await (const chunk of stream) {
       const part = decoder.decode(chunk, { stream: true });
       text += part;
+      if (echo && trial.interruptOnSession) interruptedPid ??= interruptSession(text, codexDirectory, child);
       if (echo) process.stdout.write(part.replace(/(^|\n)(?=.)/g, "$1  │ "));
     }
     return text;
   };
-  const during = trial.during ? trial.during({ ...current, pid: child.pid, exited: child.exited }).catch(error => {
+  const during = trial.during ? trial.during({ ...context, issue, shim: codexDirectory, exited: child.exited }).catch(error => {
     interventions.push(`Intervention failed: ${(error as Error).message}`);
     return [] as string[];
   }) : Promise.resolve([] as string[]);
   const [exit, stdout, stderr, steps] = await Promise.all([child.exited, tee(child.stdout, false), tee(child.stderr, true), during]);
   clearTimeout(guard);
+  if (interruptedPid !== null) interventions.push(`Sent SIGINT to the CLI while Codex PID ${interruptedPid} was alive.`);
   interventions.push(...steps);
   const elapsedMs = Date.now() - started;
   process.stdout.write(stdout.replace(/(^|\n)(?=.)/g, "$1  ┃ "));
 
   const runs = runsFor(context.factoryHome, issue.number);
   const newRuns = runs.filter(entry => !runsBefore.includes(entry.record.runId as string));
-  const branches = runs.flatMap(entry => [(entry.record.workspace as Json | undefined)?.branch, (entry.record.candidate as Json | undefined)?.branch])
+  const branches = newRuns.flatMap(entry => [(entry.record.workspace as Json | undefined)?.branch, (entry.record.candidate as Json | undefined)?.branch])
     .filter((value): value is string => typeof value === "string");
   const after = await snapshot(context.checkout);
   const checkout = integrity(before, after, branches);
   // Let child processes the factory killed finish exiting before checking for survivors.
   await sleep(1000);
+  const lost = join(ghDirectory, "lost-response");
   const observation: Observation = {
     exit: child.signalCode ? null : exit, signal: child.signalCode ?? null, stdout, stderr, elapsedMs, runs, newRuns,
     pullRequests: await pullRequestsFor(context.repo, issue.number), pullRequestsBefore,
     remoteBranches: await remoteBranchesFor(context.repo, issue.number),
     codexCalls: calls(join(codexDirectory, "calls.jsonl")).map(call => call.args),
     ghCalls: calls(join(ghDirectory, "calls.jsonl")).map(call => call.args),
-    processes: pids(codexDirectory), shim: codexDirectory,
+    processes: pids(codexDirectory), interruptedPid,
+    workspaceExists: workspaceExists(newRuns.at(-1)?.record),
+    previous: previousAttempt(earlier.at(-1)?.record, after),
+    lostResponse: existsSync(lost) && JSON.parse(readFileSync(lost, "utf8")).status === 0,
+    quotaInjected: existsSync(join(codexDirectory, "quota-injected")),
   };
   await mkdir(join(context.root, "observations"), { recursive: true });
-  await writeFile(join(context.root, "observations", `${trial.id}.json`), `${JSON.stringify({ observation, checkout, startedAt }, null, 2)}\n`);
-  const assertions = evaluate(trial, observation, current, checkout);
+  const checkContext: CheckContext = { issue, issues: context.issues, duplicatePullRequest: context.duplicatePullRequest };
+  await writeFile(join(context.root, "observations", `${attempt.attemptId}.json`), `${JSON.stringify({ observation, checkout, checkContext, startedAt }, null, 2)}\n`);
+  const assertions = evaluate(trial, observation, checkContext, checkout);
   const passed = assertions.every(assertion => assertion.passed);
   console.log(`  ${passed ? "PASSED" : "FAILED"} in ${Math.round(elapsedMs / 1000)} s`);
 
   return {
-    id: trial.id, issue: { key: trial.issue, number: issue.number, url: issue.html_url }, scenario: trial.scenario, expected: trial.expected,
+    ...attempt, id: trial.id, issue: { key: trial.issue, number: issue.number, url: issue.html_url }, scenario: trial.scenario, expected: trial.expected,
     mode: trial.mode, simulated: trial.simulated ?? null, model: context.model, effort: context.effort,
     command: `one-piece run ${issue.number}${flags.length ? ` ${flags.join(" ")}` : ""}${trial.deadlineMs ? ` (deadline ${trial.deadlineMs / 1000} s)` : ""}`,
     startedAt: startedAt.toISOString(), elapsedMs, exit: observation.exit, signal: observation.signal, passed, assertions, interventions, checkout,
@@ -197,7 +223,7 @@ async function runTrial(trial: Trial, context: Context, extra: string[] = []): P
   };
 }
 
-function evaluate(trial: Trial, observation: Observation, context: TrialContext, checkout: ReturnType<typeof integrity>): Assertion[] {
+function evaluate(trial: Trial, observation: Observation, context: CheckContext, checkout: ReturnType<typeof integrity>): Assertion[] {
   const assertions = [
     ...trial.check(observation, context),
     { check: "maintainer checkout unchanged", passed: checkout.intact, ...(checkout.intact ? {} : { detail: checkout.differences.join("; ") }) },
@@ -208,20 +234,13 @@ function evaluate(trial: Trial, observation: Observation, context: TrialContext,
   return assertions;
 }
 
-function trialContext(context: Context, trial: Trial, startedAt: Date): TrialContext {
-  const shim = join(context.root, "shims", trial.id);
-  return { ...context, shim: join(shim, "codex"), ghShim: join(shim, "gh"), issue: context.issues[trial.issue]!, startedAt };
-}
-
-/**
- * Re-evaluates a finished trial's expectations against its stored observation, for when a
- * checker was wrong. The run is not repeated; its issue is usually used up.
- */
-async function recheck(trial: Trial, context: Context, record: Record_): Promise<Record_> {
-  const stored = JSON.parse(await readFile(join(context.root, "observations", `${trial.id}.json`), "utf8")) as
-    { observation: Observation; checkout: ReturnType<typeof integrity>; startedAt: string };
+/** Rechecks use only the immutable inputs captured by this attempt. */
+async function recheck(trial: Trial, root: string, record: TrialRecord): Promise<TrialRecord> {
+  if (!record.attemptId) throw new Error(`Trial ${trial.id} predates stored checker inputs. Run a fresh trial to recheck it.`);
+  const stored = JSON.parse(await readFile(join(root, "observations", `${record.attemptId}.json`), "utf8")) as
+    { observation: Observation; checkout: ReturnType<typeof integrity>; checkContext: CheckContext };
   console.log(`\n=== ${trial.id}: rechecking the stored observation`);
-  const assertions = evaluate(trial, stored.observation, trialContext(context, trial, new Date(stored.startedAt)), stored.checkout);
+  const assertions = evaluate(trial, stored.observation, stored.checkContext, stored.checkout);
   const passed = assertions.every(assertion => assertion.passed);
   console.log(`  ${passed ? "PASSED" : "FAILED"} (rechecked)`);
   return { ...record, assertions, passed, rechecked: new Date().toISOString() };
@@ -240,7 +259,7 @@ function summarizeRun({ record, verifications }: RunEvidence): Json {
     runId: record.runId, state: record.state, lastCompletedStep: record.lastCompletedStep, restartOf: record.restartOf ?? null,
     issueSnapshot: { title: (record.issue as Json).title, snapshot: (record.issue as Json).snapshot },
     base: record.base, candidate: record.candidate ?? null, workspace: record.workspace,
-    workspaceExists: existsSync(String((record.workspace as Json).path)),
+    workspaceExists: workspaceExists(record),
     agent: session(agent),
     verifications: verifications.map(attempt => ({
       attempt: attempt.attempt, candidate: attempt.candidate, outcome: attempt.outcome, reasons: attempt.reasons,
@@ -315,16 +334,13 @@ async function prepare(root: string, repo: string, model: string, effort: string
 // ---------------------------------------------------------------------------------------------
 // Reporting
 
-function sanitize(text: string, root: string) {
-  return text.split(root).join("<trial-root>").split(homedir()).join("~");
-}
-
 const cell = (text: string) => text.replace(/\|/g, "\\|").replace(/\n+/g, " ");
 
-function summary(records: Record_[], meta: Json) {
+function summary(records: TrialRecord[], meta: Json) {
+  const revisions = new Set(records.map(record => record.factoryCommit ?? "unknown"));
   const lines = [
     `# Controlled trials: ${meta.date}`, "",
-    `Repository: https://github.com/${meta.repo} · Factory commit: \`${meta.factoryCommit}\` · Codex ${meta.codexVersion} · live sessions: ${[...new Set(records.map(record => `\`${record.model ?? meta.model}\` at \`${record.effort ?? meta.effort}\``))].join(", ")}; see each trial.`,
+    `Repository: https://github.com/${meta.repo} · Factory: ${revisions.size > 1 ? "mixed revisions (see each trial)" : [...revisions][0] ?? "unknown"}`,
     "", `${records.filter(record => record.passed).length} of ${records.length} trials met every expectation.`, "",
     "**Live** trials ran the real CLI, Codex, GitHub and Seatbelt with no fault injected. **Simulated** trials injected the named fault; everything else stayed real.",
     "", "| Trial | Issue | Mode | Expected | Observed | Exit | Elapsed | Checkout | Result |", "|---|---|---|---|---|---|---|---|---|",
@@ -336,7 +352,13 @@ function summary(records: Record_[], meta: Json) {
   }
   lines.push("", "## Details", "");
   for (const record of records) {
-    lines.push(`### ${record.id} — ${record.passed ? "pass" : "FAIL"}`, "", `- Scenario: ${record.scenario}`, `- Command: \`${record.command}\` (trial Codex home: \`${record.model ?? meta.model}\` at \`${record.effort ?? meta.effort}\`)`, `- Expected: ${record.expected}`);
+    lines.push(
+      `### ${record.id} — ${record.passed ? "pass" : "FAIL"}`, "",
+      `- Scenario: ${record.scenario}`,
+      `- Factory commit: \`${record.factoryCommit ?? "unknown"}\` · Codex ${record.codexVersion ?? "unknown"}`,
+      `- Command: \`${record.command}\` (trial Codex home: \`${record.model ?? "unknown"}\` at \`${record.effort ?? "unknown"}\`)`,
+      `- Expected: ${record.expected}`,
+    );
     if (record.simulated) lines.push(`- Simulated fault: ${record.simulated}`);
     if (record.rechecked) lines.push(`- Expectations re-evaluated against the stored observation on ${record.rechecked.slice(0, 10)} after a checker fix; the run was not repeated.`);
     lines.push(`- Interventions: ${record.interventions.length ? record.interventions.join("; ") : "none"}`);
@@ -351,7 +373,7 @@ function summary(records: Record_[], meta: Json) {
     for (const assertion of record.assertions) lines.push(`  - ${assertion.passed ? "✓" : "✗"} ${assertion.check}${assertion.detail ? ` — ${cell(assertion.detail)}` : ""}`);
     lines.push("");
   }
-  return lines.join("\n");
+  return lines.map(line => line.trimEnd()).join("\n");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -370,7 +392,7 @@ async function preflight(context: Context) {
 }
 
 /** Later records replace earlier records of the same trial; the rest are kept. */
-async function save(file: string, previous: Record_[], records: Record_[]) {
+async function save(file: string, previous: TrialRecord[], records: TrialRecord[]) {
   const merged = [...previous.filter(old => !records.some(fresh => fresh.id === old.id)), ...records];
   await writeFile(file, `${JSON.stringify(merged, null, 2)}\n`);
 }
@@ -396,57 +418,69 @@ async function main() {
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
   // The sandbox denies /private/tmp, so trial state lives under the home directory.
   const root = resolve(values.root ?? join(homedir(), ".one-piece-trials", stamp));
-  await mkdir(root, { recursive: true });
-  const context = await prepare(root, values.repo, values.model!, values.effort!);
   const only = values.only?.split(",").filter(Boolean);
   const skip = values.skip?.split(",").filter(Boolean) ?? [];
-  for (const id of [...only ?? [], ...skip]) if (!TRIALS.some(trial => trial.id === id)) throw new Error(`Unknown trial '${id}'. Use --list.`);
+  const rechecks = values.recheck?.split(",").filter(Boolean) ?? [];
+  if (values.recheck !== undefined && (!rechecks.length || !values.root || only || values.skip || values.restart)) {
+    throw new Error("--recheck requires --root and trial IDs and cannot be combined with --only, --skip or --restart.");
+  }
+  for (const id of [...only ?? [], ...skip, ...rechecks]) if (!TRIALS.some(trial => trial.id === id)) throw new Error(`Unknown trial '${id}'. Use --list.`);
+  if (new Set(rechecks).size !== rechecks.length) throw new Error("Specify each trial only once for --recheck.");
   const selected = TRIALS.filter(trial => (!only || only.includes(trial.id)) && !skip.includes(trial.id));
 
-  const records: Record_[] = [];
+  if (!selected.length) throw new Error("No trials selected.");
+  const records: TrialRecord[] = [];
   const recordsFile = join(root, "trials.json");
-  const previous = existsSync(recordsFile) ? JSON.parse(await readFile(recordsFile, "utf8")) as Record_[] : [];
-  const rechecks = values.recheck?.split(",").filter(Boolean) ?? [];
+  const previous = existsSync(recordsFile) ? JSON.parse(await readFile(recordsFile, "utf8")) as TrialRecord[] : [];
+  if (rechecks.length && previous.some(record => !record.issue.url.startsWith(`https://github.com/${values.repo}/issues/`))) {
+    throw new Error("Recorded trials belong to a different repository.");
+  }
   for (const id of rechecks) {
     const trial = TRIALS.find(entry => entry.id === id);
     const record = previous.find(entry => entry.id === id);
     if (!trial || !record) throw new Error(`No recorded trial '${id}' to recheck.`);
-    records.push(await recheck(trial, context, record));
+    records.push(await recheck(trial, root, record));
   }
-  for (const trial of rechecks.length ? [] : selected) {
-    try { await preflight(context); }
-    catch (error) {
-      console.error(`\nStopped before ${trial.id}: ${(error as Error).message}`);
-      process.exitCode = 3;
-      break;
-    }
-    let record: Record_;
-    try { record = await runTrial(trial, context, values.restart ? ["--restart"] : []); }
-    catch (error) {
-      console.error(`  Harness error in ${trial.id}: ${(error as Error).message}`);
-      record = {
-        id: trial.id, issue: { key: trial.issue, number: context.issues[trial.issue]?.number ?? 0, url: context.issues[trial.issue]?.html_url ?? "" },
-        scenario: trial.scenario, expected: trial.expected, mode: trial.mode, simulated: trial.simulated ?? null, command: "", startedAt: new Date().toISOString(),
-        elapsedMs: 0, exit: null, signal: null, passed: false, assertions: [{ check: "harness completed the trial", passed: false, detail: (error as Error).message }],
-        interventions: [], checkout: { intact: false, differences: ["not checked"], factoryRefsAdded: [] }, runs: [], pullRequests: [], remoteBranches: [], processes: [], stdoutTail: "", stderrTail: "",
+  if (!rechecks.length) {
+    await mkdir(root, { recursive: true, mode: 0o700 });
+    const context = await prepare(root, values.repo, values.model!, values.effort!);
+    for (const trial of selected) {
+      try { await preflight(context); }
+      catch (error) {
+        console.error(`\nStopped before ${trial.id}: ${(error as Error).message}`);
+        process.exitCode = 3;
+        break;
+      }
+      const attempt = {
+        attemptId: crypto.randomUUID(), factoryCommit: await git(FACTORY, "rev-parse", "HEAD"),
+        codexVersion: (await run([context.realCodex, "--version"])).stdout.replace(/^codex-cli\s*/, ""),
       };
+      let record: TrialRecord;
+      try { record = await runTrial(trial, context, attempt, values.restart ? ["--restart"] : []); }
+      catch (error) {
+        console.error(`  Harness error in ${trial.id}: ${(error as Error).message}`);
+        record = {
+          ...attempt, id: trial.id, issue: { key: trial.issue, number: context.issues[trial.issue]?.number ?? 0, url: context.issues[trial.issue]?.html_url ?? "" },
+          scenario: trial.scenario, expected: trial.expected, mode: trial.mode, simulated: trial.simulated ?? null, command: "", startedAt: new Date().toISOString(),
+          elapsedMs: 0, exit: null, signal: null, passed: false, assertions: [{ check: "harness completed the trial", passed: false, detail: (error as Error).message }],
+          interventions: [], checkout: { intact: false, differences: ["not checked"], factoryRefsAdded: [] }, runs: [], pullRequests: [], remoteBranches: [], processes: [], stdoutTail: "", stderrTail: "",
+        };
+      }
+      records.push(record);
+      await save(recordsFile, previous, records);
     }
-    records.push(record);
-    await save(recordsFile, previous, records);
   }
   await save(recordsFile, previous, records);
 
-  const all = JSON.parse(await readFile(recordsFile, "utf8")) as Record_[];
+  const all = JSON.parse(await readFile(recordsFile, "utf8")) as TrialRecord[];
   const order = (id: string) => TRIALS.findIndex(trial => trial.id === id);
   all.sort((a, b) => order(a.id) - order(b.id));
-  const meta = {
-    date: new Date().toISOString().slice(0, 10), repo: values.repo, model: values.model, effort: values.effort,
-    factoryCommit: await git(FACTORY, "rev-parse", "HEAD"), codexVersion: (await run([context.realCodex, "--version"])).stdout.replace(/^codex-cli\s*/, ""),
-  };
+  const meta = { date: new Date().toISOString().slice(0, 10), repo: values.repo };
+  const evidence = publicEvidence({ meta, trials: all }, root);
   const results = resolve(values.results ?? join(FACTORY, "acceptance", "trials", "results", meta.date));
   await mkdir(results, { recursive: true });
-  await writeFile(join(results, "trials.json"), `${sanitize(JSON.stringify({ meta, trials: all }, null, 2), root)}\n`);
-  await writeFile(join(results, "SUMMARY.md"), `${sanitize(summary(all, meta), root)}\n`);
+  await writeFile(join(results, "trials.json"), `${JSON.stringify(evidence, null, 2)}\n`);
+  await writeFile(join(results, "SUMMARY.md"), `${summary(evidence.trials, evidence.meta)}\n`);
   console.log(`\n${all.filter(record => record.passed).length} of ${all.length} trials passed. Evidence: ${results}`);
   console.log(`Trial state (run records, workspaces, shims): ${root}`);
   return process.exitCode === 3 ? 3 : all.every(record => record.passed) ? 0 : 1;

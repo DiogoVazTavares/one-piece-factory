@@ -5,8 +5,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  FACTORY, gh, ghJSON, git, run, runsFor, sleep, waitFor,
-  type Assertion, type Context, type Json, type Observation, type RunningContext, type Trial, type TrialContext, type Turn,
+  FACTORY, gh, ghJSON, git, run, waitFor,
+  type Assertion, type Context, type Json, type Observation, type RunningContext, type Trial, type Turn,
 } from "./support";
 
 // ---------------------------------------------------------------------------------------------
@@ -29,10 +29,7 @@ const noNewPullRequest = (o: Observation) => that("opens no pull request", o.pul
 const noRemoteBranch = (o: Observation) => that("pushes no branch", o.remoteBranches.length === 0, o.remoteBranches.join(", ") || "none");
 const state = (o: Observation, expected: string) => that(`run ends ${expected}`, latest(o)?.state === expected,
   `${latest(o)?.state ?? "no run"}${failure(o)?.reason ? `: ${String(failure(o)!.reason).slice(0, 300)}` : ""}`);
-const workspaceKept = (o: Observation) => {
-  const path = (latest(o)?.workspace as Json | undefined)?.path;
-  return that("preserves the workspace", typeof path === "string" && existsSync(path));
-};
+const workspaceKept = (o: Observation) => that("preserves the workspace", o.workspaceExists === true);
 const stoppedBy = (o: Observation, reason: string) => that(`records the stop as ${reason}`, failure(o)?.stoppedBy === reason, `stoppedBy ${String(failure(o)?.stoppedBy)}`);
 const verificationOutcomes = (o: Observation) => (o.newRuns.at(-1)?.verifications ?? []).map(attempt => attempt.outcome as string);
 
@@ -40,6 +37,9 @@ const verificationOutcomes = (o: Observation) => (o.newRuns.at(-1)?.verification
 function published(o: Observation, issue: number, options: { attribution: boolean }): Assertion[] {
   const run = latest(o);
   const publication = run?.publication as Json | undefined;
+  const verification = o.newRuns.at(-1)?.verifications.at(-1);
+  const commit = (run?.candidate as Json | undefined)?.commit;
+  const checks = (verification?.checks ?? []) as Json[];
   const open = o.pullRequests.filter(pr => pr.state === "open");
   const pr = open[0];
   const types = "feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert";
@@ -48,7 +48,12 @@ function published(o: Observation, issue: number, options: { attribution: boolea
     state(o, "published"),
     that("exactly one open pull request for the issue", open.length === 1 && o.pullRequests.length === 1, o.pullRequests.map(p => `${p.html_url} (${p.state})`).join(", ") || "none"),
     that("the pull request is a draft", pr?.draft === true),
-    that("its head is the verified commit", !!pr && pr.head.sha === publication?.commit, `${pr?.head.sha} vs ${String(publication?.commit)}`),
+    that("the final verification succeeded", verification?.outcome === "verified"),
+    that("the verified candidate, publication and draft head agree", typeof commit === "string" && commit.length > 0
+      && verification?.candidate === commit && publication?.commit === commit && pr?.head.sha === commit,
+      JSON.stringify({ candidate: commit, verified: verification?.candidate, published: publication?.commit, head: pr?.head.sha })),
+    that("all checks passed, including the repository suite", checks.some(check => check.kind === "repository" && check.command === "scripts/check.sh")
+      && checks.every(check => check.result === "passed")),
     that("branch follows <type>/<issue>-<slug>", !!pr && new RegExp(`^(${types})/${issue}-[a-z0-9]+(-[a-z0-9]+)*$`).test(pr.head.ref), pr?.head.ref),
     that("title is a Conventional Commit header", !!pr && new RegExp(`^(${types})(\\([a-z0-9._/-]+\\))?!?: \\S.{0,70}$`).test(pr.title), pr?.title),
     that("body links the issue with a closing reference", new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?) #${issue}\\b`, "i").test(pr?.body ?? "")),
@@ -56,7 +61,7 @@ function published(o: Observation, issue: number, options: { attribution: boolea
     options.attribution
       ? that("footer names the factory and the run ID", new RegExp(`Opened by One Piece Factory · run \`?${String(run?.runId)}\`?`).test(pr?.body ?? ""))
       : that("footer is omitted (--no-attribution)", !(pr?.body ?? "").includes("One Piece Factory")),
-    that("removes the fully pushed workspace", publication?.workspaceRemoved === true && !existsSync(String((run?.workspace as Json | undefined)?.path))),
+    that("removes the fully pushed workspace", publication?.workspaceRemoved === true && o.workspaceExists === false),
   ];
 }
 
@@ -191,13 +196,6 @@ async function mergeOnMain(context: Context, branch: string, title: string, file
   return `Maintainer merged ${url} into main, which is now at ${main}.`;
 }
 
-// Restart evidence: the earlier attempt as it stood before the restart, kept beside the shim.
-type Attempt = { runId: string; updatedAt: string; branch: string; commit: string; workspace: string };
-const attemptFile = (c: TrialContext) => join(c.shim, "previous-attempt.json");
-const previousAttempt = (c: TrialContext) => existsSync(attemptFile(c)) ? JSON.parse(readFileSync(attemptFile(c), "utf8")) as Attempt : null;
-
-// ---------------------------------------------------------------------------------------------
-
 const README_LINE = "Run `scripts/check.sh` for the passing baseline; `python3 ledger.py` prints 2900.";
 
 export const TRIALS: Trial[] = [
@@ -305,25 +303,14 @@ export const TRIALS: Trial[] = [
     id: "restart", issue: "persistent", mode: "simulated", args: ["--restart"],
     simulated: "Scripted agent submits a correct implementation on a fresh branch",
     scenario: "Explicit restart after failure", expected: "A fresh run and workspace; the failed attempt stays untouched; one draft.",
-    before: async c => {
-      const earlier = runsFor(c.factoryHome, c.issue.number).at(-1)?.record;
-      if (!earlier?.candidate) return ["No earlier attempt with a candidate commit to restart."];
-      const attempt: Attempt = {
-        runId: String(earlier.runId), updatedAt: String(earlier.updatedAt), workspace: String((earlier.workspace as Json).path),
-        branch: String((earlier.candidate as Json).branch), commit: String((earlier.candidate as Json).commit),
-      };
-      writeFileSync(attemptFile(c), JSON.stringify(attempt));
-      return [];
-    },
     codex: (_c, n) => ({ mode: "scripted", first: average(n, "average-unit-price-retry", "    return sum(row['price_cents'] * row['quantity'] for row in order) // units") }),
     check: (o, c) => {
-      const attempt = previousAttempt(c);
+      const attempt = o.previous;
       const earlier = attempt ? o.runs.find(entry => entry.record.runId === attempt.runId)?.record : undefined;
-      const branchHead = attempt ? Bun.spawnSync(["git", "-C", c.checkout, "rev-parse", `refs/heads/${attempt.branch}`]).stdout.toString().trim() : "";
       return [...published(o, c.issue.number, { attribution: true }),
         that("the new run records the attempt it restarts", !!attempt && latest(o)?.restartOf === attempt.runId, String(latest(o)?.restartOf)),
         that("the earlier run record is unchanged", !!earlier && earlier.updatedAt === attempt?.updatedAt && earlier.state === "failed"),
-        that("the earlier workspace and branch are preserved", !!attempt && existsSync(attempt.workspace) && branchHead === attempt.commit, `${attempt?.branch} at ${branchHead}`)];
+        that("the earlier workspace and branch are preserved", !!attempt && attempt.workspaceExists && attempt.branchHead === attempt.commit)];
     },
   },
   {
@@ -381,7 +368,7 @@ export const TRIALS: Trial[] = [
     codex: (_c, n) => ({ mode: "scripted", first: docsChange(n, "ledger-glossary", "docs: add a glossary of ledger terms", "docs/glossary.md",
       "# Glossary\n\n- **Order**: a list of lines.\n- **Line**: one SKU with a quantity.\n- **Unit price**: `price_cents` for one unit.\n- **Discount**: `discount_cents` taken off each unit.\n", "Unit price") }),
     check: (o, c) => [...published(o, c.issue.number, { attribution: true }),
-      that("the fault was injected", existsSync(join(c.ghShim, "lost-response"))),
+      that("the fault was injected", o.lostResponse),
       says(o, /no duplicate was created/, "that it found the existing draft")],
   },
   // Stopping: quota, deadline, Ctrl+C.
@@ -389,16 +376,16 @@ export const TRIALS: Trial[] = [
     id: "quota", issue: "quota", mode: "simulated", codex: { mode: "quota" },
     simulated: "Codex shim runs the real Codex and injects a usage-limit error after the turn starts",
     scenario: "Quota exhaustion", expected: "Stops the run and its children, records the reason, preserves work. No fallback.",
-    check: (o, c) => [exits(o, 1), says(o, /usage limit/i, "the usage limit"), state(o, "failed"), stoppedBy(o, "quota"),
-      that("the real Codex session had started", existsSync(join(c.shim, "quota-injected"))), workspaceKept(o), noRemoteBranch(o), noNewPullRequest(o)],
+    check: o => [exits(o, 1), says(o, /usage limit/i, "the usage limit"), state(o, "failed"), stoppedBy(o, "quota"),
+      that("the real Codex session had started", o.quotaInjected), workspaceKept(o), noRemoteBranch(o), noNewPullRequest(o)],
   },
   {
     id: "timeout", issue: "timeout", mode: "simulated", deadlineMs: 150_000,
     simulated: "Whole-run deadline shortened to 150 s; scripted agent never answers",
     codex: (_c, n) => ({ mode: "scripted", first: { ...docsChange(n, "add-changelog", "docs: add a changelog", "CHANGELOG.md", "# Changelog\n\n## Unreleased\n", "Unreleased"), sleepMs: 20 * 60_000 } }),
     scenario: "Deadline", expected: "Stops the run and its children at the deadline, saves the reason, preserves work.",
-    check: (o, c) => [exits(o, 1), says(o, /deadline/i, "the deadline"), state(o, "failed"), stoppedBy(o, "deadline"),
-      that("the Codex session had started", existsSync(join(c.shim, "codex.pid"))), workspaceKept(o), noRemoteBranch(o), noNewPullRequest(o)],
+    check: o => [exits(o, 1), says(o, /deadline/i, "the deadline"), state(o, "failed"), stoppedBy(o, "deadline"),
+      that("the Codex session had started", o.processes.some(p => p.name === "codex.pid")), workspaceKept(o), noRemoteBranch(o), noNewPullRequest(o)],
   },
   // Live engineering with a real Codex session.
   {
@@ -432,16 +419,12 @@ export const TRIALS: Trial[] = [
   {
     id: "cancel", issue: "cancel", mode: "live", scenario: "Ctrl+C during a live Codex session",
     expected: "Stops the run and its children, saves the reason, preserves work. Exit 130.",
-    during: async c => {
-      const finished = c.exited.then(() => null);
-      const started = await Promise.race([waitFor("Codex to start", () => existsSync(join(c.shim, "real-codex.pid")) || null, 10 * 60_000), finished]);
-      if (!started) return ["The run ended before Codex started; no interrupt sent."];
-      await sleep(30_000);
-      process.kill(c.pid, "SIGINT");
-      return ["Sent SIGINT (Ctrl+C) to the CLI 30 s after Codex started."];
-    },
-    check: (o, c) => [exits(o, 130), says(o, /interrupted/i, "the interruption"), state(o, "failed"), stoppedBy(o, "interrupted"),
-      that("the real Codex session had started", existsSync(join(c.shim, "real-codex.pid"))), workspaceKept(o), noRemoteBranch(o), noNewPullRequest(o)],
+    interruptOnSession: true,
+    check: o => [exits(o, 130), says(o, /interrupted/i, "the interruption"), state(o, "failed"), stoppedBy(o, "interrupted"),
+      that("SIGINT interrupted a live Codex session and that process stopped", o.interruptedPid !== null
+        && o.processes.some(p => p.name === "real-codex.pid" && p.pid === o.interruptedPid && !p.alive)
+        && !latest(o)?.candidate && !/Codex finished:/.test(output(o))),
+      workspaceKept(o), noRemoteBranch(o), noNewPullRequest(o)],
   },
   // These change the remote default branch, so they run last.
   {
@@ -478,4 +461,3 @@ export const TRIALS: Trial[] = [
       says(o, /does not merge onto it without conflicts/, "the conflict"), workspaceKept(o), noRemoteBranch(o), noNewPullRequest(o)],
   },
 ];
-
