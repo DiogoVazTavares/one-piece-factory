@@ -52,6 +52,8 @@ When retiring the whole history, first list all attempts as shown below and back
 
 ### Restarting an unsuccessful run
 
+If Codex exits before reporting a session ID, look for the `Diagnostics:` line in the terminal. It points to a private, sanitized copy of the end of Codex's stderr in `agent/diagnostics.log`. Each attempt keeps its own log. Review it before sharing because redaction may miss unfamiliar credential formats.
+
 An ordinary resubmission never starts a second attempt. It reports the latest run, its workspace, branch and record, and says whether it is still running. To try again from scratch, pass `--restart`:
 
 ```sh

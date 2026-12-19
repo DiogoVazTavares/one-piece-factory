@@ -8,6 +8,7 @@ import {
   readFile,
   realpath,
   rm,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -592,6 +593,54 @@ async function submit(scenario: Record<string, unknown>, args: string[] = []) {
   ]);
   return { ...f, status, stdout, stderr, before, calls: fake.calls };
 }
+
+test(
+  "one-piece run points to private, bounded diagnostics when Codex exits before starting a session",
+  async () => {
+    const result = await submit(
+      {
+        exit: 1,
+        stderr: [
+          "Authorization: Bearer " + "PRIVATE_".repeat(3000),
+          "OPENAI_API_KEY=PRIVATE_KEY",
+          '  "access_token": "PRIVATE_TOKEN",',
+          "Cookie: session=PRIVATE_COOKIE",
+          "https://user:PRIVATE_PASSWORD@example.org/?key=PRIVATE_QUERY",
+          "sk-proj-PRIVATE_CREDENTIAL",
+          "-----BEGIN PRIVATE KEY-----",
+          "PRIVATE_MATERIAL",
+          "-----END PRIVATE KEY-----",
+          "\x1b[31mError: Failed to initialize network proxy\x1b[0m",
+          "Caused by: Address already in use (os error 48)",
+        ].join("\n"),
+      },
+      ["--verbose"],
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Codex stopped with an error");
+    const id = readdirSync(join(result.home, "runs"))[0]!;
+    const run = await loadRun(id, { home: result.home });
+    const path = join(result.home, "runs", id, "agent", "diagnostics.log");
+    expect(result.stderr).toContain(`Diagnostics: ${path}\n`);
+    expect(run.agent).toMatchObject({
+      sessionId: null,
+      diagnosticsFile: path,
+      exit: { status: 1 },
+    });
+    const log = await readFile(path, "utf8");
+    expect(log).toContain("Failed to initialize network proxy");
+    expect(log).toContain("Address already in use (os error 48)");
+    expect(log).not.toContain("\x1b");
+    expect(log).not.toContain("PRIVATE_");
+    expect(Buffer.byteLength(log)).toBeLessThanOrEqual(16_384);
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    const visible = result.stdout + result.stderr + JSON.stringify(run);
+    expect(visible).not.toContain("PRIVATE_");
+    expect(visible).not.toContain("Failed to initialize network proxy");
+    expect(await readFile(run.agent!.eventsFile, "utf8")).toBe("");
+  },
+  SLOW,
+);
 
 test(
   "one-piece run publishes the verified candidate as one draft, with the agent's evidence kept apart",

@@ -73,6 +73,7 @@ export class ImplementationError extends Error {
     readonly step: string,
     readonly lastCompletedStep: string,
     readonly workspace: string,
+    readonly diagnosticsFile: string | undefined,
     options?: ErrorOptions,
   ) {
     super(message, options);
@@ -340,6 +341,7 @@ export async function implementIssue(
       latest?.state === "failed" ? latest.failure.step : step,
       latest?.lastCompletedStep ?? prepared.lastCompletedStep,
       prepared.workspace.path,
+      (latest?.correction?.agent ?? latest?.agent)?.diagnosticsFile,
       { cause: error },
     );
   }
