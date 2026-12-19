@@ -16,10 +16,10 @@ The hooks reject commits on `main`, badly named branches and non-conventional co
 
 A ticket is a GitHub issue. If there is one, its number goes in the branch name and the PR description references it. If there is none, the PR says so with the `no-ticket` label.
 
-| | Branch | PR |
-|---|---|---|
-| With a ticket | `<type>/<issue-number>-<slug>` | Body contains `Closes #<issue-number>` |
-| Without a ticket | `<type>/<slug>` | Labelled `no-ticket` |
+|                  | Branch                         | PR                                     |
+| ---------------- | ------------------------------ | -------------------------------------- |
+| With a ticket    | `<type>/<issue-number>-<slug>` | Body contains `Closes #<issue-number>` |
+| Without a ticket | `<type>/<slug>`                | Labelled `no-ticket`                   |
 
 `Fixes` and `Resolves` work like `Closes`. Use `Refs #<issue-number>` to link an issue without closing it. The number must match the branch. Fixes always need a ticket.
 

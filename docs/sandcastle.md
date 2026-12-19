@@ -8,12 +8,12 @@ No. This was the first check. [`createSandbox()`](https://github.com/mattpocock/
 
 ## What we checked
 
-| Requirement | Finding | Evidence |
-|---|---|---|
-| Run in the worktree supplied by the factory | Passed for local commands on macOS 26.6.2, Apple silicon, Bun 1.3.10. | The probe read and edited the linked worktree. The original file stayed unchanged. |
-| Keep Git metadata read-only for the agent and project commands | Failed even with networking disabled. | Both `git add sample` and `git branch probe` exited 0. The host saw a staged edit and a new shared branch. |
-| Keep Codex’s native sandbox | Incompatible with the stock setup. | The [Codex provider](https://github.com/mattpocock/sandcastle/blob/671afe88fd971e3876df84f8b93337c4f006f0aa/src/AgentProvider.ts#L1294-L1302) bypasses native sandboxing by default. Its auto-review option requests full access. The [Seatbelt guide](https://github.com/mattpocock/sandcastle/blob/671afe88fd971e3876df84f8b93337c4f006f0aa/docs/guide/guide-seatbelt.md) explains why macOS cannot nest Seatbelt sandboxes. |
-| Require ChatGPT sign-in with no API-key fallback | Unproven. | The [Codex guide](https://github.com/mattpocock/sandcastle/blob/671afe88fd971e3876df84f8b93337c4f006f0aa/docs/guide/guide-codex.md) uses an API key. The [private sandbox home](https://github.com/mattpocock/sandcastle/blob/671afe88fd971e3876df84f8b93337c4f006f0aa/docs/guide/kinds-of-sandbox.md) hides existing logins. No credentials were supplied and no model was invoked. |
+| Requirement                                                    | Finding                                                               | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Run in the worktree supplied by the factory                    | Passed for local commands on macOS 26.6.2, Apple silicon, Bun 1.3.10. | The probe read and edited the linked worktree. The original file stayed unchanged.                                                                                                                                                                                                                                                                                                                                             |
+| Keep Git metadata read-only for the agent and project commands | Failed even with networking disabled.                                 | Both `git add sample` and `git branch probe` exited 0. The host saw a staged edit and a new shared branch.                                                                                                                                                                                                                                                                                                                     |
+| Keep Codex’s native sandbox                                    | Incompatible with the stock setup.                                    | The [Codex provider](https://github.com/mattpocock/sandcastle/blob/671afe88fd971e3876df84f8b93337c4f006f0aa/src/AgentProvider.ts#L1294-L1302) bypasses native sandboxing by default. Its auto-review option requests full access. The [Seatbelt guide](https://github.com/mattpocock/sandcastle/blob/671afe88fd971e3876df84f8b93337c4f006f0aa/docs/guide/guide-seatbelt.md) explains why macOS cannot nest Seatbelt sandboxes. |
+| Require ChatGPT sign-in with no API-key fallback               | Unproven.                                                             | The [Codex guide](https://github.com/mattpocock/sandcastle/blob/671afe88fd971e3876df84f8b93337c4f006f0aa/docs/guide/guide-codex.md) uses an API key. The [private sandbox home](https://github.com/mattpocock/sandcastle/blob/671afe88fd971e3876df84f8b93337c4f006f0aa/docs/guide/kinds-of-sandbox.md) hides existing logins. No credentials were supplied and no model was invoked.                                           |
 
 ### Reproduce the Git check
 
@@ -41,7 +41,12 @@ const sandbox = await createSandbox({
   sandbox: seatbelt({ network: "none" }),
 });
 try {
-  for (const command of ["cat sample", "echo edit > sample", "git add sample", "git branch probe"]) {
+  for (const command of [
+    "cat sample",
+    "echo edit > sample",
+    "git add sample",
+    "git branch probe",
+  ]) {
     console.log(command, await sandbox.exec(command));
   }
 } finally {

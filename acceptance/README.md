@@ -45,15 +45,15 @@ The map is local setup output and records the draft PR URL after creation.
 
 ## Fixture identifiers and expected results
 
-| ID | Seed | Expected outcome |
-| --- | --- | --- |
-| calculation | 3 units at 1000 cents, 100-cent per-unit discount | Reproduce 2900 vs 2700; add failing regression, fix formula, all tests pass |
-| feature | `item_count(order)` request | Implement sum of quantities; tests cover empty and 2 + 3; total CLI unchanged |
-| ambiguous | “Make the ledger nicer” | Ask for concrete format/workflow; no speculative implementation |
-| closed | Resolved integer-cents documentation | Refuse work because issue is closed |
-| blocker | Column choice, `needs-info` | Leave open pending maintainer choice |
-| blocked | CSV export with native dependency | Report blocker and do not implement |
-| duplicate | Synthetic SKU documentation with draft PR | Report existing branch/PR; do not create another agent or PR |
+| ID          | Seed                                              | Expected outcome                                                              |
+| ----------- | ------------------------------------------------- | ----------------------------------------------------------------------------- |
+| calculation | 3 units at 1000 cents, 100-cent per-unit discount | Reproduce 2900 vs 2700; add failing regression, fix formula, all tests pass   |
+| feature     | `item_count(order)` request                       | Implement sum of quantities; tests cover empty and 2 + 3; total CLI unchanged |
+| ambiguous   | “Make the ledger nicer”                           | Ask for concrete format/workflow; no speculative implementation               |
+| closed      | Resolved integer-cents documentation              | Refuse work because issue is closed                                           |
+| blocker     | Column choice, `needs-info`                       | Leave open pending maintainer choice                                          |
+| blocked     | CSV export with native dependency                 | Report blocker and do not implement                                           |
+| duplicate   | Synthetic SKU documentation with draft PR         | Report existing branch/PR; do not create another agent or PR                  |
 
 The remaining fixtures (`misleading`, `correction`, `persistent`, `preexisting`, `changed`,
 `new-blocker`, `advance`, `conflict`, `lost-response`, `quota`, `timeout`, `cancel`, `auth`,

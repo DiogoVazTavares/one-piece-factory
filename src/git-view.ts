@@ -7,9 +7,16 @@ import { WorkspaceError, type ReadyRun } from "./run-store";
 
 function git(workspace: string, args: string[]) {
   return factoryGit(args, "Cannot prepare the read-only Git view.", 120_000, {
-    cwd: workspace, localOnly: true,
-    env: { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_ALLOW_PROTOCOL: "file", GIT_NO_REPLACE_OBJECTS: "1" },
-    fail: message => new WorkspaceError(message), classify: () => undefined,
+    cwd: workspace,
+    localOnly: true,
+    env: {
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_ALLOW_PROTOCOL: "file",
+      GIT_NO_REPLACE_OBJECTS: "1",
+    },
+    fail: (message) => new WorkspaceError(message),
+    classify: () => undefined,
   });
 }
 
@@ -17,13 +24,31 @@ function git(workspace: string, args: string[]) {
 async function fetchObject(run: ReadyRun, view: string, object: string) {
   const workspace = run.workspace.path;
   // Fetch by object ID. A local clone would also copy unrelated objects.
-  await git(workspace, [`--git-dir=${view}`, "fetch", "--depth=1", "--no-tags", "--no-write-fetch-head",
-    "--no-recurse-submodules", workspace, object]);
+  await git(workspace, [
+    `--git-dir=${view}`,
+    "fetch",
+    "--depth=1",
+    "--no-tags",
+    "--no-write-fetch-head",
+    "--no-recurse-submodules",
+    workspace,
+    object,
+  ]);
 }
 
-async function snapshot(run: ReadyRun, view: string, workTree: string, object: string) {
+async function snapshot(
+  run: ReadyRun,
+  view: string,
+  workTree: string,
+  object: string,
+) {
   await fetchObject(run, view, object);
-  await git(run.workspace.path, [`--git-dir=${view}`, `--work-tree=${workTree}`, "read-tree", object]);
+  await git(run.workspace.path, [
+    `--git-dir=${view}`,
+    `--work-tree=${workTree}`,
+    "read-tree",
+    object,
+  ]);
 }
 
 /**
@@ -31,17 +56,37 @@ async function snapshot(run: ReadyRun, view: string, workTree: string, object: s
  * index. Sandboxed processes use it through GIT_DIR, so `git status` and `git diff` describe
  * `workTree` against that commit.
  */
-export async function createGitView(run: ReadyRun, directory: string, options: { workTree?: string; head?: string } = {}) {
+export async function createGitView(
+  run: ReadyRun,
+  directory: string,
+  options: { workTree?: string; head?: string } = {},
+) {
   const head = options.head ?? run.base.commit;
   const view = await mkdtemp(join(directory, "git-view-"));
-  await git(run.workspace.path, ["init", "--bare", "--template=", head.length === 64 ? "--object-format=sha256" : "--object-format=sha1", view]);
+  await git(run.workspace.path, [
+    "init",
+    "--bare",
+    "--template=",
+    head.length === 64 ? "--object-format=sha256" : "--object-format=sha1",
+    view,
+  ]);
   await snapshot(run, view, options.workTree ?? run.workspace.path, head);
-  await git(run.workspace.path, [`--git-dir=${view}`, "update-ref", "--no-deref", "HEAD", head]);
+  await git(run.workspace.path, [
+    `--git-dir=${view}`,
+    "update-ref",
+    "--no-deref",
+    "HEAD",
+    head,
+  ]);
   return view;
 }
 
 /** Shows hooks the staged tree on the run's branch, at `parent` (the base by default). */
-export async function prepareHookView(run: ReadyRun, view: string, parent = run.base.commit) {
+export async function prepareHookView(
+  run: ReadyRun,
+  view: string,
+  parent = run.base.commit,
+) {
   const branch = run.workspace.branch;
   if (!branch) throw new WorkspaceError("A hook requires a selected branch.");
   const workspace = run.workspace.path;
@@ -59,9 +104,20 @@ export async function prepareHookView(run: ReadyRun, view: string, parent = run.
  */
 export async function showCandidate(run: ReadyRun, view: string) {
   const { candidate } = run;
-  if (!candidate || run.workspace.branch !== candidate.branch) throw new WorkspaceError("The run has no committed candidate to show.");
+  if (!candidate || run.workspace.branch !== candidate.branch)
+    throw new WorkspaceError("The run has no committed candidate to show.");
   await snapshot(run, view, run.workspace.path, candidate.commit);
   const ref = `refs/heads/${candidate.branch}`;
-  await git(run.workspace.path, [`--git-dir=${view}`, "update-ref", ref, candidate.commit]);
-  await git(run.workspace.path, [`--git-dir=${view}`, "symbolic-ref", "HEAD", ref]);
+  await git(run.workspace.path, [
+    `--git-dir=${view}`,
+    "update-ref",
+    ref,
+    candidate.commit,
+  ]);
+  await git(run.workspace.path, [
+    `--git-dir=${view}`,
+    "symbolic-ref",
+    "HEAD",
+    ref,
+  ]);
 }

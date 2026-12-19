@@ -5,7 +5,9 @@ import { main } from "../../src/cli";
 const [deadline, ...args] = Bun.argv.slice(2);
 const deadlineMs = Number(deadline);
 if (!Number.isSafeInteger(deadlineMs) || deadlineMs <= 0) {
-  console.error("Usage: deadline-entry.ts <milliseconds> run <issue-number> [options]");
+  console.error(
+    "Usage: deadline-entry.ts <milliseconds> run <issue-number> [options]",
+  );
   process.exit(2);
 }
 process.exitCode = await main(args, { deadlineMs });

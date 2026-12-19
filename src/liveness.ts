@@ -7,7 +7,10 @@ export type Owner = { pid: number; startedAt: string };
 
 /** The Bun process start, as the kernel's elapsed time would report it. */
 export function currentOwner(): Owner {
-  return { pid: process.pid, startedAt: new Date(performance.timeOrigin).toISOString() };
+  return {
+    pid: process.pid,
+    startedAt: new Date(performance.timeOrigin).toISOString(),
+  };
 }
 
 /** ps reports elapsed time to the second; allow for rounding and a slow start. */
@@ -22,7 +25,11 @@ export function parseElapsed(text: string): number | null {
   const match = /^\s*(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)\s*$/.exec(text);
   if (!match) return null;
   const [, days = "0", hours = "0", minutes = "0", seconds = "0"] = match;
-  return (((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds)) * 1000;
+  return (
+    (((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 +
+      Number(seconds)) *
+    1000
+  );
 }
 
 function processExists(pid: number): boolean | null {
@@ -40,21 +47,32 @@ function processExists(pid: number): boolean | null {
  * cannot be determined. A process ID reused by an unrelated process counts as stopped:
  * that process started at a different time.
  */
-export async function ownerAlive(owner: Owner, now = () => new Date()): Promise<boolean | null> {
+export async function ownerAlive(
+  owner: Owner,
+  now = () => new Date(),
+): Promise<boolean | null> {
   const exists = processExists(owner.pid);
   if (exists !== true) return exists;
   try {
     const child = Bun.spawn(["ps", "-o", "etime=", "-p", String(owner.pid)], {
-      stdin: "ignore", stdout: "pipe", stderr: "ignore", env: { PATH: "/bin:/usr/bin", LC_ALL: "C" },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "ignore",
+      env: { PATH: "/bin:/usr/bin", LC_ALL: "C" },
     });
     const timer = setTimeout(() => child.kill(), 5_000);
-    const [status, output] = await Promise.all([child.exited, new Response(child.stdout).text()]).finally(() => clearTimeout(timer));
+    const [status, output] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+    ]).finally(() => clearTimeout(timer));
     // A timeout or inspection failure alone says nothing about the owner's liveness.
     if (status !== 0) return processExists(owner.pid) === false ? false : null;
     const elapsed = parseElapsed(output);
     if (elapsed === null) return null;
     const started = now().getTime() - elapsed;
-    return Math.abs(started - Date.parse(owner.startedAt)) <= START_TOLERANCE_MS;
+    return (
+      Math.abs(started - Date.parse(owner.startedAt)) <= START_TOLERANCE_MS
+    );
   } catch {
     return null;
   }

@@ -115,10 +115,7 @@
           "candidate": {
             "branch": "fix/1-apply-discount-per-unit",
             "commit": "fcbf34f42b5f371018bc967a24538fd4f25a506b",
-            "files": [
-              "ledger.py",
-              "tests/test_ledger.py"
-            ]
+            "files": ["ledger.py", "tests/test_ledger.py"]
           },
           "workspace": {
             "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-1-20261218T230735Z-e8710569",
@@ -210,9 +207,7 @@
           "title": "fix(ledger): apply discount to every unit"
         }
       ],
-      "remoteBranches": [
-        "fix/1-apply-discount-per-unit"
-      ],
+      "remoteBranches": ["fix/1-apply-discount-per-unit"],
       "processes": [
         {
           "name": "real-codex.pid",
@@ -296,9 +291,7 @@
           "title": "fix(ledger): apply discount to every unit"
         }
       ],
-      "remoteBranches": [
-        "fix/1-apply-discount-per-unit"
-      ],
+      "remoteBranches": ["fix/1-apply-discount-per-unit"],
       "processes": [],
       "stdoutTail": "",
       "stderrTail": "[00:00] Checking issue eligibility\nCannot start: Active pull request already exists for https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/issues/1: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-e-20261218/pull/24. Review the existing work before resubmitting. No work was started.\n",
@@ -419,10 +412,7 @@
           "candidate": {
             "branch": "feat/2-order-item-count",
             "commit": "bd8f536b94de5382d63e3f0ea6c504b7a5da6ea6",
-            "files": [
-              "ledger.py",
-              "tests/test_ledger.py"
-            ]
+            "files": ["ledger.py", "tests/test_ledger.py"]
           },
           "workspace": {
             "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-e-20261218-2-20261218T232109Z-72ccdfa3",
@@ -517,9 +507,7 @@
           "title": "feat: add order item count"
         }
       ],
-      "remoteBranches": [
-        "feat/2-order-item-count"
-      ],
+      "remoteBranches": ["feat/2-order-item-count"],
       "processes": [
         {
           "name": "real-codex.pid",

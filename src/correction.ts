@@ -5,19 +5,41 @@
 // evidence counts, and an explanation alone cannot overturn a failed check. There is no second
 // correction.
 import { printableLine } from "./printable";
-import { HandoffError, workspaceChanges, type Check, type ChangedFile, type ChangeHandoff, type Handoff, type Revision } from "./handoff";
+import {
+  HandoffError,
+  workspaceChanges,
+  type Check,
+  type ChangedFile,
+  type ChangeHandoff,
+  type Handoff,
+  type Revision,
+} from "./handoff";
 import type { ReadyRun } from "./run-store";
 import { verificationFeedback, type Verification } from "./verify";
 
 const quote = (command: string) => `\`${printableLine(command)}\``;
 
 /** The message that continues the agent's session with the factory's rejection. */
-export function correctionPrompt(run: ReadyRun, handoff: ChangeHandoff, verification: Verification, deadline: Date, now: Date): string {
+export function correctionPrompt(
+  run: ReadyRun,
+  handoff: ChangeHandoff,
+  verification: Verification,
+  deadline: Date,
+  now: Date,
+): string {
   const candidate = run.candidate!;
-  const seconds = Math.max(0, Math.floor((deadline.getTime() - now.getTime()) / 1000));
+  const seconds = Math.max(
+    0,
+    Math.floor((deadline.getTime() - now.getTime()) / 1000),
+  );
   const amount = seconds < 60 ? seconds : Math.floor(seconds / 60);
   const unit = seconds < 60 ? "second" : "minute";
-  const checks = handoff.checks.map(check => `- [${check.kind}] ${quote(check.command)}${check.testMarker ? ` (test marker: ${quote(check.testMarker)})` : ""}`).join("\n");
+  const checks = handoff.checks
+    .map(
+      (check) =>
+        `- [${check.kind}] ${quote(check.command)}${check.testMarker ? ` (test marker: ${quote(check.testMarker)})` : ""}`,
+    )
+    .join("\n");
   return `The factory committed your change as ${candidate.commit} on branch ${candidate.branch} and verified it independently in clean copies. Verification rejected it.
 
 ${verificationFeedback(verification)}
@@ -52,30 +74,70 @@ Return the final response as JSON matching the same schema as before, describing
  * by the revised file list or as a file the candidate changed. A handoff with no edits corrects
  * nothing.
  */
-export async function correctionRevision(run: ReadyRun, original: ChangeHandoff, revised: Handoff): Promise<{ handoff: ChangeHandoff; revision: Revision }> {
+export async function correctionRevision(
+  run: ReadyRun,
+  original: ChangeHandoff,
+  revised: Handoff,
+): Promise<{ handoff: ChangeHandoff; revision: Revision }> {
   const candidate = run.candidate!;
   if (revised.outcome !== "change") {
-    throw new HandoffError(`The agent did not correct the candidate: ${printableLine(revised.question).slice(0, 500)}`);
+    throw new HandoffError(
+      `The agent did not correct the candidate: ${printableLine(revised.question).slice(0, 500)}`,
+    );
   }
-  if (revised.branch !== candidate.branch) throw new HandoffError(`The correction proposed branch ${printableLine(revised.branch)} instead of ${candidate.branch}. Nothing was committed.`);
-  if (revised.changeType !== original.changeType) throw new HandoffError("The correction changed the change type. Nothing was committed.");
-  const identity = (check: Check) => JSON.stringify([check.kind, check.command, check.testMarker]);
+  if (revised.branch !== candidate.branch)
+    throw new HandoffError(
+      `The correction proposed branch ${printableLine(revised.branch)} instead of ${candidate.branch}. Nothing was committed.`,
+    );
+  if (revised.changeType !== original.changeType)
+    throw new HandoffError(
+      "The correction changed the change type. Nothing was committed.",
+    );
+  const identity = (check: Check) =>
+    JSON.stringify([check.kind, check.command, check.testMarker]);
   const kept = new Set(revised.checks.map(identity));
-  const dropped = original.checks.find(check => !kept.has(identity(check)));
-  if (dropped) throw new HandoffError(`The correction removed or changed the check ${quote(dropped.command)}. Checks can be added, not removed. Nothing was committed.`);
-  if (original.regression && !revised.regression) throw new HandoffError("The correction removed the regression test. Nothing was committed.");
+  const dropped = original.checks.find((check) => !kept.has(identity(check)));
+  if (dropped)
+    throw new HandoffError(
+      `The correction removed or changed the check ${quote(dropped.command)}. Checks can be added, not removed. Nothing was committed.`,
+    );
+  if (original.regression && !revised.regression)
+    throw new HandoffError(
+      "The correction removed the regression test. Nothing was committed.",
+    );
 
-  const edits = (await workspaceChanges(run.workspace.path)).map(change => change.path).sort();
+  const edits = (await workspaceChanges(run.workspace.path))
+    .map((change) => change.path)
+    .sort();
   if (edits.length === 0) {
-    throw new HandoffError("The agent made no edits, so the rejected candidate stands. An explanation alone cannot overturn a failed check.");
+    throw new HandoffError(
+      "The agent made no edits, so the rejected candidate stands. An explanation alone cannot overturn a failed check.",
+    );
   }
-  const listed = new Map(revised.files.map(file => [file.path, file.reason]));
-  const unexplained = edits.filter(path => !listed.has(path) && !candidate.files.includes(path));
+  const listed = new Map(revised.files.map((file) => [file.path, file.reason]));
+  const unexplained = edits.filter(
+    (path) => !listed.has(path) && !candidate.files.includes(path),
+  );
   if (unexplained.length > 0) {
-    const shown = unexplained.slice(0, 5).map(printableLine).join(", ") + (unexplained.length > 5 ? ` and ${unexplained.length - 5} more` : "");
-    throw new HandoffError(`The workspace has changes the agent did not explain: ${shown}. Nothing was committed.`);
+    const shown =
+      unexplained.slice(0, 5).map(printableLine).join(", ") +
+      (unexplained.length > 5 ? ` and ${unexplained.length - 5} more` : "");
+    throw new HandoffError(
+      `The workspace has changes the agent did not explain: ${shown}. Nothing was committed.`,
+    );
   }
   // A candidate file left out of the revised list must be one the correction restores to the original code.
-  const files: ChangedFile[] = edits.map(path => ({ path, reason: listed.get(path) ?? "Restored to the original code by the correction." }));
-  return { handoff: revised, revision: { commitMessage: revised.commitMessage, files, expectedCandidateFiles: [...listed.keys()] } };
+  const files: ChangedFile[] = edits.map((path) => ({
+    path,
+    reason:
+      listed.get(path) ?? "Restored to the original code by the correction.",
+  }));
+  return {
+    handoff: revised,
+    revision: {
+      commitMessage: revised.commitMessage,
+      files,
+      expectedCandidateFiles: [...listed.keys()],
+    },
+  };
 }

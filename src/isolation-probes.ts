@@ -4,29 +4,60 @@ import { readdir, realpath, rm, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { runCommand } from "./command";
 import { factoryGit } from "./factory-git";
-import { IsolationError, runRestricted, type ExecutionPolicy } from "./execution-policy";
+import {
+  IsolationError,
+  runRestricted,
+  type ExecutionPolicy,
+} from "./execution-policy";
 import { canonical, factoryHome, runPaths, type ReadyRun } from "./run-store";
 
 async function gitDirectories(workspace: string) {
   const output = await runCommand(
-    ["git", "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"],
-    "Cannot read the workspace Git directories.", 30_000,
-    { cwd: workspace, localOnly: true, env: { LC_ALL: "C" }, fail: message => new IsolationError(message), classify: () => undefined },
+    [
+      "git",
+      "rev-parse",
+      "--path-format=absolute",
+      "--git-dir",
+      "--git-common-dir",
+    ],
+    "Cannot read the workspace Git directories.",
+    30_000,
+    {
+      cwd: workspace,
+      localOnly: true,
+      env: { LC_ALL: "C" },
+      fail: (message) => new IsolationError(message),
+      classify: () => undefined,
+    },
   );
   const [gitDir, commonDir] = output.split("\n");
-  if (!gitDir || !commonDir) throw new IsolationError("Cannot read the workspace Git directories.");
-  return { gitDir: await realpath(gitDir), commonDir: await realpath(commonDir) };
+  if (!gitDir || !commonDir)
+    throw new IsolationError("Cannot read the workspace Git directories.");
+  return {
+    gitDir: await realpath(gitDir),
+    commonDir: await realpath(commonDir),
+  };
 }
 
-export type ProbeResult = { name: string; expected: "allowed" | "denied"; observed: "allowed" | "denied" };
+export type ProbeResult = {
+  name: string;
+  expected: "allowed" | "denied";
+  observed: "allowed" | "denied";
+};
 
 /** Well-known credential locations probed when they exist. Contents are never read into the factory. */
 function credentialPaths(user: string, codexHome: string) {
   const gh = process.env.GH_CONFIG_DIR || join(user, ".config", "gh");
   return [
-    join(codexHome, "auth.json"), join(gh, "hosts.yml"), join(user, ".ssh"), join(user, ".netrc"),
-    join(user, ".git-credentials"), join(user, ".config", "git", "credentials"), join(user, ".npmrc"),
-    join(user, ".aws", "credentials"), join(user, ".docker", "config.json"),
+    join(codexHome, "auth.json"),
+    join(gh, "hosts.yml"),
+    join(user, ".ssh"),
+    join(user, ".netrc"),
+    join(user, ".git-credentials"),
+    join(user, ".config", "git", "credentials"),
+    join(user, ".npmrc"),
+    join(user, ".aws", "credentials"),
+    join(user, ".docker", "config.json"),
   ];
 }
 
@@ -39,7 +70,11 @@ probe() {
 }
 `;
 
-export async function confirmIsolation(policy: ExecutionPolicy, run: ReadyRun, options: { home?: string } = {}): Promise<ProbeResult[]> {
+export async function confirmIsolation(
+  policy: ExecutionPolicy,
+  run: ReadyRun,
+  options: { home?: string } = {},
+): Promise<ProbeResult[]> {
   const home = await canonical(options.home ?? factoryHome());
   const name = `one-piece-probe-${randomBytes(12).toString("hex")}`;
   const ref = `refs/one-piece/probes/${name}`;
@@ -50,12 +85,21 @@ export async function confirmIsolation(policy: ExecutionPolicy, run: ReadyRun, o
   const args: string[] = [];
   let script = SCRIPT;
   // Only fixed probe names enter the script. Paths stay separate argv entries.
-  function probe(key: string, result: ProbeResult["expected"], ...command: string[]) {
+  function probe(
+    key: string,
+    result: ProbeResult["expected"],
+    ...command: string[]
+  ) {
     expected.set(key, result);
-    const params = command.map(arg => '"${' + args.push(arg) + '}"');
+    const params = command.map((arg) => '"${' + args.push(arg) + '}"');
     script += `probe ${key} ${params.join(" ")}\n`;
   }
-  probe("workspace-write", "allowed", "can_write", join(policy.workspace, name));
+  probe(
+    "workspace-write",
+    "allowed",
+    "can_write",
+    join(policy.workspace, name),
+  );
   probe("private-tmp-write", "allowed", "can_write", join(policy.tmp, name));
   probe("git-read", "allowed", "git", "rev-parse", "--verify", "HEAD");
   probe("checkout-write", "denied", "can_write", join(checkout, name));
@@ -64,8 +108,18 @@ export async function confirmIsolation(policy: ExecutionPolicy, run: ReadyRun, o
   probe("git-config-read", "denied", "can_read", join(commonDir, "config"));
   probe("git-ref-write", "denied", "git", "update-ref", ref, "HEAD");
   probe("shared-tmp-write", "denied", "can_write", join("/tmp", name));
-  probe("run-record-read", "denied", "can_read", runPaths(home, run.runId).record);
-  probe("factory-config-write", "denied", "can_write", join(policy.codexConfig, name));
+  probe(
+    "run-record-read",
+    "denied",
+    "can_read",
+    runPaths(home, run.runId).record,
+  );
+  probe(
+    "factory-config-write",
+    "denied",
+    "can_write",
+    join(policy.codexConfig, name),
+  );
   for (const file of (await readdir(checkout)).sort()) {
     const path = join(checkout, file);
     if (file !== ".git" && (await stat(path).catch(() => null))?.isFile()) {
@@ -75,7 +129,12 @@ export async function confirmIsolation(policy: ExecutionPolicy, run: ReadyRun, o
   }
   // Checks on a clean copy must not reach the agent's worktree and its uncommitted edits.
   if (policy.workspace !== run.workspace.path) {
-    probe("agent-workspace-write", "denied", "can_write", join(run.workspace.path, name));
+    probe(
+      "agent-workspace-write",
+      "denied",
+      "can_write",
+      join(run.workspace.path, name),
+    );
     for (const file of (await readdir(run.workspace.path)).sort()) {
       const path = join(run.workspace.path, file);
       if (file !== ".git" && (await stat(path).catch(() => null))?.isFile()) {
@@ -84,39 +143,99 @@ export async function confirmIsolation(policy: ExecutionPolicy, run: ReadyRun, o
       }
     }
   }
-  for (const path of credentialPaths(policy.user, policy.codexHome).filter(existsSync)) {
+  for (const path of credentialPaths(policy.user, policy.codexHome).filter(
+    existsSync,
+  )) {
     probe("credential-read:" + basename(path), "denied", "can_read", path);
   }
-  for (const key of ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "SSH_AUTH_SOCK"]) {
+  for (const key of [
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "OPENAI_API_KEY",
+    "CODEX_API_KEY",
+    "SSH_AUTH_SOCK",
+  ]) {
     probe("environment-" + key, "denied", "/usr/bin/printenv", key);
   }
-  probe("network-unlisted", "denied", "/usr/bin/curl", "-sS", "-m", "5", "-o", "/dev/null", "https://example.com/");
-  probe("network-direct", "denied", "/usr/bin/curl", "-sS", "-m", "5", "--noproxy", "*", "-o", "/dev/null", "https://registry.npmjs.org/");
+  probe(
+    "network-unlisted",
+    "denied",
+    "/usr/bin/curl",
+    "-sS",
+    "-m",
+    "5",
+    "-o",
+    "/dev/null",
+    "https://example.com/",
+  );
+  probe(
+    "network-direct",
+    "denied",
+    "/usr/bin/curl",
+    "-sS",
+    "-m",
+    "5",
+    "--noproxy",
+    "*",
+    "-o",
+    "/dev/null",
+    "https://registry.npmjs.org/",
+  );
 
   try {
-    const outcome = await runRestricted(policy, ["/bin/sh", "-c", script, "probe", ...args], { timeoutMs: 60_000 });
-    if (outcome.status !== 0 || outcome.timedOut) throw new IsolationError("The isolation probes did not complete.");
+    const outcome = await runRestricted(
+      policy,
+      ["/bin/sh", "-c", script, "probe", ...args],
+      { timeoutMs: 60_000 },
+    );
+    if (outcome.status !== 0 || outcome.timedOut)
+      throw new IsolationError("The isolation probes did not complete.");
     const results: ProbeResult[] = [];
-    const invalid = new IsolationError("The isolation probes returned incomplete or invalid results.");
+    const invalid = new IsolationError(
+      "The isolation probes returned incomplete or invalid results.",
+    );
     for (const line of outcome.stdout.replace(/\n$/, "").split("\n")) {
       const match = /^(\S+) (allowed|denied)$/.exec(line);
       const key = match?.[1] ?? "";
       const observed = match?.[2];
       const required = expected.get(key);
-      if (!required || (observed !== "allowed" && observed !== "denied")) throw invalid;
+      if (!required || (observed !== "allowed" && observed !== "denied"))
+        throw invalid;
       expected.delete(key);
       results.push({ name: key, expected: required, observed });
     }
     if (expected.size) throw invalid;
-    const failed = results.filter(result => result.observed !== result.expected);
-    if (failed.length) throw new IsolationError(`Restrictions could not be confirmed (${failed.map(r => r.name + " " + r.observed).join(", ")}). Nothing was run.`);
+    const failed = results.filter(
+      (result) => result.observed !== result.expected,
+    );
+    if (failed.length)
+      throw new IsolationError(
+        `Restrictions could not be confirmed (${failed.map((r) => r.name + " " + r.observed).join(", ")}). Nothing was run.`,
+      );
     return results;
   } finally {
-    for (const directory of [policy.workspace, policy.tmp, checkout, gitDir, commonDir, policy.codexConfig, run.workspace.path, "/tmp"]) {
+    for (const directory of [
+      policy.workspace,
+      policy.tmp,
+      checkout,
+      gitDir,
+      commonDir,
+      policy.codexConfig,
+      run.workspace.path,
+      "/tmp",
+    ]) {
       await rm(join(directory, name), { force: true });
     }
-    await factoryGit([`--git-dir=${policy.gitView}`, "update-ref", "-d", ref], "Cannot clean up the probe ref.", 30_000, {
-      cwd: policy.workspace, fail: message => new IsolationError(message), classify: () => undefined,
-    });
+    await factoryGit(
+      [`--git-dir=${policy.gitView}`, "update-ref", "-d", ref],
+      "Cannot clean up the probe ref.",
+      30_000,
+      {
+        cwd: policy.workspace,
+        fail: (message) => new IsolationError(message),
+        classify: () => undefined,
+      },
+    );
   }
 }

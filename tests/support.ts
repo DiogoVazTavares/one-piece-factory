@@ -1,7 +1,14 @@
 // Shared fixtures for tests that need a prepared run: a local bare repository stands in for
 // GitHub, reached through an SSH stand-in, and the checkout holds staged, unstaged, untracked
 // and environment-file content that must survive every test.
-import { chmod, mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import type { EligibleIssue } from "../src/eligibility";
 import { prepareWorkspace } from "../src/workspace";
@@ -9,16 +16,31 @@ import { prepareWorkspace } from "../src/workspace";
 export const url = "https://github.com/example/project";
 
 export async function git(cwd: string, ...args: string[]) {
-  const child = Bun.spawn(["git", "-c", "core.hooksPath=/dev/null", ...args], { cwd, stdout: "pipe", stderr: "pipe", env: { ...process.env, GIT_DIR: undefined } });
-  const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+  const child = Bun.spawn(["git", "-c", "core.hooksPath=/dev/null", ...args], {
+    cwd,
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...process.env, GIT_DIR: undefined },
+  });
+  const [status, stdout, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
   if (status !== 0) throw new Error(`git ${args.join(" ")}: ${stderr}`);
   return stdout.trim();
 }
 
 /** Seatbelt enforcement needs macOS and the installed Codex CLI. */
-export const sandboxAvailable = process.platform === "darwin" && Bun.which("codex") !== null;
+export const sandboxAvailable =
+  process.platform === "darwin" && Bun.which("codex") !== null;
 
-export async function commit(cwd: string, file: string, content: string, message: string) {
+export async function commit(
+  cwd: string,
+  file: string,
+  content: string,
+  message: string,
+) {
   await writeFile(join(cwd, file), content);
   await git(cwd, "add", file);
   await git(cwd, "commit", "--quiet", "-m", message);
@@ -30,7 +52,10 @@ export async function commit(cwd: string, file: string, content: string, message
  * refs, and branches the factory created for a run (and their remote-tracking refs once pushed),
  * are shared with the checkout and excluded.
  */
-export async function checkoutState(checkout: string, factoryBranches: string[] = []) {
+export async function checkoutState(
+  checkout: string,
+  factoryBranches: string[] = [],
+) {
   const files: Record<string, string> = {};
   const walk = async (directory: string, prefix = "") => {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -45,10 +70,26 @@ export async function checkoutState(checkout: string, factoryBranches: string[] 
     files,
     head: await git(checkout, "symbolic-ref", "HEAD"),
     index: await git(checkout, "ls-files", "--stage"),
-    status: await git(checkout, "status", "--porcelain=v2", "--untracked-files=all"),
-    refs: (await git(checkout, "for-each-ref", "--format=%(refname) %(objectname)")).split("\n")
-      .filter(line => !line.startsWith("refs/one-piece/") && !factoryBranches.some(branch =>
-        line.startsWith(`refs/heads/${branch} `) || line.startsWith(`refs/remotes/origin/${branch} `))).join("\n"),
+    status: await git(
+      checkout,
+      "status",
+      "--porcelain=v2",
+      "--untracked-files=all",
+    ),
+    refs: (
+      await git(checkout, "for-each-ref", "--format=%(refname) %(objectname)")
+    )
+      .split("\n")
+      .filter(
+        (line) =>
+          !line.startsWith("refs/one-piece/") &&
+          !factoryBranches.some(
+            (branch) =>
+              line.startsWith(`refs/heads/${branch} `) ||
+              line.startsWith(`refs/remotes/origin/${branch} `),
+          ),
+      )
+      .join("\n"),
     stash: await git(checkout, "stash", "list"),
     config: await readFile(join(checkout, ".git", "config"), "utf8"),
   };
@@ -56,8 +97,22 @@ export async function checkoutState(checkout: string, factoryBranches: string[] 
 
 export const eligible: EligibleIssue = {
   repository: { host: "github.com", nameWithOwner: "example/project", url },
-  number: 42, url: `${url}/issues/42`, title: "A feature",
-  snapshot: { number: 42, title: "A feature", body: null, state: "open", url: `${url}/issues/42`, labels: [], author: null, createdAt: null, updatedAt: null, dependencies: [], readAt: new Date(0).toISOString() },
+  number: 42,
+  url: `${url}/issues/42`,
+  title: "A feature",
+  snapshot: {
+    number: 42,
+    title: "A feature",
+    body: null,
+    state: "open",
+    url: `${url}/issues/42`,
+    labels: [],
+    author: null,
+    createdAt: null,
+    updatedAt: null,
+    dependencies: [],
+    readAt: new Date(0).toISOString(),
+  },
 };
 
 export type PreparedFixture = Awaited<ReturnType<typeof preparedRun>>;
@@ -74,14 +129,23 @@ export type FixtureOptions = {
 };
 
 /** A ready run whose base holds `files`, prepared from a dirty checkout on another branch. */
-export async function preparedRun(parent: string, options: FixtureOptions = {}) {
+export async function preparedRun(
+  parent: string,
+  options: FixtureOptions = {},
+) {
   const f = await checkoutFixture(parent, options);
-  const run = await prepareWorkspace(eligible, { home: f.home, cwd: f.checkout });
+  const run = await prepareWorkspace(eligible, {
+    home: f.home,
+    cwd: f.checkout,
+  });
   return { ...f, run, before: await checkoutState(f.checkout) };
 }
 
 /** A dirty checkout on another branch whose origin, reached through an SSH stand-in, holds `files`. */
-export async function checkoutFixture(parent: string, options: FixtureOptions = {}) {
+export async function checkoutFixture(
+  parent: string,
+  options: FixtureOptions = {},
+) {
   const files = options.files ?? { "app.txt": "version 1\n" };
   const root = await mkdtemp(join(parent, "case-"));
   const remote = join(root, "remote.git");
@@ -98,21 +162,33 @@ export async function checkoutFixture(parent: string, options: FixtureOptions = 
     await mkdir(join(seed, name, ".."), { recursive: true });
     await writeFile(join(seed, name), content);
   }
-  for (const name of options.executables ?? []) await chmod(join(seed, name), 0o755);
+  for (const name of options.executables ?? [])
+    await chmod(join(seed, name), 0o755);
   await git(seed, "add", "--all");
   await git(seed, "commit", "--quiet", "-m", "initial");
   await git(seed, "push", "--quiet", remote, "main");
-  for (const branch of options.branches ?? []) await git(seed, "push", "--quiet", remote, `main:${branch}`);
+  for (const branch of options.branches ?? [])
+    await git(seed, "push", "--quiet", remote, `main:${branch}`);
   await git(root, "clone", "--quiet", remote, checkout);
   await git(checkout, "config", "user.name", "Fixture");
   await git(checkout, "config", "user.email", "fixture@example.test");
   const ssh = join(bin, "ssh");
   // Fetches use upload-pack; pushes, which publication makes, use receive-pack.
-  await writeFile(ssh, '#!/bin/sh\ncase "$*" in *git-receive-pack*) service=receive-pack;; *) service=upload-pack;; esac\nexec git "$service" "$(dirname "$0")/../remote.git"\n');
+  await writeFile(
+    ssh,
+    '#!/bin/sh\ncase "$*" in *git-receive-pack*) service=receive-pack;; *) service=upload-pack;; esac\nexec git "$service" "$(dirname "$0")/../remote.git"\n',
+  );
   await chmod(ssh, 0o755);
   await git(checkout, "config", "core.sshCommand", `"${ssh}"`);
-  await git(checkout, "remote", "set-url", "origin", "git@github.com:example/project.git");
-  for (const [key, value] of Object.entries(options.config ?? {})) await git(checkout, "config", key, value);
+  await git(
+    checkout,
+    "remote",
+    "set-url",
+    "origin",
+    "git@github.com:example/project.git",
+  );
+  for (const [key, value] of Object.entries(options.config ?? {}))
+    await git(checkout, "config", key, value);
   await git(checkout, "switch", "--quiet", "-c", "local-work");
   await commit(checkout, "local.txt", "committed locally\n", "local work");
   await writeFile(join(checkout, "local.txt"), "staged\n");
@@ -187,10 +263,17 @@ if (args[0] === "exec") {
 process.exit(2);
 `;
 
-export type CodexCall = { args: string[]; env: Record<string, string>; stdin: string };
+export type CodexCall = {
+  args: string[];
+  env: Record<string, string>;
+  stdin: string;
+};
 
 /** Installs the scripted Codex under `root`, with a Codex home holding the user's preferences. */
-export async function installFakeCodex(root: string, scenario: Record<string, unknown>) {
+export async function installFakeCodex(
+  root: string,
+  scenario: Record<string, unknown>,
+) {
   const bin = join(root, "codex-bin");
   const codexHome = join(root, "codex-home");
   await mkdir(bin);
@@ -198,14 +281,28 @@ export async function installFakeCodex(root: string, scenario: Record<string, un
   const codex = join(bin, "codex");
   await writeFile(codex, FAKE_CODEX);
   await chmod(codex, 0o755);
-  await writeFile(join(bin, "scenario.json"), JSON.stringify({ login: "Logged in using ChatGPT", ...scenario }));
+  await writeFile(
+    join(bin, "scenario.json"),
+    JSON.stringify({ login: "Logged in using ChatGPT", ...scenario }),
+  );
   // Only model and effort may carry over; the rest would widen access or change the provider.
-  await writeFile(join(codexHome, "config.toml"), [
-    'model = "gpt-preferred"', 'model_reasoning_effort = "medium"', 'model_provider = "other"',
-    'approval_policy = "on-request"', 'sandbox_mode = "danger-full-access"',
-    "[mcp_servers.private]", 'command = "private-server"',
-  ].join("\n"));
-  const calls = async (): Promise<CodexCall[]> => (await readFile(join(bin, "calls.jsonl"), "utf8").catch(() => ""))
-    .trim().split("\n").filter(Boolean).map(line => JSON.parse(line) as CodexCall);
+  await writeFile(
+    join(codexHome, "config.toml"),
+    [
+      'model = "gpt-preferred"',
+      'model_reasoning_effort = "medium"',
+      'model_provider = "other"',
+      'approval_policy = "on-request"',
+      'sandbox_mode = "danger-full-access"',
+      "[mcp_servers.private]",
+      'command = "private-server"',
+    ].join("\n"),
+  );
+  const calls = async (): Promise<CodexCall[]> =>
+    (await readFile(join(bin, "calls.jsonl"), "utf8").catch(() => ""))
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as CodexCall);
   return { bin, codex, codexHome, calls };
 }

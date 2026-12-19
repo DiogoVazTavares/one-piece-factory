@@ -290,9 +290,7 @@
           "title": "docs: document synthetic SKU"
         }
       ],
-      "remoteBranches": [
-        "docs/7-synthetic-sku"
-      ],
+      "remoteBranches": ["docs/7-synthetic-sku"],
       "processes": [],
       "stdoutTail": "",
       "stderrTail": "[00:00] Checking issue eligibility\nCannot start: Active pull request already exists for https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/7: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/23. Review the existing work before resubmitting. No work was started.\n",
@@ -604,10 +602,7 @@
           "candidate": {
             "branch": "fix/8-reject-negative-quantities",
             "commit": "e51581518e577729607eb6d17e588adcb1ecba3f",
-            "files": [
-              "ledger.py",
-              "tests/test_negative.py"
-            ]
+            "files": ["ledger.py", "tests/test_negative.py"]
           },
           "workspace": {
             "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-8-20261218T214342Z-72dc94b6",
@@ -836,10 +831,7 @@
           "candidate": {
             "branch": "feat/9-order-subtotal",
             "commit": "5b315b2df404323b2b0a74f79622ec74ea486c5a",
-            "files": [
-              "ledger.py",
-              "tests/test_subtotal.py"
-            ]
+            "files": ["ledger.py", "tests/test_subtotal.py"]
           },
           "workspace": {
             "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-9-20261218T214417Z-1c7f0a66",
@@ -978,9 +970,7 @@
           "title": "feat: add order subtotal before discounts"
         }
       ],
-      "remoteBranches": [
-        "feat/9-order-subtotal"
-      ],
+      "remoteBranches": ["feat/9-order-subtotal"],
       "processes": [
         {
           "name": "codex.pid",
@@ -1080,10 +1070,7 @@
           "candidate": {
             "branch": "feat/10-average-unit-price",
             "commit": "7a976fb125a4de42ae24a10fe2f24f501b96a706",
-            "files": [
-              "ledger.py",
-              "tests/test_average.py"
-            ]
+            "files": ["ledger.py", "tests/test_average.py"]
           },
           "workspace": {
             "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-10-20261218T214514Z-dc29cc59",
@@ -1411,10 +1398,7 @@
           "candidate": {
             "branch": "feat/10-average-unit-price-retry",
             "commit": "f091c7679220d7a836a1468947630f0ef494aff7",
-            "files": [
-              "ledger.py",
-              "tests/test_average.py"
-            ]
+            "files": ["ledger.py", "tests/test_average.py"]
           },
           "workspace": {
             "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-10-20261218T214600Z-b7db40d0",
@@ -1497,9 +1481,7 @@
           "title": "feat: add average unit price"
         }
       ],
-      "remoteBranches": [
-        "feat/10-average-unit-price-retry"
-      ],
+      "remoteBranches": ["feat/10-average-unit-price-retry"],
       "processes": [
         {
           "name": "codex.pid",
@@ -1603,9 +1585,7 @@
           "candidate": {
             "branch": "docs/11-explain-discount-cents",
             "commit": "35d0cdcdf5fa1453096ba925c035c3de995bef86",
-            "files": [
-              "README.md"
-            ]
+            "files": ["README.md"]
           },
           "workspace": {
             "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-11-20261218T214649Z-170a2b0d",
@@ -1814,9 +1794,7 @@
           "candidate": {
             "branch": "docs/12-order-file-fields",
             "commit": "138f8ec0994dd7b6ca1f9694ded9046d6ebb9d5c",
-            "files": [
-              "README.md"
-            ]
+            "files": ["README.md"]
           },
           "workspace": {
             "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-12-20261218T214719Z-0ff6f069",
@@ -1986,9 +1964,7 @@
           "candidate": {
             "branch": "docs/13-explain-checks",
             "commit": "cd23ddd84cff37e830a155ae5a2721888afa8b8c",
-            "files": [
-              "README.md"
-            ]
+            "files": ["README.md"]
           },
           "workspace": {
             "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-13-20261218T214752Z-fada5249",
@@ -2182,9 +2158,7 @@
           "candidate": {
             "branch": "docs/16-ledger-glossary",
             "commit": "e92033d75f0d831f8ad54ea440a50324870f6e71",
-            "files": [
-              "docs/glossary.md"
-            ]
+            "files": ["docs/glossary.md"]
           },
           "workspace": {
             "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-16-20261218T214822Z-263fd897",
@@ -2267,9 +2241,7 @@
           "title": "docs: add a glossary of ledger terms"
         }
       ],
-      "remoteBranches": [
-        "docs/16-ledger-glossary"
-      ],
+      "remoteBranches": ["docs/16-ledger-glossary"],
       "processes": [
         {
           "name": "codex.pid",
@@ -2679,10 +2651,7 @@
           "candidate": {
             "branch": "fix/1-apply-discount-every-unit",
             "commit": "4fe11ed456999955a8d15c7f86a969da49521ef0",
-            "files": [
-              "ledger.py",
-              "tests/test_ledger.py"
-            ]
+            "files": ["ledger.py", "tests/test_ledger.py"]
           },
           "workspace": {
             "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-1-20261218T215208Z-b36665b5",
@@ -2774,9 +2743,7 @@
           "title": "fix: apply discount to every unit"
         }
       ],
-      "remoteBranches": [
-        "fix/1-apply-discount-every-unit"
-      ],
+      "remoteBranches": ["fix/1-apply-discount-every-unit"],
       "processes": [
         {
           "name": "real-codex.pid",
@@ -2861,9 +2828,7 @@
           "title": "fix: apply discount to every unit"
         }
       ],
-      "remoteBranches": [
-        "fix/1-apply-discount-every-unit"
-      ],
+      "remoteBranches": ["fix/1-apply-discount-every-unit"],
       "processes": [],
       "stdoutTail": "",
       "stderrTail": "[00:00] Checking issue eligibility\nCannot start: Active pull request already exists for https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/issues/1: https://github.com/DiogoVazTavares/one-piece-acceptance-issue12-d-20261218/pull/28. Review the existing work before resubmitting. No work was started.\n",
@@ -2983,10 +2948,7 @@
           "candidate": {
             "branch": "feat/2-order-item-count",
             "commit": "7ad2888763a99ea4eb33dad3d01bbe4e0b6b1d61",
-            "files": [
-              "ledger.py",
-              "tests/test_ledger.py"
-            ]
+            "files": ["ledger.py", "tests/test_ledger.py"]
           },
           "workspace": {
             "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-2-20261218T215343Z-65402f23",
@@ -3069,9 +3031,7 @@
           "title": "feat: add order item count"
         }
       ],
-      "remoteBranches": [
-        "feat/2-order-item-count"
-      ],
+      "remoteBranches": ["feat/2-order-item-count"],
       "processes": [
         {
           "name": "real-codex.pid",
@@ -3318,10 +3278,7 @@
           "candidate": {
             "branch": "feat/19-most-expensive-line",
             "commit": "3f1488abce270bc00c4a7123786c88aec32686e0",
-            "files": [
-              "ledger.py",
-              "tests/test_ledger.py"
-            ]
+            "files": ["ledger.py", "tests/test_ledger.py"]
           },
           "workspace": {
             "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-19-20261218T215522Z-ac7e0834",
@@ -3501,9 +3458,7 @@
           "candidate": {
             "branch": "docs/14-contributing-note",
             "commit": "3df26aec7be343c787e96018588dbaaca4d3f18b",
-            "files": [
-              "CONTRIBUTING.md"
-            ]
+            "files": ["CONTRIBUTING.md"]
           },
           "workspace": {
             "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-14-20261218T215613Z-50c7ed93",
@@ -3586,9 +3541,7 @@
           "title": "docs: add a contributing note"
         }
       ],
-      "remoteBranches": [
-        "docs/14-contributing-note"
-      ],
+      "remoteBranches": ["docs/14-contributing-note"],
       "processes": [
         {
           "name": "codex.pid",
@@ -3693,9 +3646,7 @@
           "candidate": {
             "branch": "docs/15-clarify-cli-output",
             "commit": "4634a210005b1160035d914b66e318c50c961119",
-            "files": [
-              "README.md"
-            ]
+            "files": ["README.md"]
           },
           "workspace": {
             "path": "<trial-root>/factory/worktrees/one-piece-acceptance-issue12-d-20261218-15-20261218T215755Z-3edb310a",

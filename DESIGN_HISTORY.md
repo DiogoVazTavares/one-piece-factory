@@ -10,11 +10,11 @@ The maintainer had several personal projects on GitHub and more tickets than tim
 
 The desired interaction was simple. Pick one issue. Leave. Come back to a PR worth reviewing. The human still owns product decisions, review and merge. The factory should also know when to stop without a PR.
 
-| Outcome | What the maintainer should learn |
-|---|---|
+| Outcome          | What the maintainer should learn                                                                |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
 | Ready for review | What changed, why it satisfies the ticket, what was exercised and what still deserves attention |
-| Needs input | The smallest concrete decision that would let work continue, along with relevant evidence |
-| Unable to finish | What was attempted, what failed, where the work is and whether it can be resumed |
+| Needs input      | The smallest concrete decision that would let work continue, along with relevant evidence       |
+| Unable to finish | What was attempted, what failed, where the work is and whether it can be resumed                |
 
 A blocked ticket is a useful result in its own right. The maintainer submitted that particular ticket. Starting its prerequisites would change the scope of the request.
 
@@ -26,15 +26,15 @@ The proposed lifecycle was queue → check dependencies → triage → plan → 
 
 Each stage expressed a legitimate concern. We kept those concerns even as the fixed sequence fell away.
 
-| Concern | What good work looks like |
-|---|---|
-| Triage | Read relevant code. Check whether the feature already exists, the request fits one change and the expected behavior can be demonstrated. |
-| Planning | Identify existing conventions, likely changes, exclusions, assumptions, risks and a way to test the result. A tiny change may need only a sentence. |
-| Implementation | Work away from the original checkout, write the relevant tests and keep unrelated edits out of the diff. |
-| Validation | Run actual commands and preserve exit status. Distinguish failures already present on the base branch from new regressions. |
-| Review | Give a fresh reader the original issue and diff. Ask for concrete findings with severity, location and an explanation of the failure. |
-| QA | Exercise the feature as a user or API consumer would. Derive scenarios from the issue so QA can catch a mistaken interpretation shared by the code and tests. |
-| Delivery | Connect acceptance criteria to evidence, explain remaining risks, and leave the merge decision to a human. |
+| Concern        | What good work looks like                                                                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Triage         | Read relevant code. Check whether the feature already exists, the request fits one change and the expected behavior can be demonstrated.                      |
+| Planning       | Identify existing conventions, likely changes, exclusions, assumptions, risks and a way to test the result. A tiny change may need only a sentence.           |
+| Implementation | Work away from the original checkout, write the relevant tests and keep unrelated edits out of the diff.                                                      |
+| Validation     | Run actual commands and preserve exit status. Distinguish failures already present on the base branch from new regressions.                                   |
+| Review         | Give a fresh reader the original issue and diff. Ask for concrete findings with severity, location and an explanation of the failure.                         |
+| QA             | Exercise the feature as a user or API consumer would. Derive scenarios from the issue so QA can catch a mistaken interpretation shared by the code and tests. |
+| Delivery       | Connect acceptance criteria to evidence, explain remaining risks, and leave the merge decision to a human.                                                    |
 
 An account-deletion example exposed the differences. Whether deletion should be reversible is a product question. A reviewer might discover that active sessions survive deletion. QA could use a second signed-in client to demonstrate the bug. A green build alone would answer none of those questions.
 
@@ -81,12 +81,12 @@ The original configuration would have listed installation commands, test scripts
 
 We considered four levels of control.
 
-| Design | Benefit | What made us hesitate |
-|---|---|---|
-| Fixed sequence | Predictable and easy to explain | A typo pays the cost of a feature pipeline. |
-| Named recipes for bugs, features and refactors | Each category gets a better default | Someone must maintain the recipes and classify mixed changes. |
-| Generated task graph | The model chooses stages and parallelism | The factory still has to execute and recover an arbitrary graph. |
-| A goal, available tools and delivery requirements | Better agents can change how they work without a factory release | Success needs credible evidence and bounded execution. |
+| Design                                            | Benefit                                                          | What made us hesitate                                            |
+| ------------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Fixed sequence                                    | Predictable and easy to explain                                  | A typo pays the cost of a feature pipeline.                      |
+| Named recipes for bugs, features and refactors    | Each category gets a better default                              | Someone must maintain the recipes and classify mixed changes.    |
+| Generated task graph                              | The model chooses stages and parallelism                         | The factory still has to execute and recover an arbitrary graph. |
+| A goal, available tools and delivery requirements | Better agents can change how they work without a factory release | Success needs credible evidence and bounded execution.           |
 
 The fourth approach became the preferred direction. A typo might need a diff inspection. An intermittent bug might need reproduction, a diagnosis and a regression test. A mobile and backend feature might benefit from first agreeing on an API contract, then dividing work and testing the integrated result. These are possible paths an agent might choose.
 
@@ -116,12 +116,12 @@ Early ideas for durable artifacts included an issue snapshot, plan, implementati
 
 Local execution means files, commands, simulators and browsers are on the Mac. Model inference still uses a provider. The factory is a CLI. A harness such as Codex manages the model conversation, context, tools and skills. An SDK or protocol lets the factory operate that harness.
 
-| Investigated option | Useful finding | Revisit when |
-|---|---|---|
-| [Codex CLI](https://developers.openai.com/codex/noninteractive) and [SDK](https://developers.openai.com/codex/sdk) | Headless runs, structured results and continuing sessions cover the initial experiment. | Choose the smallest way to collect a usable result. |
-| [Codex App Server](https://developers.openai.com/codex/app-server) | Local protocol inspection found operations for steering, interruption, approvals and user input. | A live session needs interaction beyond a foreground command. |
-| [Claude Agent SDK](https://platform.claude.com/docs/en/agent-sdk/subagents) | Programmable specialist definitions and tool selection make it a candidate for review. | A second harness would improve independent review. |
-| [Antigravity CLI](https://antigravity.google/docs/cli/headless/) and [ACP](https://antigravity.google/docs/cli/acp/) | The local ACP handshake advertised session recovery and forking. Unattended browser QA remains unproven. | A real QA case justifies another integration. |
+| Investigated option                                                                                                  | Useful finding                                                                                           | Revisit when                                                  |
+| -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| [Codex CLI](https://developers.openai.com/codex/noninteractive) and [SDK](https://developers.openai.com/codex/sdk)   | Headless runs, structured results and continuing sessions cover the initial experiment.                  | Choose the smallest way to collect a usable result.           |
+| [Codex App Server](https://developers.openai.com/codex/app-server)                                                   | Local protocol inspection found operations for steering, interruption, approvals and user input.         | A live session needs interaction beyond a foreground command. |
+| [Claude Agent SDK](https://platform.claude.com/docs/en/agent-sdk/subagents)                                          | Programmable specialist definitions and tool selection make it a candidate for review.                   | A second harness would improve independent review.            |
+| [Antigravity CLI](https://antigravity.google/docs/cli/headless/) and [ACP](https://antigravity.google/docs/cli/acp/) | The local ACP handshake advertised session recovery and forking. Unattended browser QA remains unproven. | A real QA case justifies another integration.                 |
 
 ACP lets a client drive a coding agent. MCP lets an agent access tools. A single ACP client for all providers sounded appealing, but we had not established equivalent support for billing checks, approvals, subagent visibility and structured results. T3’s different choices per provider offered a practical counterexample.
 
@@ -133,13 +133,13 @@ We traced [T3 Code at the researched revision](https://github.com/pingdotgg/t3co
 
 Keep these lessons for the failure that makes each worthwhile.
 
-| When this happens | Idea to borrow |
-|---|---|
-| A process dies after submitting a turn or opening a PR | Record intent first. Check the provider session or existing PR before repeating the action. |
-| One issue needs multiple sessions | Give the run its own identity and store provider session IDs underneath it. |
-| Resuming changes permissions or behavior | Recheck permissions before loading a session. Capture the effective configuration for each run. |
-| A provider update breaks event decoding | Generate types against the installed version. Test unknown events and process exits. |
-| Testing recovery consumes too much quota | Replay sanitized protocol interactions, including failure, cancellation and clarification. |
+| When this happens                                      | Idea to borrow                                                                                  |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| A process dies after submitting a turn or opening a PR | Record intent first. Check the provider session or existing PR before repeating the action.     |
+| One issue needs multiple sessions                      | Give the run its own identity and store provider session IDs underneath it.                     |
+| Resuming changes permissions or behavior               | Recheck permissions before loading a session. Capture the effective configuration for each run. |
+| A provider update breaks event decoding                | Generate types against the installed version. Test unknown events and process exits.            |
+| Testing recovery consumes too much quota               | Replay sanitized protocol interactions, including failure, cancellation and clarification.      |
 
 The [short design document](CODE_FACTORY.md#t3-code-as-a-reference) links the implementation examples. No T3 source was incorporated into the project.
 

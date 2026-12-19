@@ -6,12 +6,12 @@ The agent edits and tests the code. The factory owns Git writes, credentials and
 
 ## What the policy allows
 
-| | Allowed | Denied |
-|---|---|---|
-| Write | The run's worktree, plus a private `HOME` and `TMPDIR` under `runs/<run-id>/sandbox/` | Everything else, including `/tmp`, the original checkout and all Git metadata |
-| Read | Minimal system files, the worktree, an isolated Git view, supported toolchains, Codex proxy certificates and helper links | The rest of the home directory, the original checkout and shared Git directory, factory records, other runs, the system temporary directories |
-| Network | Package registries, toolchain downloads and selected GitHub hosts, through Codex's network proxy (`ALLOWED_DOMAINS` in `src/execution-policy.ts`) | Any other host, and direct connections that bypass the proxy |
-| Environment | `PATH`, the private `HOME` and `TMPDIR`, locale and Git view settings | Tokens, API keys, `SSH_AUTH_SOCK` and every other caller variable |
+|             | Allowed                                                                                                                                           | Denied                                                                                                                                        |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Write       | The run's worktree, plus a private `HOME` and `TMPDIR` under `runs/<run-id>/sandbox/`                                                             | Everything else, including `/tmp`, the original checkout and all Git metadata                                                                 |
+| Read        | Minimal system files, the worktree, an isolated Git view, supported toolchains, Codex proxy certificates and helper links                         | The rest of the home directory, the original checkout and shared Git directory, factory records, other runs, the system temporary directories |
+| Network     | Package registries, toolchain downloads and selected GitHub hosts, through Codex's network proxy (`ALLOWED_DOMAINS` in `src/execution-policy.ts`) | Any other host, and direct connections that bypass the proxy                                                                                  |
+| Environment | `PATH`, the private `HOME` and `TMPDIR`, locale and Git view settings                                                                             | Tokens, API keys, `SSH_AUTH_SOCK` and every other caller variable                                                                             |
 
 The profile starts from Codex's `:minimal` read access and explicitly denies shared `/private/tmp`. Only the run's workspace, private home and temporary directory are writable. Private files created after startup remain outside the read allowlist.
 

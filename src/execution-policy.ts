@@ -19,14 +19,28 @@ export const PROFILE = "one_piece";
  * web search runs through Codex rather than the sandbox network.
  */
 export const ALLOWED_DOMAINS = [
-  "registry.npmjs.org", "registry.yarnpkg.com", "repo.yarnpkg.com", "nodejs.org",
-  "pypi.org", "files.pythonhosted.org",
-  "crates.io", "index.crates.io", "static.crates.io",
-  "proxy.golang.org", "sum.golang.org",
-  "rubygems.org", "index.rubygems.org",
-  "repo.maven.apache.org", "repo1.maven.org", "services.gradle.org", "plugins.gradle.org",
-  "jsr.io", "deno.land",
-  "github.com", "codeload.github.com", "objects.githubusercontent.com",
+  "registry.npmjs.org",
+  "registry.yarnpkg.com",
+  "repo.yarnpkg.com",
+  "nodejs.org",
+  "pypi.org",
+  "files.pythonhosted.org",
+  "crates.io",
+  "index.crates.io",
+  "static.crates.io",
+  "proxy.golang.org",
+  "sum.golang.org",
+  "rubygems.org",
+  "index.rubygems.org",
+  "repo.maven.apache.org",
+  "repo1.maven.org",
+  "services.gradle.org",
+  "plugins.gradle.org",
+  "jsr.io",
+  "deno.land",
+  "github.com",
+  "codeload.github.com",
+  "objects.githubusercontent.com",
 ];
 
 export class IsolationError extends Error {}
@@ -70,21 +84,42 @@ export type CopyTarget = { path: string; directory: string; head: string };
 
 function inside(parent: string, child: string): boolean {
   const path = relative(parent, child);
-  return path === "" || (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path));
+  return (
+    path === "" ||
+    (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path))
+  );
 }
 
 async function existing(path: string): Promise<string | null> {
-  try { return await realpath(path); } catch { return null; }
+  try {
+    return await realpath(path);
+  } catch {
+    return null;
+  }
 }
 
-const MANAGERS = new Set([".nvm", ".bun", ".volta", ".pyenv", ".rbenv", ".rustup", ".cargo", ".asdf", ".fnm"]);
+const MANAGERS = new Set([
+  ".nvm",
+  ".bun",
+  ".volta",
+  ".pyenv",
+  ".rbenv",
+  ".rustup",
+  ".cargo",
+  ".asdf",
+  ".fnm",
+]);
 
 /**
  * Toolchains installed by version managers in hidden home directories, such as nvm or Bun, stay
  * readable when they are on PATH. A nested `bin` directory brings its installation prefix, which
  * holds the libraries its executables load.
  */
-async function toolchains(path: string, user: string, excluded: readonly string[]) {
+async function toolchains(
+  path: string,
+  user: string,
+  excluded: readonly string[],
+) {
   const readable = new Set<string>();
   for (const entry of path.split(delimiter)) {
     if (!isAbsolute(entry)) continue;
@@ -93,7 +128,8 @@ async function toolchains(path: string, user: string, excluded: readonly string[
     const parts = relative(user, resolved).split(sep);
     if (!MANAGERS.has(parts[0]!) || parts.at(-1) !== "bin") continue;
     const prefix = parts.length > 2 ? dirname(resolved) : resolved;
-    if (!excluded.some(path => inside(path, prefix) || inside(prefix, path))) readable.add(prefix);
+    if (!excluded.some((path) => inside(path, prefix) || inside(prefix, path)))
+      readable.add(prefix);
   }
   return [...readable];
 }
@@ -103,75 +139,144 @@ async function toolchains(path: string, user: string, excluded: readonly string[
  * copy gets its own private home and temporary directory, so nothing the agent left in its
  * sandbox reaches verification.
  */
-export async function preparePolicy(run: ReadyRun, options: PolicyOptions & { copy?: CopyTarget } = {}): Promise<ExecutionPolicy> {
+export async function preparePolicy(
+  run: ReadyRun,
+  options: PolicyOptions & { copy?: CopyTarget } = {},
+): Promise<ExecutionPolicy> {
   const home = await canonical(options.home ?? factoryHome());
-  const directory = options.copy?.directory ?? runPaths(home, run.runId).directory;
+  const directory =
+    options.copy?.directory ?? runPaths(home, run.runId).directory;
   const target = options.copy?.path ?? run.workspace.path;
   const workspace = await realpath(target);
   if (workspace !== target) throw new IsolationError("Invalid workspace path.");
   const sandbox = join(directory, "sandbox");
   const codexConfig = join(directory, "codex-config");
-  for (const path of [sandbox, join(sandbox, "home"), join(sandbox, "tmp"), codexConfig]) {
+  for (const path of [
+    sandbox,
+    join(sandbox, "home"),
+    join(sandbox, "tmp"),
+    codexConfig,
+  ]) {
     await mkdir(path, { recursive: true, mode: 0o700 });
   }
-  const gitView = await createGitView(run, directory, { workTree: workspace, ...(options.copy ? { head: options.copy.head } : {}) });
+  const gitView = await createGitView(run, directory, {
+    workTree: workspace,
+    ...(options.copy ? { head: options.copy.head } : {}),
+  });
   const checkout = await realpath(run.checkout);
   const user = await realpath(options.userHome ?? homedir());
   // Relative entries would resolve inside the repository and could shadow trusted tools.
-  const path = (options.path ?? process.env.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin").split(delimiter).filter(isAbsolute).join(delimiter);
+  const path = (
+    options.path ??
+    process.env.PATH ??
+    "/usr/bin:/bin:/usr/sbin:/sbin"
+  )
+    .split(delimiter)
+    .filter(isAbsolute)
+    .join(delimiter);
   const located = options.codex ?? Bun.which("codex", { PATH: path });
-  if (!located) throw new IsolationError("Codex CLI is not installed or not on PATH. Install it, then resubmit.");
+  if (!located)
+    throw new IsolationError(
+      "Codex CLI is not installed or not on PATH. Install it, then resubmit.",
+    );
   const codex = await realpath(located);
-  const codexHome = await canonical(options.codexHome ?? (process.env.CODEX_HOME || join(user, ".codex")));
+  const codexHome = await canonical(
+    options.codexHome ?? (process.env.CODEX_HOME || join(user, ".codex")),
+  );
 
   // Sandboxed processes trust the network proxy's CA bundle and may call Codex's apply_patch
   // helper links. Neither location holds credentials.
-  const codexSupport = [codexHome, codexConfig].flatMap(base => [join(base, "proxy"), join(base, "tmp", "arg0-macos")]);
+  const codexSupport = [codexHome, codexConfig].flatMap((base) => [
+    join(base, "proxy"),
+    join(base, "tmp", "arg0-macos"),
+  ]);
   const readable = [
-    gitView, ...codexSupport, codex,
-    "/System/Library/OpenSSL/openssl.cnf", "/private/etc/ssl/cert.pem",
-    "/opt/homebrew/bin", "/opt/homebrew/Cellar", "/opt/homebrew/opt",
-    ...await toolchains(path, user, [checkout, home, codexHome]),
+    gitView,
+    ...codexSupport,
+    codex,
+    "/System/Library/OpenSSL/openssl.cnf",
+    "/private/etc/ssl/cert.pem",
+    "/opt/homebrew/bin",
+    "/opt/homebrew/Cellar",
+    "/opt/homebrew/opt",
+    ...(await toolchains(path, user, [checkout, home, codexHome])),
   ];
-  if (readable.some(root => inside(root, checkout) || inside(root, home) || inside(root, user) || inside(checkout, root))) {
+  if (
+    readable.some(
+      (root) =>
+        inside(root, checkout) ||
+        inside(root, home) ||
+        inside(root, user) ||
+        inside(checkout, root),
+    )
+  ) {
     throw new IsolationError("A toolchain overlaps protected storage.");
   }
   return {
-    workspace, home: join(sandbox, "home"), tmp: join(sandbox, "tmp"),
-    gitView, readable, domains: [...ALLOWED_DOMAINS], path, user, codex, codexHome, codexConfig,
+    workspace,
+    home: join(sandbox, "home"),
+    tmp: join(sandbox, "tmp"),
+    gitView,
+    readable,
+    domains: [...ALLOWED_DOMAINS],
+    path,
+    user,
+    codex,
+    codexHome,
+    codexConfig,
   };
 }
 
 /** TOML basic strings accept JSON string escapes. */
 const toml = (value: string) => JSON.stringify(value);
-const table = (entries: [string, string][]) => `{${entries.map(([key, value]) => `${toml(key)}=${value}`).join(", ")}}`;
+const table = (entries: [string, string][]) =>
+  `{${entries.map(([key, value]) => `${toml(key)}=${value}`).join(", ")}}`;
 
 /** Codex configuration overrides that select and define the factory's permission profile. */
 export function policyConfig(policy: ExecutionPolicy): string[] {
   const filesystem: [string, string][] = [
-    [":minimal", toml("read")], [":workspace_roots", toml("write")], ["/private/tmp", toml("deny")],
+    [":minimal", toml("read")],
+    [":workspace_roots", toml("write")],
+    ["/private/tmp", toml("deny")],
   ];
   for (const path of policy.readable) filesystem.push([path, toml("read")]);
-  const roots = table([policy.home, policy.tmp].map(path => [path, "true"]));
-  const domains = table(policy.domains.map(domain => [domain, toml("allow")]));
+  const roots = table([policy.home, policy.tmp].map((path) => [path, "true"]));
+  const domains = table(
+    policy.domains.map((domain) => [domain, toml("allow")]),
+  );
   return [
-    "-c", `default_permissions=${toml(PROFILE)}`,
-    "-c", `permissions.${PROFILE}.filesystem=${table(filesystem)}`,
-    "-c", `permissions.${PROFILE}.workspace_roots=${roots}`,
-    "-c", `permissions.${PROFILE}.network={enabled=true, mode="limited", domains=${domains}}`,
-    "-c", "features.network_proxy=true",
+    "-c",
+    `default_permissions=${toml(PROFILE)}`,
+    "-c",
+    `permissions.${PROFILE}.filesystem=${table(filesystem)}`,
+    "-c",
+    `permissions.${PROFILE}.workspace_roots=${roots}`,
+    "-c",
+    `permissions.${PROFILE}.network={enabled=true, mode="limited", domains=${domains}}`,
+    "-c",
+    "features.network_proxy=true",
   ];
 }
 
 /** The complete environment for sandboxed processes. Nothing else from the caller is passed. */
-export function sandboxEnvironment(policy: ExecutionPolicy): Record<string, string> {
+export function sandboxEnvironment(
+  policy: ExecutionPolicy,
+): Record<string, string> {
   return {
-    PATH: policy.path, HOME: policy.home, TMPDIR: policy.tmp,
-    LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8", TERM: "dumb", NO_COLOR: "1",
+    PATH: policy.path,
+    HOME: policy.home,
+    TMPDIR: policy.tmp,
+    LANG: "en_US.UTF-8",
+    LC_ALL: "en_US.UTF-8",
+    TERM: "dumb",
+    NO_COLOR: "1",
     // npm otherwise searches PATH for sh, including inaccessible ancestor directories.
     npm_config_script_shell: "/bin/sh",
-    GIT_DIR: policy.gitView, GIT_WORK_TREE: policy.workspace, GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1",
+    GIT_DIR: policy.gitView,
+    GIT_WORK_TREE: policy.workspace,
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_CONFIG_NOSYSTEM: "1",
   };
 }
 
@@ -196,8 +301,16 @@ export type RestrictedOptions = {
 /** Codex writes proxy and helper files here. Configuration, rules or hooks would not be the factory's. */
 async function assertNoConfiguration(policy: ExecutionPolicy) {
   const entries = await readdir(policy.codexConfig);
-  if (entries.some(name => /\.(toml|json|rules)$/i.test(name) || ["rules", "hooks", "skills", "plugins"].includes(name))) {
-    throw new IsolationError("The factory's Codex configuration directory contains unexpected configuration.");
+  if (
+    entries.some(
+      (name) =>
+        /\.(toml|json|rules)$/i.test(name) ||
+        ["rules", "hooks", "skills", "plugins"].includes(name),
+    )
+  ) {
+    throw new IsolationError(
+      "The factory's Codex configuration directory contains unexpected configuration.",
+    );
   }
 }
 
@@ -205,29 +318,68 @@ async function assertNoConfiguration(policy: ExecutionPolicy) {
  * Runs a factory-launched command, such as a repository hook or check, under the same
  * permission profile as the agent. Returns the outcome; the caller decides what to keep.
  */
-export async function runRestricted(policy: ExecutionPolicy, command: string[], options: RestrictedOptions = {}): Promise<RestrictedResult> {
+export async function runRestricted(
+  policy: ExecutionPolicy,
+  command: string[],
+  options: RestrictedOptions = {},
+): Promise<RestrictedResult> {
   await assertNoConfiguration(policy);
   const cwd = await realpath(options.cwd ?? policy.workspace);
-  if (!inside(policy.workspace, cwd)) throw new IsolationError("Restricted commands must run inside the workspace.");
-  const env = { ...sandboxEnvironment(policy), ...options.env, CODEX_HOME: policy.codexConfig };
+  if (!inside(policy.workspace, cwd))
+    throw new IsolationError(
+      "Restricted commands must run inside the workspace.",
+    );
+  const env = {
+    ...sandboxEnvironment(policy),
+    ...options.env,
+    CODEX_HOME: policy.codexConfig,
+  };
   let child;
   try {
-    child = spawn([policy.codex, "sandbox", ...policyConfig(policy), "-P", PROFILE, "-C", cwd, "--", ...command], {
-      cwd, env, stdin: "ignore",
-    });
+    child = spawn(
+      [
+        policy.codex,
+        "sandbox",
+        ...policyConfig(policy),
+        "-P",
+        PROFILE,
+        "-C",
+        cwd,
+        "--",
+        ...command,
+      ],
+      {
+        cwd,
+        env,
+        stdin: "ignore",
+      },
+    );
   } catch (error) {
     if (error instanceof RunStopped) throw error;
     throw new IsolationError("Cannot launch the Codex sandbox.");
   }
   let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; terminate(child.pid); }, options.timeoutMs ?? 120_000);
+  const timer = setTimeout(() => {
+    timedOut = true;
+    terminate(child.pid);
+  }, options.timeoutMs ?? 120_000);
   try {
-    const read = options.readOutput ?? ((stream: ReadableStream<Uint8Array>) => new Response(stream).text());
+    const read =
+      options.readOutput ??
+      ((stream: ReadableStream<Uint8Array>) => new Response(stream).text());
     const [stdout, stderr, status] = await Promise.all([
-      read(child.stdout), read(child.stderr), child.exited,
+      read(child.stdout),
+      read(child.stderr),
+      child.exited,
     ]);
     checkpoint();
-    return { status: child.signalCode ? null : status, signal: child.signalCode ?? null, timedOut, stdout, stderr };
+    return {
+      status: child.signalCode ? null : status,
+      signal: child.signalCode ?? null,
+      timedOut,
+      stdout,
+      stderr,
+    };
   } finally {
     clearTimeout(timer);
   }
