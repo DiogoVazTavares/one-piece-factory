@@ -3,6 +3,7 @@
 // signed in with ChatGPT: API keys and other providers are never used.
 import { mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { confirmBun } from "./bun-probe";
 import { confirmIsolation } from "./isolation-probes";
 import { saveStartupDiagnostics, TAIL_LIMIT } from "./startup-diagnostics";
 import {
@@ -471,6 +472,7 @@ export async function runAgent(
   remainingTime(now());
   const { version } = await checkAuthentication(policy);
   await confirmIsolation(policy, run, { home });
+  await confirmBun(policy);
   const requested = {
     ...(await readPreferences(policy.codexHome)),
     ...options.preferences,
