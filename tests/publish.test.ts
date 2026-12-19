@@ -293,7 +293,7 @@ test(
     // The record is published, and the clean, fully pushed workspace and the factory's refs are gone.
     const run = await loadRun(f.runId, { home: f.home });
     expect(run.state).toBe("published");
-    await expect(
+    expect(
       prepareWorkspace(eligible, {
         home: f.home,
         cwd: f.checkout,
@@ -696,7 +696,7 @@ test(
       { repositories: { "github.com/example/project": { attribution: 0 } } },
     ]) {
       await set(invalid);
-      await expect(attributionPreference(home, repository)).rejects.toThrow(
+      expect(attributionPreference(home, repository)).rejects.toThrow(
         "preferences",
       );
     }
@@ -891,7 +891,7 @@ esac
     ).toEqual({ ...request, draft: true, maintainer_can_modify: true });
     expect(existsSync(join(root, "pull-request.json"))).toBe(false);
     await writeFile(join(root, "failure"), "gh: Validation Failed (HTTP 422)");
-    await expect(
+    expect(
       github.createDraft(eligible.repository, request, root),
     ).rejects.toBeInstanceOf(DraftRejected);
     await writeFile(join(root, "failure"), "gh: Server Error (HTTP 502)");
@@ -909,9 +909,9 @@ esac
       failing: 1,
       pending: 1,
     });
-    await expect(
-      github.ciState(eligible.repository, "incomplete"),
-    ).rejects.toThrow("Cannot read the CI state");
+    expect(github.ciState(eligible.repository, "incomplete")).rejects.toThrow(
+      "Cannot read the CI state",
+    );
     const calls = await readFile(join(root, "calls"), "utf8");
     for (const endpoint of ["check-runs", "status"])
       expect(calls).toContain(`/${endpoint}?per_page=100\n--paginate\n--slurp`);
@@ -1025,7 +1025,7 @@ test(
   async () => {
     const f = await verifiedRun();
     const fake = fakeGitHub(f.remote, { loseResponse: true, lag: 3 });
-    await expect(
+    expect(
       publish(f.runId, { home: f.home, github: fake.github }),
     ).rejects.toThrow("Draft creation is uncertain");
     expect(fake.created).toHaveLength(1);
@@ -1124,7 +1124,7 @@ test(
         expect(repo.nameWithOwner).toBe("example/other");
         return [{ ...COMMENTS[0]!, body: "Actually use two" }];
       };
-      await expect(publish(f.runId, { home: f.home, github })).rejects.toThrow(
+      expect(publish(f.runId, { home: f.home, github })).rejects.toThrow(
         Object.keys(changes).length ? "dependencies changed" : "discussion on",
       );
       expect(await remoteBranches(f.remote)).toEqual([

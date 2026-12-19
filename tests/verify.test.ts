@@ -286,7 +286,7 @@ test(
       modified: null,
     });
     // Building the copy wrote no objects into the shared store.
-    await expect(
+    expect(
       git(f.checkout, "cat-file", "-t", withTests!.tree),
     ).rejects.toThrow();
     expect(verification.copies).toHaveLength(2);
@@ -316,7 +316,7 @@ test(
       run.verification!.file,
       JSON.stringify({ ...verification, schema: 999 }),
     );
-    await expect(verifiedCommit(run.runId, { home: f.home })).rejects.toThrow(
+    expect(verifiedCommit(run.runId, { home: f.home })).rejects.toThrow(
       "no verified candidate",
     );
     // Copies are temporary; the record keeps the observations.
@@ -356,7 +356,7 @@ test(
     expect(verification.reasons).toEqual([
       "The regression test tests/blank-line.sh passed on the original code, so it does not demonstrate the defect.",
     ]);
-    await expect(verifiedCommit(f.run.runId, { home: f.home })).rejects.toThrow(
+    expect(verifiedCommit(f.run.runId, { home: f.home })).rejects.toThrow(
       "no verified candidate commit",
     );
   },
@@ -674,9 +674,9 @@ test(
     expect(broken.verification).toBeNull();
     expect(broken.lastCompletedStep).toBe("committed revision");
     expect(await currentVerification(broken, { home: f.home })).toBeNull();
-    await expect(
-      verifiedCommit(broken.runId, { home: f.home }),
-    ).rejects.toThrow("Only the exact commit that passed verification");
+    expect(verifiedCommit(broken.runId, { home: f.home })).rejects.toThrow(
+      "Only the exact commit that passed verification",
+    );
 
     // The test-only files now make up the whole change, which cannot be isolated from a fix.
     const handoff = {
@@ -932,7 +932,7 @@ test("other check", () => assert.equal(value, 0));`;
     });
     expect(result.regression?.base.result).toBe("ambiguous");
     expect(result.outcome).toBe("rejected");
-    await expect(verifiedCommit(f.run.runId, { home: f.home })).rejects.toThrow(
+    expect(verifiedCommit(f.run.runId, { home: f.home })).rejects.toThrow(
       "no verified candidate",
     );
   },

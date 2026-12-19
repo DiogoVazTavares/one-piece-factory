@@ -522,7 +522,7 @@ export async function runAgent(
   let status: number;
   let session: Awaited<ReturnType<typeof readEvents>>;
   try {
-    child.stdin.write(options.prompt);
+    await child.stdin.write(options.prompt);
     await child.stdin.end();
     [stderr, status, session] = await Promise.all([
       diagnosticTail(child.stderr),

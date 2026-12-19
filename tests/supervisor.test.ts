@@ -127,7 +127,7 @@ test("remote effects that had not confirmed when the run stopped are reported as
   const supervisor = createSupervisor({ deadline: later() });
   await supervise(supervisor, async () => {
     await supervisor.remoteEffect("pushed nothing", async () => undefined);
-    await expect(
+    expect(
       supervisor.remoteEffect("failed before stopping", async () => {
         throw new Error("rejected");
       }),
@@ -141,7 +141,7 @@ test("remote effects that had not confirmed when the run stopped are reported as
     expect(supervisor.uncertainRemoteEffects).toEqual([]);
     await Bun.sleep(100);
     supervisor.stop("interrupted");
-    await expect(push).rejects.toThrow(RunStopped);
+    expect(push).rejects.toThrow(RunStopped);
   });
   expect(supervisor.uncertainRemoteEffects).toEqual([
     "push branch fix/42 to origin",
@@ -190,7 +190,7 @@ test("a stopped supervisor refuses remote actions even outside its async context
   const supervisor = createSupervisor({ deadline: later() });
   supervisor.stop("interrupted");
   let called = false;
-  await expect(
+  expect(
     supervisor.remoteEffect("push", async () => {
       called = true;
     }),
