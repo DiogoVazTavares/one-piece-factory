@@ -1,0 +1,7 @@
+include = ["*.py"]
+target-version = "py312"
+extend-exclude = ["acceptance/template"]
+force-exclude = true
+
+[lint]
+select = ["E", "F", "I", "B", "UP"]
