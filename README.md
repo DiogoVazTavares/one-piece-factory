@@ -111,12 +111,24 @@ The factory will use strict TypeScript and Bun for execution, package management
 
 ## Development
 
+Run the same TypeScript, formatting, lint and test checks as the Checks workflow:
+
 ```sh
-bun run typecheck
-bun test
+bun install --frozen-lockfile
+bun run check
 ```
 
-Type checking and tests run independently. The tests exercise installed-style
+Use `bun run format` to apply Prettier formatting. To run the acceptance Python
+checks, install Ruff with Python 3.12 and run:
+
+```sh
+python3.12 -m pip install ruff==0.17.8
+python3.12 -m ruff check acceptance
+python3.12 -m ruff format --check acceptance
+python3.12 -m unittest discover -s acceptance/tests -v
+```
+
+The tests exercise installed-style
 symlinks outside a checkout, invalid input and environment-file isolation with a
 harmless marker in a temporary Git checkout. Run exit codes are 0 for help/version and a
 published draft, 2 for usage errors, 130 for Ctrl+C and 1 for eligibility rejection, existing
