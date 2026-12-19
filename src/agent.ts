@@ -4,6 +4,7 @@
 import { mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { confirmIsolation } from "./isolation-probes";
+import { saveStartupDiagnostics, TAIL_LIMIT } from "./startup-diagnostics";
 import {
   policyConfig,
   sandboxEnvironment,
@@ -85,7 +86,9 @@ async function diagnosticTail(stream: ReadableStream<Uint8Array>) {
   const decoder = new TextDecoder();
   let tail = "";
   for await (const chunk of stream)
-    tail = (tail + decoder.decode(chunk, { stream: true })).slice(-16_384);
+    tail = (tail + decoder.decode(chunk, { stream: true })).slice(
+      -(TAIL_LIMIT + 1),
+    );
   return tail + decoder.decode();
 }
 
@@ -568,6 +571,14 @@ export async function runAgent(
       { mode: 0o600 },
     );
 
+  // Never collect command output from an established session. A logging failure
+  // must not replace the original Codex error or prevent saving the run.
+  const diagnosticsFile =
+    reason && !sessionId
+      ? await saveStartupDiagnostics(directory, stderr, policy.user).catch(
+          () => undefined,
+        )
+      : undefined;
   const record: AgentResult["record"] = {
     sessionId,
     codexVersion: version,
@@ -585,6 +596,7 @@ export async function runAgent(
     usage,
     commands,
     failure: reason,
+    ...(diagnosticsFile && { diagnosticsFile }),
     eventsFile: eventsPath,
     resultFile: result !== null ? join(directory, "result.json") : null,
   };

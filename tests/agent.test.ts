@@ -1,5 +1,5 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,7 @@ import { AgentError, readPreferences, runAgent } from "../src/agent";
 import { IsolationError, preparePolicy } from "../src/execution-policy";
 import { HANDOFF_SCHEMA } from "../src/handoff";
 import { RunStopped } from "../src/supervisor";
+import { sanitizeStartupDiagnostics } from "../src/startup-diagnostics";
 import { loadRun } from "../src/workspace";
 import {
   checkoutState,
@@ -308,6 +309,48 @@ test(
   SLOW,
 );
 
+test("startup diagnostics handle silence, private paths and multibyte tails", () => {
+  const clean = (text: string) =>
+    sanitizeStartupDiagnostics(text, "/Users/example");
+  expect(clean("")).toContain("no diagnostics");
+  const log = clean(
+    "警告\n".repeat(4000) +
+      "Error: cannot load /Users/example/.codex/config.toml\n",
+  );
+  expect(Buffer.byteLength(log)).toBeLessThanOrEqual(16_384);
+  expect(log).toContain("earlier stderr omitted");
+  expect(log).toContain("Error: cannot load ~/.codex/config.toml");
+  expect(log).not.toContain("\ufffd");
+  expect(clean("-----BEGIN PRIVATE KEY-----\nPRIVATE_MATERIAL")).not.toContain(
+    "PRIVATE_",
+  );
+});
+
+test(
+  "an unavailable diagnostic file cannot mask a Codex startup failure",
+  async () => {
+    const f = await fixture({
+      exit: 1,
+      stderr: "Error: failed to load config",
+    });
+    const directory = join(f.home, "runs", f.run.runId, "agent");
+    const path = join(directory, "diagnostics.log");
+    await Bun.write(path, "already exists", { createPath: true });
+    expect(
+      runAgent(f.run.runId, f.policy, {
+        prompt: "work",
+        schema: HANDOFF_SCHEMA,
+        home: f.home,
+      }),
+    ).rejects.toThrow("Codex stopped with an error");
+    expect(await readFile(path, "utf8")).toBe("already exists");
+    const run = await loadRun(f.run.runId, { home: f.home });
+    expect(run.agent?.exit.status).toBe(1);
+    expect(run.agent?.diagnosticsFile).toBeUndefined();
+  },
+  SLOW,
+);
+
 test(
   "reports unusable results, quota exhaustion and failures with factory-written reasons",
   async () => {
@@ -366,6 +409,11 @@ test(
       expect(failure.message).not.toContain("PRIVATE_DIAGNOSTIC");
       const run = await loadRun(f.run.runId, { home: f.home });
       expect(run.agent?.sessionId).toBe(SESSION);
+      expect(
+        existsSync(
+          join(f.home, "runs", f.run.runId, "agent", "diagnostics.log"),
+        ),
+      ).toBe(false);
       expect(run.agent?.failure).toBe(failure.message);
       expect(JSON.stringify(progress)).not.toContain("PRIVATE_DIAGNOSTIC");
       expect(await readFile(run.agent!.eventsFile, "utf8")).not.toContain(

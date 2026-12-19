@@ -238,6 +238,7 @@ if (args[0] === "sandbox") {
 }
 if (args[0] === "exec") {
   const turn = args.includes("resume") ? scenario.resume ?? {} : scenario;
+  if (turn.stderr) writeSync(2, turn.stderr);
   const rollout = join(process.env.CODEX_HOME, "sessions", "2026", "12", "18");
   mkdirSync(rollout, { recursive: true });
   writeFileSync(join(rollout, "rollout-2026-12-18T00-00-00-${SESSION}.jsonl"),

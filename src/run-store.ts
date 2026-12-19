@@ -62,6 +62,8 @@ export type AgentRecord = {
   failure: string | null;
   /** Sanitized event stream and the structured result, inside the run directory. */
   eventsFile: string;
+  /** Private stderr for a failed startup, when available. */
+  diagnosticsFile?: string;
   resultFile: string | null;
 };
 
@@ -390,6 +392,10 @@ function isAgent(value: unknown, directory: string): value is AgentRecord {
     (value.commands === undefined || count(value.commands)) &&
     nullableText(value.failure) &&
     value.eventsFile === join(directory, "events.jsonl") &&
+    (value.diagnosticsFile === undefined ||
+      (value.sessionId === null &&
+        value.failure !== null &&
+        value.diagnosticsFile === join(directory, "diagnostics.log"))) &&
     (value.resultFile === null ||
       value.resultFile === join(directory, "result.json"))
   );

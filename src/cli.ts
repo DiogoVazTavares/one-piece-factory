@@ -342,6 +342,8 @@ async function reportStop(
         ` Uncertain remote effects: ${uncertain.length ? uncertain.join("; ") : "none"}. Record: ${recorded!.recordPath}.`,
     );
   }
+  if (error instanceof ImplementationError && error.diagnosticsFile)
+    diagnostic(`Diagnostics: ${error.diagnosticsFile}`);
   return stop.reason === "interrupted" ? 130 : 1;
 }
 
@@ -479,6 +481,8 @@ export async function main(
         `Run ${error.runId} stopped while ${error.step}: ${error.message}` +
           ` Last completed step: ${error.lastCompletedStep}. Workspace preserved: ${error.workspace}. Record: ${error.recordPath}.`,
       );
+      if (error.diagnosticsFile)
+        diagnostic(`Diagnostics: ${error.diagnosticsFile}`);
       return 1;
     }
     if (error instanceof WorkspaceError) {
