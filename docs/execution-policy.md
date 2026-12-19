@@ -19,6 +19,7 @@ The factory initializes a separate Git directory for the sandbox and fetches onl
 
 ## Codex session
 
+- The factory skips cmux's generated `cmux-cli-shims` directories when locating Codex and building the child `PATH`. These scripts forward to another executable. The sandbox must allow the binary that actually runs the helper. The terminal's own `PATH` stays unchanged.
 - For a standalone installation reached through a symlink, the factory puts the directory of the resolved `codex` binary first on the child process's `PATH`. The read permission stays on the binary itself. This avoids traversing the launcher's symlink chain under Seatbelt without granting access to the rest of the installation.
 - The `codex-helper` probe checks the executable behind the `apply_patch` alias that Codex creates for this sandbox invocation. It runs that target with `--version` inside the sandbox. This catches a blocked helper even when the factory can run Codex outside the sandbox.
 - Before launching, the factory requires `codex login status` to report ChatGPT. It then runs harmless probes in the sandbox and stops if any boundary is not enforced: writes to the checkout, Git directories and `/tmp`, reads of the run record, the checkout's files and known credential files, secret environment variables, an unlisted host and a direct connection. Every expected probe must report exactly one valid observation. Unexpected, missing, malformed or duplicate results stop the run. The factory removes any probe files and temporary ref.

@@ -23,6 +23,7 @@ import {
   checkoutState,
   commit,
   git,
+  installedCodex,
   preparedRun,
   sandboxAvailable,
   type FixtureOptions,
@@ -40,7 +41,7 @@ async function fixture(
   },
 ) {
   const f = await preparedRun(temporary, options);
-  const codex = sandboxAvailable ? Bun.which("codex")! : process.execPath;
+  const codex = sandboxAvailable ? installedCodex! : process.execPath;
   const policy = await preparePolicy(f.run, { home: f.home, codex });
   return { ...f, policy, workspace: f.run.workspace.path };
 }
