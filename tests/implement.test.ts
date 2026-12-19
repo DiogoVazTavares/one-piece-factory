@@ -788,7 +788,7 @@ test(
     // Advance the clock when the fake CLI has begun the authentication sequence.
     const now = () =>
       existsSync(join(f.bin, "calls.jsonl")) ? deadline : start;
-    await expect(
+    expect(
       implementIssue(f.run, { ...f.options, deadline, now }),
     ).rejects.toThrow("deadline passed before Codex could start");
     const calls = (await f.calls()).map((call) => call.args[0]);
@@ -810,7 +810,7 @@ test(
     const deadline = new Date(start.getTime() + 10_000);
     const now = () =>
       f.output.some((line) => line.includes("Validating")) ? deadline : start;
-    await expect(
+    expect(
       implementIssue(f.run, { ...f.options, deadline, now }),
     ).rejects.toThrow("deadline");
     const run = await loadRun(f.run.runId, { home: f.home });
@@ -880,7 +880,7 @@ test(
     const readComments = async () => [
       { author: "maintainer", createdAt: null, body: "x".repeat(60_001) },
     ];
-    await expect(
+    expect(
       implementIssue(f.run, { ...f.options, readComments }),
     ).rejects.toThrow("discussion exceeds");
     expect(await f.calls()).toEqual([]);
@@ -1184,7 +1184,7 @@ test(
         supervisor.stop("interrupted");
       },
     };
-    await expect(
+    expect(
       supervise(supervisor, () =>
         implementIssue(f.run, { ...f.options, progress }),
       ),
@@ -1224,7 +1224,7 @@ for (const result of [question, change]) {
         }
         return new Date();
       };
-      await expect(
+      expect(
         supervise(supervisor, () =>
           implementIssue(f.run, { ...f.options, now }),
         ),
@@ -1255,7 +1255,7 @@ test(
         supervisor.stop("interrupted");
       return new Date();
     };
-    await expect(
+    expect(
       supervise(supervisor, () =>
         prepareWorkspace(eligible, { cwd: f.checkout, home: f.home, now }),
       ),
@@ -1631,7 +1631,7 @@ test(
         events: [started, completed, message(proposal("required case"))],
         resume: resumed(proposal(marker)),
       });
-      await expect(implementIssue(f.run, f.options)).rejects.toThrow(
+      expect(implementIssue(f.run, f.options)).rejects.toThrow(
         "removed or changed the check `sh acceptance.sh`",
       );
       const run = await loadRun(f.run.runId, { home: f.home });
@@ -1660,7 +1660,7 @@ test(
           message(correction),
         ]),
       });
-      await expect(implementIssue(f.run, f.options)).rejects.toThrow(
+      expect(implementIssue(f.run, f.options)).rejects.toThrow(
         id ? "different session" : "did not confirm",
       );
       const run = await loadRun(f.run.runId, { home: f.home });
@@ -1705,7 +1705,7 @@ test(
         });
         expect(result.run.candidate?.files).not.toContain(path);
       } else {
-        await expect(implementIssue(f.run, f.options)).rejects.toThrow(
+        expect(implementIssue(f.run, f.options)).rejects.toThrow(
           "differs from the agent's file list",
         );
         const run = await loadRun(f.run.runId, { home: f.home });

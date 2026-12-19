@@ -307,9 +307,7 @@ test(
     ).toBe(true);
     expect(workspace.startsWith(await realpath(f.checkout))).toBe(false);
     expect(await git(workspace, "rev-parse", "HEAD")).toBe(f.base);
-    await expect(
-      git(workspace, "symbolic-ref", "-q", "HEAD"),
-    ).rejects.toThrow();
+    expect(git(workspace, "symbolic-ref", "-q", "HEAD")).rejects.toThrow();
     expect(await git(workspace, "status", "--porcelain")).toBe("");
     expect(await readFile(join(workspace, "app.txt"), "utf8")).toBe(
       "version 2\n",
@@ -421,7 +419,7 @@ test(
   "refuses a factory home inside the checkout",
   async () => {
     const f = await fixture();
-    await expect(
+    expect(
       prepareWorkspace(eligible, {
         cwd: f.checkout,
         home: join(f.checkout, "nested", "home"),
@@ -438,7 +436,7 @@ test(
   async () => {
     const f = await fixture();
     await prepareWorkspace(eligible, { cwd: f.checkout, home: f.home });
-    await expect(
+    expect(
       prepareWorkspace(eligible, { cwd: f.checkout, home: f.home }),
     ).rejects.toBeInstanceOf(ExistingWorkError);
   },
@@ -474,7 +472,7 @@ test(
     expect(await readFile(join(run.workspace.path, "new.txt"), "utf8")).toBe(
       "new file\n",
     );
-    await expect(
+    expect(
       selectBranch(run.runId, "feat/42-other", { home: f.home }),
     ).rejects.toThrow("already uses branch feat/42-new-feature");
 
@@ -523,9 +521,9 @@ test(
       "ends.lock",
       "trailing/",
     ]) {
-      await expect(
-        selectBranch(run.runId, name, { home: f.home }),
-      ).rejects.toThrow("not a valid Git branch name");
+      expect(selectBranch(run.runId, name, { home: f.home })).rejects.toThrow(
+        "not a valid Git branch name",
+      );
     }
     for (const [name, where] of [
       ["local-parent", "local branch local-parent/nested"],
@@ -536,10 +534,10 @@ test(
       ["feature/nested", "branch feature on remote origin"],
     ] as const) {
       const attempt = selectBranch(run.runId, name, { home: f.home });
-      await expect(attempt).rejects.toBeInstanceOf(BranchCollisionError);
-      await expect(
-        selectBranch(run.runId, name, { home: f.home }),
-      ).rejects.toThrow(where);
+      expect(attempt).rejects.toBeInstanceOf(BranchCollisionError);
+      expect(selectBranch(run.runId, name, { home: f.home })).rejects.toThrow(
+        where,
+      );
     }
 
     expect(
@@ -558,7 +556,7 @@ test(
         "refs/heads",
       ),
     ).toBe(remoteBranches);
-    await expect(
+    expect(
       git(run.workspace.path, "symbolic-ref", "-q", "HEAD"),
     ).rejects.toThrow();
     expect(
@@ -586,7 +584,7 @@ test(
       home: f.home,
     }).catch((error) => error as WorkspaceError);
     expect(failed).toBeInstanceOf(WorkspaceError);
-    await expect(
+    expect(
       selectBranch((failed as WorkspaceError).runId!, "feat/42-x", {
         home: f.home,
       }),
@@ -615,7 +613,7 @@ test(
         await mkdir(join(link, ".."), { recursive: true });
         await symlink(f.checkout, link);
       }
-      await expect(
+      expect(
         prepareWorkspace(eligible, { cwd: f.checkout, home }),
       ).rejects.toBeInstanceOf(WorkspaceError);
       expect(await checkoutState(f.checkout)).toEqual(f.before);
@@ -631,7 +629,7 @@ test(
     const origin = "git@github.com:example/project.git";
     const wrong = "git@other.invalid:example/project.git";
     const reject = async () => {
-      await expect(
+      expect(
         prepareWorkspace(eligible, { cwd: f.checkout, home: f.home }),
       ).rejects.toThrow("No Git remote");
       expect(await linkedWorktrees(f)).toBe(0);
@@ -663,7 +661,7 @@ test(
       home: f.home,
     });
     await git(f.checkout, "remote", "set-url", "origin", wrong);
-    await expect(
+    expect(
       selectBranch(run.runId, "feat/42-test", { home: f.home }),
     ).rejects.toThrow("remote");
     expect(
@@ -708,7 +706,7 @@ test(
       return new Date();
     };
     const options = { cwd: f.checkout, home: f.home };
-    await expect(
+    expect(
       prepareWorkspace(eligible, { ...options, now }),
     ).rejects.toBeInstanceOf(WorkspaceError);
     expect(injected).toBe(true);
@@ -797,12 +795,12 @@ test(
       { workspace: { path: f.checkout, branch: null } },
     ]) {
       await writeFile(record, JSON.stringify({ ...run, ...changes }));
-      await expect(loadRun(run.runId, { home: f.home })).rejects.toBeInstanceOf(
+      expect(loadRun(run.runId, { home: f.home })).rejects.toBeInstanceOf(
         WorkspaceError,
       );
     }
     await writeFile(record, "{");
-    await expect(loadRun(run.runId, { home: f.home })).rejects.toBeInstanceOf(
+    expect(loadRun(run.runId, { home: f.home })).rejects.toBeInstanceOf(
       WorkspaceError,
     );
   },

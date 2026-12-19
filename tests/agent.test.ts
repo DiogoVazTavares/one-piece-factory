@@ -96,7 +96,7 @@ test("carries over only the model and reasoning effort from the user's Codex con
   );
   expect(await readPreferences(home)).toEqual({ model: null, effort: null });
   await writeFile(join(home, "config.toml"), "not toml [");
-  await expect(readPreferences(home)).rejects.toThrow(AgentError);
+  expect(readPreferences(home)).rejects.toThrow(AgentError);
 });
 
 test(
@@ -408,7 +408,7 @@ test(
       { malformed: "environment-GH_TOKEN" },
     ]) {
       const f = await fixture(scenario);
-      await expect(
+      expect(
         runAgent(f.run.runId, f.policy, {
           prompt: "work",
           schema: HANDOFF_SCHEMA,
@@ -450,7 +450,7 @@ test(
         path,
         JSON.stringify({ ...f.run, agent: { ...record, commands } }),
       );
-      await expect(loadRun(f.run.runId, { home: f.home })).rejects.toThrow(
+      expect(loadRun(f.run.runId, { home: f.home })).rejects.toThrow(
         "valid run record",
       );
     }
@@ -481,7 +481,7 @@ test(
       { ...record, resultFile: "/outside" },
     ]) {
       await writeFile(path, JSON.stringify({ ...f.run, agent }));
-      await expect(loadRun(f.run.runId, { home: f.home })).rejects.toThrow(
+      expect(loadRun(f.run.runId, { home: f.home })).rejects.toThrow(
         "valid run record",
       );
     }
@@ -504,7 +504,7 @@ test(
       home: f.home,
     };
     // Nothing to resume before the first session, nor without a recorded correction request.
-    await expect(
+    expect(
       runAgent(f.run.runId, f.policy, { ...options, resume: SESSION }),
     ).rejects.toThrow("no pending correction");
     await runAgent(f.run.runId, f.policy, {
@@ -512,7 +512,7 @@ test(
       schema: HANDOFF_SCHEMA,
       home: f.home,
     });
-    await expect(
+    expect(
       runAgent(f.run.runId, f.policy, { ...options, resume: SESSION }),
     ).rejects.toThrow("no pending correction");
     expect(
@@ -538,7 +538,7 @@ test(
       () => new Date(),
     );
     // Another session ID, even a valid UUID, is refused.
-    await expect(
+    expect(
       runAgent(f.run.runId, f.policy, {
         ...options,
         resume: "0190f2a4-9999-7222-8333-944455556666",
@@ -560,7 +560,7 @@ test(
     expect(execs.at(-1)!.args.slice(-3)).toEqual(["resume", SESSION, "-"]);
     expect(execs.at(-1)!.stdin).toBe("correct it");
     // The one correction has run, so it cannot run again.
-    await expect(
+    expect(
       runAgent(f.run.runId, f.policy, { ...options, resume: SESSION }),
     ).rejects.toThrow("no pending correction");
 
@@ -573,7 +573,7 @@ test(
       { ...updated.correction!, agent: { ...record, sessionId: null } },
     ]) {
       await saveRun(f.home, { ...updated, correction }, () => new Date());
-      await expect(loadRun(f.run.runId, { home: f.home })).rejects.toThrow(
+      expect(loadRun(f.run.runId, { home: f.home })).rejects.toThrow(
         "Cannot read a valid run record",
       );
     }

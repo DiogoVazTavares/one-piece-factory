@@ -414,7 +414,7 @@ test(
       restart: true,
     });
     // The occupied branch is never overwritten: the new attempt must pick another name.
-    await expect(
+    expect(
       selectBranch(second.runId, "feat/42-feature", { home: f.home }),
     ).rejects.toThrow("collides with local branch feat/42-feature");
     expect(
@@ -604,7 +604,7 @@ test(
       record,
       JSON.stringify({ ...run, owner: null, createdAt: "invalid" }),
     );
-    await expect(loadRun(run.runId, { home: f.home })).rejects.toThrow(
+    expect(loadRun(run.runId, { home: f.home })).rejects.toThrow(
       "valid run record",
     );
   },

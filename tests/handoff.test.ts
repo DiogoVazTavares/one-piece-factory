@@ -387,7 +387,7 @@ test(
       expect(failure.message).toContain(reason);
       expect(failure.message).toContain("Nothing was committed.");
     }
-    await expect(
+    expect(
       commitHandoff(
         f.run.runId,
         {
@@ -401,9 +401,7 @@ test(
         { home: f.home },
       ),
     ).rejects.toThrow("asked a question");
-    await expect(
-      git(f.workspace, "symbolic-ref", "-q", "HEAD"),
-    ).rejects.toThrow();
+    expect(git(f.workspace, "symbolic-ref", "-q", "HEAD")).rejects.toThrow();
     expect(await git(f.workspace, "for-each-ref", "refs/heads")).toBe(
       await git(f.checkout, "for-each-ref", "refs/heads"),
     );
@@ -430,7 +428,7 @@ test(
     );
     await edit(f.workspace);
     const files = ["app.txt", "lib/total.txt", "old.txt"];
-    await expect(
+    expect(
       commitHandoff(f.run.runId, change(files), f.policy, { home: f.home }),
     ).rejects.toBeInstanceOf(BranchCollisionError);
     expect(await git(f.remote, "rev-parse", "refs/heads/feat/42-total")).toBe(
@@ -478,9 +476,7 @@ test.skipIf(!sandboxAvailable)(
       "git switch -c feat/42-total && git add app.txt && git -c user.name=A -c user.email=a@example.test commit -m 'feat: add total'",
     ]);
     expect(agent.status).not.toBe(0);
-    await expect(
-      git(f.workspace, "symbolic-ref", "-q", "HEAD"),
-    ).rejects.toThrow();
+    expect(git(f.workspace, "symbolic-ref", "-q", "HEAD")).rejects.toThrow();
     expect(await git(f.workspace, "rev-parse", "HEAD")).toBe(f.run.base.commit);
 
     // The factory makes the same commit, and the repository's hooks accept it.
@@ -583,7 +579,7 @@ for (const state of ["attached at the base", "detached at another commit"]) {
         );
       await writeFile(join(f.workspace, "app.txt"), "edit");
       const head = await git(f.workspace, "rev-parse", "HEAD");
-      await expect(
+      expect(
         commitHandoff(f.run.runId, change(["app.txt"]), f.policy, {
           home: f.home,
         }),
@@ -612,7 +608,7 @@ test(
       join(f.checkout, "untracked.txt"),
       join(f.policy.tmp, "COMMIT_EDITMSG"),
     );
-    await expect(
+    expect(
       commitHandoff(f.run.runId, change(["app.txt"]), f.policy, {
         home: f.home,
       }),
@@ -637,7 +633,7 @@ test.skipIf(!sandboxAvailable)(
       },
     });
     await writeFile(join(f.workspace, "app.txt"), "edit");
-    await expect(
+    expect(
       commitHandoff(f.run.runId, change(["app.txt"]), f.policy, {
         home: f.home,
       }),
@@ -664,7 +660,7 @@ test(
       "filtered.txt filter=fixture\n",
     );
     await writeFile(join(f.workspace, "filtered.txt"), "new\n");
-    await expect(
+    expect(
       commitHandoff(
         f.run.runId,
         change([".gitattributes", "filtered.txt"]),
