@@ -4,7 +4,15 @@
 // the same profile to `codex exec` and to `codex sandbox`, so both paths get identical limits.
 import { mkdir, readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
+import {
+  basename,
+  delimiter,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  sep,
+} from "node:path";
 import { createGitView } from "./git-view";
 import { canonical, factoryHome, runPaths, type ReadyRun } from "./run-store";
 import { checkpoint, RunStopped, spawn, terminate } from "./supervisor";
@@ -134,6 +142,21 @@ async function toolchains(
   return [...readable];
 }
 
+/** Relative entries can resolve inside the workspace. cmux's generated
+ * launchers are scripts, so realpath would allowlist the wrapper while its
+ * helper runs a different executable. Use the underlying installation. */
+export function sandboxSearchPath(
+  path = process.env.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin",
+) {
+  return path
+    .split(delimiter)
+    .filter(
+      (entry) =>
+        isAbsolute(entry) && !entry.split(sep).includes("cmux-cli-shims"),
+    )
+    .join(delimiter);
+}
+
 /**
  * The policy for the run's worktree or, with `copy`, for a clean copy the factory verifies. A
  * copy gets its own private home and temporary directory, so nothing the agent left in its
@@ -165,21 +188,26 @@ export async function preparePolicy(
   });
   const checkout = await realpath(run.checkout);
   const user = await realpath(options.userHome ?? homedir());
-  // Relative entries would resolve inside the repository and could shadow trusted tools.
-  const path = (
-    options.path ??
-    process.env.PATH ??
-    "/usr/bin:/bin:/usr/sbin:/sbin"
-  )
-    .split(delimiter)
-    .filter(isAbsolute)
-    .join(delimiter);
+  const path = sandboxSearchPath(options.path);
   const located = options.codex ?? Bun.which("codex", { PATH: path });
   if (!located)
     throw new IsolationError(
       "Codex CLI is not installed or not on PATH. Install it, then resubmit.",
     );
   const codex = await realpath(located);
+  // A standalone install can point through both a launcher and a "current"
+  // symlink. Seatbelt permits the executable but can deny either link. Keep
+  // PATH lookups on the same binary as the absolute launch, without granting
+  // read access to either installation directory.
+  let sandboxPath = path;
+  if (located !== codex && basename(codex) === "codex") {
+    const bin = dirname(codex);
+    if (bin.includes(delimiter))
+      throw new IsolationError(
+        "The Codex installation path contains a PATH separator.",
+      );
+    sandboxPath = [bin, path].filter(Boolean).join(delimiter);
+  }
   const codexHome = await canonical(
     options.codexHome ?? (process.env.CODEX_HOME || join(user, ".codex")),
   );
@@ -219,7 +247,7 @@ export async function preparePolicy(
     gitView,
     readable,
     domains: [...ALLOWED_DOMAINS],
-    path,
+    path: sandboxPath,
     user,
     codex,
     codexHome,

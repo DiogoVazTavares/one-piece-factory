@@ -11,6 +11,7 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import type { EligibleIssue } from "../src/eligibility";
+import { sandboxSearchPath } from "../src/execution-policy";
 import { prepareWorkspace } from "../src/workspace";
 
 export const url = "https://github.com/example/project";
@@ -32,8 +33,9 @@ export async function git(cwd: string, ...args: string[]) {
 }
 
 /** Seatbelt enforcement needs macOS and the installed Codex CLI. */
+export const installedCodex = Bun.which("codex", { PATH: sandboxSearchPath() });
 export const sandboxAvailable =
-  process.platform === "darwin" && Bun.which("codex") !== null;
+  process.platform === "darwin" && installedCodex !== null;
 
 export async function commit(
   cwd: string,
@@ -227,7 +229,7 @@ if (args[0] === "sandbox") {
     process.exit(child.exitCode ?? 1);
   }
   // Reports enforced boundaries, except any hole the scenario opens.
-  const allowed = ["workspace-write", "private-tmp-write", "git-read", ...(scenario.holes ?? [])];
+  const allowed = ["workspace-write", "private-tmp-write", "git-read", "codex-helper", ...(scenario.holes ?? [])];
   for (const [,name] of script.matchAll(/^probe (\\S+) /gm)) {
     if (name === scenario.omit) continue;
     const line = name + (allowed.includes(name) ? " allowed" : " denied");

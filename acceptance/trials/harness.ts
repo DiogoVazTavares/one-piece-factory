@@ -8,6 +8,7 @@ import { chmod, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { sandboxSearchPath } from "../../src/execution-policy";
 import { publicEvidence } from "./evidence";
 import { integrity, type Snapshot } from "./integrity";
 import { TRIALS } from "./scenarios";
@@ -688,9 +689,9 @@ async function prepare(
     await run(["gh", "repo", "clone", repo, maintainer]);
     await identify(maintainer);
   }
-  const realCodex = await run(["/bin/sh", "-c", "command -v codex"]).then(
-    (result) => result.stdout,
-  );
+  const realCodex = Bun.which("codex", { PATH: sandboxSearchPath() });
+  if (!realCodex)
+    throw new Error("Cannot find the Codex installation on PATH.");
   const realGh = await run(["/bin/sh", "-c", "command -v gh"]).then(
     (result) => result.stdout,
   );
