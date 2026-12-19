@@ -4,7 +4,15 @@
 // the same profile to `codex exec` and to `codex sandbox`, so both paths get identical limits.
 import { mkdir, readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
+import {
+  basename,
+  delimiter,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  sep,
+} from "node:path";
 import { createGitView } from "./git-view";
 import { canonical, factoryHome, runPaths, type ReadyRun } from "./run-store";
 import { checkpoint, RunStopped, spawn, terminate } from "./supervisor";
@@ -180,6 +188,19 @@ export async function preparePolicy(
       "Codex CLI is not installed or not on PATH. Install it, then resubmit.",
     );
   const codex = await realpath(located);
+  // A standalone install can point through both a launcher and a "current"
+  // symlink. Seatbelt permits the executable but can deny either link. Keep
+  // PATH lookups on the same binary as the absolute launch, without granting
+  // read access to either installation directory.
+  let sandboxPath = path;
+  if (located !== codex && basename(codex) === "codex") {
+    const bin = dirname(codex);
+    if (bin.includes(delimiter))
+      throw new IsolationError(
+        "The Codex installation path contains a PATH separator.",
+      );
+    sandboxPath = [bin, path].filter(Boolean).join(delimiter);
+  }
   const codexHome = await canonical(
     options.codexHome ?? (process.env.CODEX_HOME || join(user, ".codex")),
   );
@@ -219,7 +240,7 @@ export async function preparePolicy(
     gitView,
     readable,
     domains: [...ALLOWED_DOMAINS],
-    path,
+    path: sandboxPath,
     user,
     codex,
     codexHome,

@@ -227,7 +227,7 @@ if (args[0] === "sandbox") {
     process.exit(child.exitCode ?? 1);
   }
   // Reports enforced boundaries, except any hole the scenario opens.
-  const allowed = ["workspace-write", "private-tmp-write", "git-read", ...(scenario.holes ?? [])];
+  const allowed = ["workspace-write", "private-tmp-write", "git-read", "codex-helper", ...(scenario.holes ?? [])];
   for (const [,name] of script.matchAll(/^probe (\\S+) /gm)) {
     if (name === scenario.omit) continue;
     const line = name + (allowed.includes(name) ? " allowed" : " denied");

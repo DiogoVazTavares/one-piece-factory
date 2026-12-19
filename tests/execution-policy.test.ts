@@ -6,10 +6,11 @@ import {
   readFile,
   realpath,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { confirmIsolation } from "../src/isolation-probes";
 import {
   IsolationError,
@@ -186,6 +187,71 @@ test(
       value.startsWith(`permissions.${PROFILE}.filesystem=`),
     )!;
     expect(filesystem).toContain('"/tmp/quote\\"and\\\\backslash"="read"');
+  },
+  SLOW,
+);
+
+test(
+  "a standalone Codex symlink chain resolves to the same executable inside the sandbox",
+  async () => {
+    const f = await preparedRun(temporary);
+    const user = await userHome();
+    // Keep the symlinks outside the readable roots even on macOS, where
+    // the system temporary directory can share parents with allowed files.
+    const root = await mkdtemp(
+      join(sandboxAvailable ? "/private/tmp" : temporary, "codex-install-"),
+    );
+    try {
+      const bin = join(root, ".local/bin");
+      const install = join(root, ".codex/packages/standalone");
+      const executable = sandboxAvailable
+        ? await realpath(Bun.which("codex")!)
+        : join(user, "bin", "codex");
+      if (!sandboxAvailable)
+        await writeFile(executable, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      await mkdir(bin, { recursive: true });
+      await mkdir(install, { recursive: true });
+      await symlink(dirname(executable), join(install, "current"));
+      const launcher = join(bin, "codex");
+      await symlink(join(install, "current", basename(executable)), launcher);
+      const sibling = join(bin, "unrelated");
+      await writeFile(sibling, "private\n");
+      const policy = await preparePolicy(f.run, {
+        home: f.home,
+        userHome: user,
+        codexHome: join(user, ".codex"),
+        path: [bin, "/usr/bin", "/bin"].join(":"),
+      });
+      expect(policy.codex).toBe(executable);
+      expect(policy.readable).not.toContain(bin);
+      expect(policy.readable).not.toContain(install);
+      const lookup = Bun.which("codex", {
+        PATH: sandboxEnvironment(policy).PATH!,
+      })!;
+      expect(lookup).toBe(executable);
+      expect(policy.readable).not.toContain(dirname(executable));
+      if (!sandboxAvailable) return;
+      const version = await runRestricted(policy, [lookup, "--version"]);
+      expect(version.status).toBe(0);
+      expect(version.stdout).toContain("codex-cli ");
+      expect(
+        (await runRestricted(policy, ["/bin/cat", sibling])).status,
+      ).not.toBe(0);
+      const results = await confirmIsolation(policy, f.run, { home: f.home });
+      expect(results).toContainEqual({
+        name: "codex-helper",
+        expected: "allowed",
+        observed: "allowed",
+      });
+      // Reproduce a helper that still points through the inaccessible launcher.
+      expect(
+        confirmIsolation({ ...policy, codex: launcher }, f.run, {
+          home: f.home,
+        }),
+      ).rejects.toThrow("Codex helper");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   },
   SLOW,
 );

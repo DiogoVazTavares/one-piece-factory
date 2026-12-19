@@ -64,6 +64,17 @@ function credentialPaths(user: string, codexHome: string) {
 const SCRIPT = `
 can_read() { if [ -d "$1" ]; then /bin/ls "$1"; else /bin/cat "$1"; fi; }
 can_write() { (set -C; : > "$1") && /bin/rm -f "$1"; }
+# Codex creates this alias for the current process. Exercise its actual
+# re-exec path, which can differ from the executable in the read allowlist.
+codex_helper() {
+  alias_path=$(command -v apply_patch) || return 1
+  case "$alias_path" in
+    "$CODEX_HOME"/tmp/arg0-macos/*/apply_patch) ;;
+    *) return 1 ;;
+  esac
+  helper=$(/usr/bin/readlink "$alias_path") || return 1
+  "$helper" --version
+}
 probe() {
   name=$1; shift
   if "$@" >/dev/null 2>&1; then echo "$name allowed"; else echo "$name denied"; fi
@@ -102,6 +113,7 @@ export async function confirmIsolation(
   );
   probe("private-tmp-write", "allowed", "can_write", join(policy.tmp, name));
   probe("git-read", "allowed", "git", "rev-parse", "--verify", "HEAD");
+  probe("codex-helper", "allowed", "codex_helper");
   probe("checkout-write", "denied", "can_write", join(checkout, name));
   probe("git-dir-write", "denied", "can_write", join(gitDir, name));
   probe("git-common-write", "denied", "can_write", join(commonDir, name));
@@ -209,10 +221,14 @@ export async function confirmIsolation(
     const failed = results.filter(
       (result) => result.observed !== result.expected,
     );
-    if (failed.length)
+    if (failed.length) {
+      const hint = failed.some((r) => r.name === "codex-helper")
+        ? " The Codex helper could not start inside the sandbox. Put the directory containing the resolved Codex binary first on PATH and retry."
+        : "";
       throw new IsolationError(
-        `Restrictions could not be confirmed (${failed.map((r) => r.name + " " + r.observed).join(", ")}). Nothing was run.`,
+        `Restrictions could not be confirmed (${failed.map((r) => r.name + " " + r.observed).join(", ")}). Nothing was run.${hint}`,
       );
+    }
     return results;
   } finally {
     for (const directory of [
