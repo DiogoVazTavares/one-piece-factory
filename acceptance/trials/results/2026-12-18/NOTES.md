@@ -11,7 +11,7 @@ These are maintainer-side observations to read alongside [SUMMARY.md](SUMMARY.md
 | `calculation`, `feature` | One verified draft each, correctly published. Cleanup then kept the workspace because tests had left ignored `__pycache__/` directories, and reported it as "changes that were not published". | [#33](https://github.com/DiogoVazTavares/one-piece-factory/issues/33) | [#36](https://github.com/DiogoVazTavares/one-piece-factory/pull/36) |
 | `ambiguous` | The agent asked one clear question and left every change field empty. It also listed one `evidence` entry. `parseHandoff` rejected the question, the run failed and the question was never shown. | [#34](https://github.com/DiogoVazTavares/one-piece-factory/issues/34) | [#35](https://github.com/DiogoVazTavares/one-piece-factory/pull/35) |
 
-The cancellation log shows Codex finished at 00:36 and the CLI received SIGINT at 00:44 while running a verification check. This pass establishes cancellation during verification only. The updated harness requires a live Codex PID at interruption and checks that the same process stopped. That stronger live trial remains unrun.
+The cancellation log shows Codex finished at 00:36 and the CLI received SIGINT at 00:44 while running a verification check. This pass establishes cancellation during verification only. The updated harness requires a live Codex PID at interruption and checks that the same process stopped. The [December 19 live rerun](../2026-12-19/SUMMARY.md) passed all 10 assertions. SIGINT reached the CLI while Codex was running, before any candidate or verification existed.
 
 Both fixes were rerun live after merging. See [Rerun after #35 and #36](#rerun-after-35-and-36).
 
