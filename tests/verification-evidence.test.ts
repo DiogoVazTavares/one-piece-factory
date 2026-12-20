@@ -198,6 +198,126 @@ test("acceptance needs a positive result for its selected test, while compilatio
   ).toBe("passed");
 });
 
+function bunFailure(path: string, duration: string) {
+  return [
+    "bun test v1.3.10 (30e609e0)",
+    "",
+    "tests/implement.test.ts:",
+    `EPERM: operation not permitted, mkdtemp '${path}'`,
+    `    path: "${path}",`,
+    "(fail) creates a temporary worktree [0.12ms]",
+    "",
+    " 0 pass",
+    " 1 fail",
+    `Ran 1 test across 1 file. [${duration}]`,
+    "",
+  ].join("\n");
+}
+
+test.each([
+  "/tmp",
+  "/private/tmp",
+  "/var/folders/2b/pgk9yqvx0nz8/T",
+  "/private/var/folders/2b/pgk9yqvx0nz8/T",
+  "<private-tmp>",
+])(
+  "ignores mkdtemp suffixes under %s and Bun timings for comparison",
+  (root) => {
+    const candidate = {
+      status: 1,
+      timedOut: false,
+      output: bunFailure(`${root}/one-piece-implement-ZDgLhS`, "27.00ms"),
+    };
+    const base = {
+      ...candidate,
+      output: bunFailure(`${root}/one-piece-implement-7waAN1`, "25.00ms"),
+    };
+    expect(compareFailure(candidate, base, "failed")).toBe("same-failure");
+    expect(
+      compareFailure(
+        candidate,
+        { ...base, output: base.output.replace("[0.12ms]", "[0.24ms]") },
+        "failed",
+      ),
+    ).toBe("same-failure");
+  },
+);
+
+test("recognizes single-case mkdtemp suffixes but preserves unrelated paths", () => {
+  const observation = (suffix: string) => ({
+    status: 1,
+    timedOut: false,
+    output: bunFailure(`/tmp/one-piece-implement-${suffix}`, "27.00ms"),
+  });
+  const candidate = observation("abcdef");
+  const base = observation("7waAN1");
+  expect(compareFailure(candidate, base, "failed")).toBe("same-failure");
+  const repeated = { ...candidate, output: candidate.output.repeat(2) };
+  const distinct = {
+    ...base,
+    output: base.output + observation("ABCDEF").output,
+  };
+  expect(compareFailure(repeated, distinct, "failed")).toBe(
+    "different-failure",
+  );
+  const inconsistent = base.output.replace('7waAN1"', 'ABC123"');
+  expect(
+    compareFailure(candidate, { ...base, output: inconsistent }, "failed"),
+  ).toBe("different-failure");
+});
+
+test("keeps meaningful diagnostic differences even when Bun timings differ", () => {
+  const candidate = {
+    status: 1,
+    timedOut: false,
+    output: bunFailure("/tmp/one-piece-implement-ZDgLhS", "27.00ms"),
+  };
+  const base = {
+    ...candidate,
+    output: bunFailure("/tmp/one-piece-implement-7waAN1", "25.00ms"),
+  };
+  expect(compareFailure(candidate, { ...base, status: 2 }, "failed")).toBe(
+    "different-failure",
+  );
+  for (const [before, after] of [
+    ["EPERM", "EACCES"],
+    ["creates a temporary worktree", "opens a temporary worktree"],
+    ["Ran 1 test", "Ran 2 tests"],
+    ["across 1 file", "across 2 files"],
+    ["one-piece-implement", "one-piece-verify"],
+  ] as const) {
+    expect(
+      compareFailure(
+        candidate,
+        { ...base, output: base.output.replaceAll(before, after) },
+        "failed",
+      ),
+    ).toBe("different-failure");
+  }
+});
+
+test.each([
+  [
+    "/work/tmp/one-piece-implement-ZDgLhS",
+    "/work/tmp/one-piece-implement-7waAN1",
+  ],
+  [
+    "AssertionError: expected /tmp/export-v1beta",
+    "AssertionError: expected /tmp/export-v2beta",
+  ],
+  ["/tmp/build-output", "/tmp/build-source"],
+  ["/tmp/build-aBcD12/file.ts", "/tmp/build-1BaC23/file.ts"],
+  ["AssertionError: expected 27", "AssertionError: expected 25"],
+  ["AssertionError: expected [27.00ms]", "AssertionError: expected [25.00ms]"],
+  ["1 failed in 0.27s", "1 failed in 0.25s"],
+  ["  duration_ms: 27", "  duration_ms: 25"],
+])("keeps %j and %j distinct", (output, baseOutput) => {
+  const candidate = { status: 1, timedOut: false, output };
+  expect(
+    compareFailure(candidate, { ...candidate, output: baseOutput }, "failed"),
+  ).toBe("different-failure");
+});
+
 test("timeouts, signals and partial diagnostics cannot establish a pre-existing failure", () => {
   const candidate = { status: 1, timedOut: false, output: "broken" };
   const timeout = { status: null, timedOut: true, output: "" };
@@ -220,17 +340,33 @@ test("timeouts, signals and partial diagnostics cannot establish a pre-existing 
   expect(
     compareFailure(candidate, { ...candidate, output: "unrelated" }, "failed"),
   ).toBe("different-failure");
-  for (const output of ["", "…common tail"]) {
+  expect(
+    compareFailure({ ...candidate, timedOut: true }, candidate, "failed"),
+  ).toBe("inconclusive");
+  for (const output of ["", " \n\t", "…common tail"]) {
     const observation = { ...candidate, output };
     expect(compareFailure(observation, observation, "failed")).toBe(
       "inconclusive",
     );
+    expect(compareFailure(observation, candidate, "failed")).toBe(
+      "inconclusive",
+    );
+    expect(compareFailure(candidate, observation, "failed")).toBe(
+      "inconclusive",
+    );
   }
+  expect(
+    compareFailure(
+      candidate,
+      { ...candidate, output: "…tail", status: 2 },
+      "failed",
+    ),
+  ).toBe("inconclusive");
 });
 
 test("bounded capture reads split UTF-8 markers, scans past the tail and drains oversized lines", async () => {
   const observer = observeTests("imports café", "1 !== 0");
-  const read = captureOutput(observer);
+  const capture = captureOutput(observer);
   const bytes = new TextEncoder().encode("✖ imports café\n1 !== 0\n");
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -240,16 +376,31 @@ test("bounded capture reads split UTF-8 markers, scans past the tail and drains 
       controller.close();
     },
   });
-  const tail = await read(stream);
+  const tail = await capture.read(stream);
+  expect(capture.truncated).toBe(true);
   expect(tail.length).toBeLessThanOrEqual(8192);
   expect(tail).not.toContain("imports café");
   expect(classifyBase({ status: 1, timedOut: false }, observer.signs)).toBe(
     "reproduced",
   );
-  const long = await read(new Blob(["x".repeat(1_000_000), "\ndone"]).stream());
+  const long = await capture.read(
+    new Blob(["x".repeat(1_000_000), "\ndone"]).stream(),
+  );
   expect(long.endsWith("done")).toBe(true);
   expect(long.length).toBeLessThanOrEqual(8192);
   expect(classifyBase({ status: 1, timedOut: false }, observer.signs)).toBe(
     "ambiguous",
   );
+});
+
+test("capture distinguishes a full buffer from output cut short on either stream", async () => {
+  const capture = captureOutput();
+  const complete = "x".repeat(8192);
+  expect(await capture.read(new Blob([complete]).stream())).toBe(complete);
+  expect(capture.truncated).toBe(false);
+  await Promise.all([
+    capture.read(new Blob(["discarded", complete]).stream()),
+    capture.read(new Blob(["short stderr"]).stream()),
+  ]);
+  expect(capture.truncated).toBe(true);
 });

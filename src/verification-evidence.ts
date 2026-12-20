@@ -92,12 +92,15 @@ const TAIL = 8192;
 /** Drain both pipes concurrently. Bound the partial line even if output never
  * contains a newline. An oversized line makes test evidence inconclusive. */
 export function captureOutput(observer?: ReturnType<typeof observeTests>) {
-  return async (stream: ReadableStream<Uint8Array>) => {
+  let truncated = false;
+  async function read(stream: ReadableStream<Uint8Array>) {
     const decoder = new TextDecoder();
     let tail = "";
     let partial = "";
     function consume(chunk: string) {
-      tail = (tail + chunk).slice(-TAIL);
+      const output = tail + chunk;
+      truncated ||= output.length > TAIL;
+      tail = output.slice(-TAIL);
       if (!observer || observer.signs.incomplete) return;
       const lines = (partial + chunk).split("\n");
       partial = lines.pop()!;
@@ -116,6 +119,12 @@ export function captureOutput(observer?: ReturnType<typeof observeTests>) {
     consume(decoder.decode());
     if (partial) observer?.line(partial.trimEnd());
     return tail;
+  }
+  return {
+    read,
+    get truncated() {
+      return truncated;
+    },
   };
 }
 
@@ -240,18 +249,60 @@ export type Comparison =
   "passed" | "same-failure" | "different-failure" | "inconclusive";
 type Observation = Outcome & { output: string };
 
+const MKDTEMP_ERROR =
+  /^([ \t]*[A-Z]+: [^\n]*, mkdtemp )(["'])((?:\/(?:private\/)?tmp|\/(?:private\/)?var\/folders\/[A-Za-z0-9_]{2}\/[A-Za-z0-9_-]+\/T|<private-tmp>)\/[A-Za-z0-9][A-Za-z0-9._-]*[-_.])([A-Za-z0-9]{6})\2$/gm;
+const PATH_FIELD = /^([ \t]*path: )(["'])([^"'\n]+)\2(,?)$/gm;
+const BUN_TIMING =
+  /^(Ran \d+ tests? across \d+ files?\. |\((?:pass|fail)\) .+ )\[\d+(?:\.\d+)?(?:ms|s)\]$/gm;
+
+function comparableOutput(output: string) {
+  // Only an explicit mkdtemp error establishes a generated name. Preserve
+  // distinct directories and match their path fields without rewriting assertions.
+  const directories = new Map<string, string>();
+  return output
+    .replace(
+      MKDTEMP_ERROR,
+      (_, error: string, quote: string, prefix: string, suffix: string) => {
+        const path = prefix + suffix;
+        // Sanitized logs cannot contain NUL, so placeholders cannot collide with literals.
+        const normalized =
+          directories.get(path) ?? prefix + "\0" + directories.size;
+        directories.set(path, normalized);
+        return error + quote + normalized + quote;
+      },
+    )
+    .replace(
+      PATH_FIELD,
+      (_, field: string, quote: string, path: string, comma: string) =>
+        field + quote + (directories.get(path) ?? path) + quote + comma,
+    )
+    .replace(BUN_TIMING, "$1[\0]");
+}
+
+const insufficientOutput = (output: string) =>
+  !output.trim() || output.startsWith("…");
+
 export function compareFailure(
   candidate: Observation,
   base: Observation,
   result: CheckResult,
 ): Comparison {
   if (result === "passed") return "passed";
-  if (result !== "failed" || base.status === null || candidate.status === null)
+  if (
+    result !== "failed" ||
+    candidate.timedOut ||
+    base.timedOut ||
+    candidate.status === null ||
+    base.status === null ||
+    insufficientOutput(candidate.output) ||
+    insufficientOutput(base.output)
+  )
     return "inconclusive";
-  if (candidate.status !== base.status || candidate.output !== base.output)
+  if (
+    candidate.status !== base.status ||
+    comparableOutput(candidate.output) !== comparableOutput(base.output)
+  )
     return "different-failure";
-  // A shared exit code, empty logs or matching tails cannot establish the same failure.
-  if (!base.output.trim() || base.output.startsWith("…")) return "inconclusive";
   return "same-failure";
 }
 
