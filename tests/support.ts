@@ -11,7 +11,7 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import type { EligibleIssue } from "../src/eligibility";
-import { sandboxSearchPath } from "../src/execution-policy";
+import { resolveCodex } from "../src/execution-policy";
 import { prepareWorkspace } from "../src/workspace";
 
 export const url = "https://github.com/example/project";
@@ -33,7 +33,7 @@ export async function git(cwd: string, ...args: string[]) {
 }
 
 /** Seatbelt enforcement needs macOS and the installed Codex CLI. */
-export const installedCodex = Bun.which("codex", { PATH: sandboxSearchPath() });
+export const installedCodex = await resolveCodex().catch(() => null);
 export const sandboxAvailable =
   process.platform === "darwin" && installedCodex !== null;
 

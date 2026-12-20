@@ -32,7 +32,6 @@ const temporary = await realpath(
   await mkdtemp(join(tmpdir(), "one-piece-implement-")),
 );
 afterAll(() => rm(temporary, { recursive: true, force: true }));
-const launcher = resolve(import.meta.dir, "../bin/one-piece");
 const SLOW = 60_000;
 
 // A shell project, so the factory's verification can run its checks in tests.
@@ -575,7 +574,8 @@ async function submit(scenario: Record<string, unknown>, args: string[] = []) {
   const fake = await installFakeCodex(f.root, scenario);
   await fakeGitHub(join(f.root, "gh-bin"));
   const before = await checkoutState(f.checkout);
-  const child = Bun.spawn([launcher, "run", "42", ...args], {
+  const script = `import { main } from ${JSON.stringify(cli)};\nprocess.exitCode = await main(${JSON.stringify(["run", "42", ...args])}, { codex: ${JSON.stringify(fake.codex)} });`;
+  const child = Bun.spawn([process.execPath, "--no-env-file", "-e", script], {
     cwd: f.checkout,
     stdout: "pipe",
     stderr: "pipe",
@@ -981,7 +981,7 @@ async function launch(
   const ghBin = join(f.root, "gh-bin");
   await fakeGitHub(ghBin, { hang: options.hangGitHub === true });
   const before = await checkoutState(f.checkout);
-  const script = `import { main } from ${JSON.stringify(cli)};\nprocess.exitCode = await main(["run", "42"], { deadlineMs: ${options.deadlineMs ?? 3_600_000} });`;
+  const script = `import { main } from ${JSON.stringify(cli)};\nprocess.exitCode = await main(["run", "42"], { codex: ${JSON.stringify(fake.codex)}, deadlineMs: ${options.deadlineMs ?? 3_600_000} });`;
   const child = Bun.spawn([process.execPath, "--no-env-file", "-e", script], {
     cwd: f.checkout,
     stdout: "pipe",
