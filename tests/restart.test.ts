@@ -24,7 +24,7 @@ import { checkoutFixture, checkoutState, eligible, git, url } from "./support";
 
 // Restarting an unsuccessful run: a fresh run ID and workspace, with every earlier attempt kept.
 const temporary = await mkdtemp(join(tmpdir(), "one-piece-restart-"));
-const launcher = resolve(import.meta.dir, "../bin/one-piece");
+const cli = resolve(import.meta.dir, "../src/cli.ts");
 afterAll(() => rm(temporary, { recursive: true, force: true }));
 const SLOW = 60_000;
 const issueURL = `${url}/issues/42`;
@@ -62,12 +62,13 @@ console.log(JSON.stringify(reply));
     `#!/bin/sh\n${options.codexDelay ? `sleep ${options.codexDelay}\n` : ""}exit 99\n`,
   );
   await chmod(codex, 0o755);
-  return { ...f, before: await checkoutState(f.checkout) };
+  return { ...f, codex, before: await checkoutState(f.checkout) };
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
 async function submit(f: Fixture, ...options: string[]) {
-  const child = Bun.spawn([launcher, "run", "42", ...options], {
+  const script = `import { main } from ${JSON.stringify(cli)};\nprocess.exitCode = await main(${JSON.stringify(["run", "42", ...options])}, { codex: ${JSON.stringify(f.codex)} });`;
+  const child = Bun.spawn([process.execPath, "--no-env-file", "-e", script], {
     cwd: f.checkout,
     env: {
       ...process.env,
