@@ -167,10 +167,6 @@ console.log(JSON.stringify(reply));
 `,
   );
   await chmod(fake, 0o755);
-  // These tests stop at the agent: a Codex stand-in that cannot run keeps the real CLI out of reach.
-  const codex = join(bin, "codex");
-  await writeFile(codex, "#!/bin/sh\nexit 99\n");
-  await chmod(codex, 0o755);
   return {
     root,
     remote,
@@ -190,6 +186,8 @@ async function submit(f: Fixture, args = ["run", "42"]) {
       ...process.env,
       PATH: `${f.bin}:${process.env.PATH}`,
       ONE_PIECE_HOME: f.home,
+      // Exercise the real launcher while guaranteeing that no model can start.
+      ONE_PIECE_CODEX_PATH: "/usr/bin/false",
       GIT_DIR: "/does-not-exist",
     },
     stdout: "pipe",

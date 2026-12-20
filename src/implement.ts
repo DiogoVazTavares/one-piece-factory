@@ -266,7 +266,7 @@ export async function implementIssue(
       now,
       deadline,
       ...(progress ? { progress } : {}),
-      ...(options.policy ? { policy: options.policy } : {}),
+      policy: { ...options.policy, codex: policy.codex },
     };
     const verification = await verifyCandidate(runId, handoff, verifyOptions);
     checkpoint();

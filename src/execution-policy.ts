@@ -2,7 +2,8 @@
 // agent and its helpers, and the hooks and checks the factory launches itself. Codex's native
 // sandbox (Seatbelt on macOS) enforces it through a named permission profile. The factory passes
 // the same profile to `codex exec` and to `codex sandbox`, so both paths get identical limits.
-import { mkdir, readdir, realpath } from "node:fs/promises";
+import { constants } from "node:fs";
+import { access, mkdir, open, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import {
   basename,
@@ -78,7 +79,7 @@ export type PolicyOptions = {
   /** Caller PATH; toolchains under private directories on it stay readable. */
   path?: string;
   userHome?: string;
-  /** The Codex executable; defaults to `codex` on PATH. */
+  /** Trusted programmatic injection for controlled runs. */
   codex?: string;
   /** Defaults to CODEX_HOME or ~/.codex. */
   codexHome?: string;
@@ -142,19 +143,85 @@ async function toolchains(
   return [...readable];
 }
 
-/** Relative entries can resolve inside the workspace. cmux's generated
- * launchers are scripts, so realpath would allowlist the wrapper while its
- * helper runs a different executable. Use the underlying installation. */
-export function sandboxSearchPath(
-  path = process.env.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin",
-) {
-  return path
-    .split(delimiter)
-    .filter(
-      (entry) =>
-        isAbsolute(entry) && !entry.split(sep).includes("cmux-cli-shims"),
-    )
-    .join(delimiter);
+const SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
+
+/** Relative entries and empty entries can resolve inside the workspace. */
+function searchDirectories(path: string) {
+  return path.split(delimiter).filter(isAbsolute);
+}
+
+const MACH_O = new Set([
+  "feedface",
+  "cefaedfe",
+  "feedfacf",
+  "cffaedfe",
+  "cafebabe",
+  "bebafeca",
+  "cafebabf",
+  "bfbafeca",
+]);
+
+async function executable(path: string, native: boolean) {
+  try {
+    const resolved = await realpath(path);
+    const info = await stat(resolved, { bigint: true });
+    if (!info.isFile()) return null;
+    await access(resolved, constants.X_OK);
+    if (native) {
+      // Inspect a bounded header without running a potential forwarding script.
+      const file = await open(
+        resolved,
+        constants.O_RDONLY | constants.O_NONBLOCK,
+      );
+      try {
+        const header = Buffer.alloc(4);
+        const { bytesRead } = await file.read(header, 0, header.length, 0);
+        const magic = header.toString("hex");
+        if (
+          bytesRead !== header.length ||
+          !(process.platform === "darwin"
+            ? MACH_O.has(magic)
+            : magic === "7f454c46")
+        )
+          return null;
+      } finally {
+        await file.close();
+      }
+    }
+    return { path: resolved, identity: `${info.dev}:${info.ino}` };
+  } catch {
+    return null;
+  }
+}
+
+/** Choose one native executable without running PATH wrappers. */
+export async function resolveCodex(
+  path = process.env.PATH ?? "",
+  override = process.env.ONE_PIECE_CODEX_PATH,
+): Promise<string> {
+  const hint =
+    "Set ONE_PIECE_CODEX_PATH to the absolute path of the native Codex executable.";
+  if (override !== undefined) {
+    const selected = isAbsolute(override) && (await executable(override, true));
+    if (!selected)
+      throw new IsolationError(`Invalid ONE_PIECE_CODEX_PATH. ${hint}`);
+    return selected.path;
+  }
+
+  const candidates = new Map<string, string>();
+  for (const directory of searchDirectories(path)) {
+    const candidate = await executable(`${directory}/codex`, true);
+    if (candidate && !candidates.has(candidate.identity))
+      candidates.set(candidate.identity, candidate.path);
+  }
+  if (candidates.size === 1) return candidates.values().next().value!;
+  if (candidates.size > 1)
+    throw new IsolationError(
+      `Multiple native Codex executables found on PATH. ${hint}`,
+    );
+  throw new IsolationError(
+    `No native Codex executable found on PATH. Install Codex or locate the binary behind your launcher. ${hint}`,
+  );
 }
 
 /**
@@ -188,25 +255,27 @@ export async function preparePolicy(
   });
   const checkout = await realpath(run.checkout);
   const user = await realpath(options.userHome ?? homedir());
-  const path = sandboxSearchPath(options.path);
-  const located = options.codex ?? Bun.which("codex", { PATH: path });
-  if (!located)
-    throw new IsolationError(
-      "Codex CLI is not installed or not on PATH. Install it, then resubmit.",
-    );
-  const codex = await realpath(located);
-  // A standalone install can point through both a launcher and a "current"
-  // symlink. Seatbelt permits the executable but can deny either link. Keep
-  // PATH lookups on the same binary as the absolute launch, without granting
-  // read access to either installation directory.
-  let sandboxPath = path;
-  if (located !== codex && basename(codex) === "codex") {
+  const path = searchDirectories(options.path ?? process.env.PATH ?? "").join(
+    delimiter,
+  );
+  const codex =
+    options.codex === undefined
+      ? await resolveCodex(path)
+      : (await executable(options.codex, false))?.path;
+  if (!codex)
+    throw new IsolationError("Cannot access the configured Codex executable.");
+
+  // Make child PATH lookups use the selected binary, including when a wrapper
+  // or symlink appeared first. Grant read access only to the executable below.
+  let sandboxPath = path || SYSTEM_PATH;
+  if (basename(codex) === "codex") {
     const bin = dirname(codex);
     if (bin.includes(delimiter))
       throw new IsolationError(
         "The Codex installation path contains a PATH separator.",
       );
-    sandboxPath = [bin, path].filter(Boolean).join(delimiter);
+    if (sandboxPath.split(delimiter)[0] !== bin)
+      sandboxPath = [bin, sandboxPath].join(delimiter);
   }
   const codexHome = await canonical(
     options.codexHome ?? (process.env.CODEX_HOME || join(user, ".codex")),

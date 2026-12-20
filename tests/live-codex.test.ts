@@ -1,6 +1,7 @@
 // A real Codex session in a disposable repository. It uses the maintainer's ChatGPT plan, so it
 // only runs on request: ONE_PIECE_LIVE_CODEX=1 bun test tests/live-codex.test.ts
 import { afterAll, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
 import {
@@ -10,6 +11,7 @@ import {
   realpath,
   rm,
   stat,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -21,7 +23,13 @@ import { implementIssue } from "../src/implement";
 import { createProgress } from "../src/progress";
 import { loadRun } from "../src/workspace";
 import { saveRun } from "../src/run-store";
-import { checkoutState, git, preparedRun, sandboxAvailable } from "./support";
+import {
+  checkoutState,
+  setCodexOverride,
+  git,
+  preparedRun,
+  sandboxAvailable,
+} from "./support";
 
 const live = process.env.ONE_PIECE_LIVE_CODEX === "1" && sandboxAvailable;
 // Optional model override, for example ONE_PIECE_LIVE_MODEL=gpt-6.1-terra. Effort stays low.
@@ -35,6 +43,47 @@ const temporary = await realpath(
   await mkdtemp(join(tmpdir(), "one-piece-live-")),
 );
 afterAll(() => rm(temporary, { recursive: true, force: true }));
+
+test.skipIf(!live)(
+  "a restricted Codex session loads AGENTS.md with an unfamiliar wrapper first on PATH",
+  async () => {
+    const marker = randomUUID();
+    const f = await preparedRun(temporary, {
+      files: {
+        "AGENTS.md": `For the startup check, return the marker ${marker} in the marker field.\n`,
+      },
+    });
+    const direct = await preparePolicy(f.run, { home: f.home });
+    const entry = await mkdtemp(join(temporary, "unfamiliar-"));
+    const bin = await mkdtemp(join(temporary, "launcher-"));
+    await symlink(direct.codex, join(bin, "codex"));
+    await writeFile(join(entry, "codex"), "#!/bin/sh\nexit 99\n", {
+      mode: 0o755,
+    });
+    setCodexOverride();
+    const path = [entry, bin, "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(
+      ":",
+    );
+    const policy = await preparePolicy(f.run, { home: f.home, path });
+    expect(policy.codex).toBe(direct.codex);
+    const { record, result } = await runAgent(f.run.runId, policy, {
+      home: f.home,
+      prompt:
+        "Do the startup check described by the project instructions already loaded into your context. Do not use any tools. Return the marker.",
+      preferences,
+      schema: {
+        type: "object",
+        properties: { marker: { type: "string" } },
+        required: ["marker"],
+        additionalProperties: false,
+      },
+      timeoutMs: 120_000,
+    });
+    expect(record.exit).toEqual({ status: 0, signal: null, timedOut: false });
+    expect(result).toEqual({ marker });
+  },
+  180_000,
+);
 
 const FILES = {
   ".gitignore": "node_modules/\n",

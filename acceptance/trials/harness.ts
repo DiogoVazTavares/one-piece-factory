@@ -8,7 +8,7 @@ import { chmod, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { sandboxSearchPath } from "../../src/execution-policy";
+import { resolveCodex } from "../../src/execution-policy";
 import { publicEvidence } from "./evidence";
 import { integrity, type Snapshot } from "./integrity";
 import { TRIALS } from "./scenarios";
@@ -282,24 +282,16 @@ async function runTrial(
     ...(trial.args ?? []),
     ...extra.filter((flag) => !trial.args?.includes(flag)),
   ];
-  const cli = trial.deadlineMs
-    ? [
-        BUN,
-        "--no-env-file",
-        join(import.meta.dir, "deadline-entry.ts"),
-        String(trial.deadlineMs),
-        "run",
-        String(issue.number),
-        ...flags,
-      ]
-    : [
-        BUN,
-        "--no-env-file",
-        join(FACTORY, "src", "cli.ts"),
-        "run",
-        String(issue.number),
-        ...flags,
-      ];
+  const cli = [
+    BUN,
+    "--no-env-file",
+    join(import.meta.dir, "trial-entry.ts"),
+    join(codexDirectory, "codex"),
+    String(trial.deadlineMs ?? ""),
+    "run",
+    String(issue.number),
+    ...flags,
+  ];
   const env = {
     ...process.env,
     PATH: `${codexDirectory}:${ghDirectory}:${process.env.PATH ?? "/usr/bin:/bin"}`,
@@ -689,9 +681,7 @@ async function prepare(
     await run(["gh", "repo", "clone", repo, maintainer]);
     await identify(maintainer);
   }
-  const realCodex = Bun.which("codex", { PATH: sandboxSearchPath() });
-  if (!realCodex)
-    throw new Error("Cannot find the Codex installation on PATH.");
+  const realCodex = await resolveCodex();
   const realGh = await run(["/bin/sh", "-c", "command -v gh"]).then(
     (result) => result.stdout,
   );

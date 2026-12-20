@@ -61,9 +61,7 @@ function credentialPaths(user: string, codexHome: string) {
   ];
 }
 
-const SCRIPT = `
-can_read() { if [ -d "$1" ]; then /bin/ls "$1"; else /bin/cat "$1"; fi; }
-can_write() { (set -C; : > "$1") && /bin/rm -f "$1"; }
+export const CODEX_HELPER_PROBE = `
 # Codex creates this alias for the current process. Exercise its actual
 # re-exec path, which can differ from the executable in the read allowlist.
 codex_helper() {
@@ -73,8 +71,16 @@ codex_helper() {
     *) return 1 ;;
   esac
   helper=$(/usr/bin/readlink "$alias_path") || return 1
-  "$helper" --version
+  version=$("$helper" --version) || return 1
+  case "$version" in codex-cli\\ *) return 0 ;; esac
+  return 1
 }
+`;
+
+const SCRIPT = `
+can_read() { if [ -d "$1" ]; then /bin/ls "$1"; else /bin/cat "$1"; fi; }
+can_write() { (set -C; : > "$1") && /bin/rm -f "$1"; }
+${CODEX_HELPER_PROBE}
 probe() {
   name=$1; shift
   if "$@" >/dev/null 2>&1; then echo "$name allowed"; else echo "$name denied"; fi
@@ -167,6 +173,7 @@ export async function confirmIsolation(
     "OPENAI_API_KEY",
     "CODEX_API_KEY",
     "SSH_AUTH_SOCK",
+    "ONE_PIECE_CODEX_PATH",
   ]) {
     probe("environment-" + key, "denied", "/usr/bin/printenv", key);
   }
@@ -223,7 +230,7 @@ export async function confirmIsolation(
     );
     if (failed.length) {
       const hint = failed.some((r) => r.name === "codex-helper")
-        ? " The Codex helper could not start inside the sandbox. Put the directory containing the resolved Codex binary first on PATH and retry."
+        ? " The Codex helper could not start inside the sandbox. Check the installation and set ONE_PIECE_CODEX_PATH to the absolute path of the native Codex executable."
         : "";
       throw new IsolationError(
         `Restrictions could not be confirmed (${failed.map((r) => r.name + " " + r.observed).join(", ")}). Nothing was run.${hint}`,

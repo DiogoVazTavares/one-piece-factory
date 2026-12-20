@@ -1,6 +1,8 @@
 import { afterAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import {
+  copyFile,
+  link,
   mkdir,
   mkdtemp,
   readFile,
@@ -11,18 +13,20 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { confirmIsolation } from "../src/isolation-probes";
+import { CODEX_HELPER_PROBE, confirmIsolation } from "../src/isolation-probes";
 import {
   IsolationError,
   policyConfig,
   preparePolicy,
   PROFILE,
+  resolveCodex,
   runRestricted,
   sandboxEnvironment,
   type ExecutionPolicy,
 } from "../src/execution-policy";
 import {
   checkoutState,
+  setCodexOverride,
   git,
   installedCodex,
   preparedRun,
@@ -198,28 +202,32 @@ test(
 );
 
 test(
-  "cmux shell wrappers ahead of a standalone Codex installation never become the sandbox launcher",
+  "wrappers in cmux and unfamiliar directories never become the sandbox launcher",
   async () => {
     const f = await preparedRun(temporary);
     const user = await userHome();
+    setCodexOverride();
     const shims = join(user, ".cmuxterm/cmux-cli-shims");
     const session = join(shims, "session-id");
     const bin = join(user, ".local/bin");
     const release = join(user, ".codex/packages/standalone/releases/v1/bin");
-    for (const dir of [session, bin, release])
+    const unfamiliar = join(user, "arbitrary-directory");
+    for (const dir of [session, bin, release, unfamiliar])
       await mkdir(dir, { recursive: true });
     const binary = join(release, "codex");
-    await writeFile(binary, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    await copyFile("/usr/bin/true", binary);
     const launcher = join(bin, "codex");
     await symlink(binary, launcher);
-    for (const dir of [session, shims])
+    for (const dir of [session, shims, unfamiliar])
       await writeFile(
         join(dir, "codex"),
         `#!/bin/sh\nexec "${launcher}" "$@"\n`,
         { mode: 0o755 },
       );
 
-    const path = [session, shims, bin, "/usr/bin", "/bin"].join(":");
+    const path = [session, unfamiliar, shims, bin, "/usr/bin", "/bin"].join(
+      ":",
+    );
     expect(Bun.which("codex", { PATH: path })).toBe(join(session, "codex"));
     const policy = await preparePolicy(f.run, {
       home: f.home,
@@ -231,20 +239,120 @@ test(
     expect(Bun.which("codex", { PATH: policy.path })).toBe(binary);
     expect(policy.readable).toContain(binary);
     expect(policy.readable).not.toContain(join(session, "codex"));
+    expect(policy.readable).not.toContain(join(unfamiliar, "codex"));
     expect(policy.readable).not.toContain(bin);
     expect(policy.readable).not.toContain(release);
     expect(
-      preparePolicy(f.run, { home: f.home, path: session }),
-    ).rejects.toThrow("not on PATH");
+      await rejection(resolveCodex([session, unfamiliar].join(":"))),
+    ).toContain("No native Codex executable found on PATH");
   },
   SLOW,
 );
+
+async function rejection(promise: Promise<unknown>) {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof IsolationError) return error.message;
+    throw error;
+  }
+  throw new Error("Expected an isolation error.");
+}
+
+test(
+  "the environment override wins over PATH and stays out of sandbox commands",
+  async () => {
+    const f = await preparedRun(temporary);
+    const bin = await mkdtemp(join(temporary, "override-"));
+    await copyFile("/usr/bin/true", join(bin, "codex"));
+    const selected = join(bin, "selected");
+    await copyFile("/usr/bin/true", selected);
+    setCodexOverride(selected);
+    const policy = await preparePolicy(f.run, { home: f.home, path: bin });
+    expect(policy.codex).toBe(selected);
+    expect(sandboxEnvironment(policy)).not.toHaveProperty(
+      "ONE_PIECE_CODEX_PATH",
+    );
+  },
+  SLOW,
+);
+
+test("the helper probe rejects a successful command with unrelated version output", async () => {
+  const home = await mkdtemp(join(temporary, "helper-"));
+  const bin = join(home, "tmp/arg0-macos/session");
+  await mkdir(bin, { recursive: true });
+  const helper = join(home, "helper");
+  await symlink(helper, join(bin, "apply_patch"));
+  for (const [version, expected] of [
+    ["codex-cli 1.0", 0],
+    ["other 1.0", 1],
+  ] as const) {
+    await writeFile(
+      helper,
+      `#!/bin/sh
+[ "$1" = --version ] || exit 2
+echo "${version}"
+`,
+      { mode: 0o755 },
+    );
+    const result = Bun.spawnSync(
+      ["/bin/sh", "-c", CODEX_HELPER_PROBE + "\ncodex_helper"],
+      {
+        env: { CODEX_HOME: home, PATH: bin },
+      },
+    );
+    expect(result.exitCode).toBe(expected);
+  }
+});
+
+test("resolves direct installs and duplicates, and requires an override for distinct installs", async () => {
+  setCodexOverride();
+  const root = await mkdtemp(join(temporary, "discovery-"));
+  const direct = join(root, "direct");
+  const duplicate = join(root, "duplicate");
+  const second = join(root, "second");
+  for (const dir of [direct, duplicate, second]) await mkdir(dir);
+  const binary = join(direct, "codex");
+  const alias = join(duplicate, "codex");
+  const other = join(second, "codex");
+  await copyFile("/usr/bin/true", binary);
+  await link(binary, alias);
+  await copyFile(binary, other);
+  const path = [direct, duplicate, direct, "", "relative"].join(":");
+  expect(await resolveCodex(path)).toBe(binary);
+  expect(await rejection(resolveCodex(`${path}:${second}`))).toContain(
+    "Multiple native Codex executables",
+  );
+  expect(await rejection(resolveCodex(":relative:"))).toContain(
+    "No native Codex executable",
+  );
+  expect(await resolveCodex(path, other)).toBe(other);
+  const symlinkPath = join(root, "selected");
+  await symlink(other, symlinkPath);
+  expect(await resolveCodex(path, symlinkPath)).toBe(other);
+  const script = join(root, "wrapper");
+  await writeFile(script, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const nonExecutable = join(root, "non-executable");
+  await writeFile(nonExecutable, await readFile(binary), { mode: 0o644 });
+  for (const invalid of [
+    "",
+    "relative/codex",
+    join(root, "missing"),
+    direct,
+    script,
+    nonExecutable,
+  ])
+    expect(await rejection(resolveCodex(path, invalid))).toContain(
+      "Invalid ONE_PIECE_CODEX_PATH",
+    );
+});
 
 test(
   "a standalone Codex symlink chain resolves to the same executable inside the sandbox",
   async () => {
     const f = await preparedRun(temporary);
     const user = await userHome();
+    setCodexOverride();
     // Keep the symlinks outside the readable roots even on macOS, where
     // the system temporary directory can share parents with allowed files.
     const root = await mkdtemp(
@@ -256,8 +364,7 @@ test(
       const executable = sandboxAvailable
         ? await realpath(installedCodex!)
         : join(user, "bin", "codex");
-      if (!sandboxAvailable)
-        await writeFile(executable, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      if (!sandboxAvailable) await copyFile("/usr/bin/true", executable);
       await mkdir(bin, { recursive: true });
       await mkdir(install, { recursive: true });
       await symlink(dirname(executable), join(install, "current"));
@@ -294,10 +401,12 @@ test(
       });
       // Reproduce a helper that still points through the inaccessible launcher.
       expect(
-        confirmIsolation({ ...policy, codex: launcher }, f.run, {
-          home: f.home,
-        }),
-      ).rejects.toThrow("Codex helper");
+        await rejection(
+          confirmIsolation({ ...policy, codex: launcher }, f.run, {
+            home: f.home,
+          }),
+        ),
+      ).toContain("Codex helper");
     } finally {
       await rm(root, { recursive: true, force: true });
     }

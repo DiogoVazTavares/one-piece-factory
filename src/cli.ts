@@ -350,6 +350,8 @@ async function reportStop(
 export type MainOptions = {
   /** The whole run's time limit from submission. Tests use a short one. */
   deadlineMs?: number;
+  /** Trusted executable injection for controlled runs. */
+  codex?: string;
 };
 
 async function submit(
@@ -415,7 +417,12 @@ async function submit(
         ),
       );
       stage = "implementing the issue";
-      implemented = await implementIssue(run, { progress });
+      implemented = await implementIssue(run, {
+        progress,
+        ...(options.codex === undefined
+          ? {}
+          : { policy: { codex: options.codex } }),
+      });
       if (
         implemented.outcome !== "candidate" ||
         implemented.verification.outcome !== "verified"

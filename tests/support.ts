@@ -1,6 +1,7 @@
 // Shared fixtures for tests that need a prepared run: a local bare repository stands in for
 // GitHub, reached through an SSH stand-in, and the checkout holds staged, unstaged, untracked
 // and environment-file content that must survive every test.
+import { onTestFinished } from "bun:test";
 import {
   chmod,
   mkdir,
@@ -11,7 +12,7 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import type { EligibleIssue } from "../src/eligibility";
-import { sandboxSearchPath } from "../src/execution-policy";
+import { IsolationError, resolveCodex } from "../src/execution-policy";
 import { prepareWorkspace } from "../src/workspace";
 
 export const url = "https://github.com/example/project";
@@ -33,9 +34,27 @@ export async function git(cwd: string, ...args: string[]) {
 }
 
 /** Seatbelt enforcement needs macOS and the installed Codex CLI. */
-export const installedCodex = Bun.which("codex", { PATH: sandboxSearchPath() });
+export const installedCodex = await resolveCodex().catch((error) => {
+  if (
+    !(error instanceof IsolationError) ||
+    process.env.ONE_PIECE_LIVE_CODEX === "1"
+  )
+    throw error;
+  return null;
+});
 export const sandboxAvailable =
   process.platform === "darwin" && installedCodex !== null;
+
+/** Scope discovery to the fixture, even when the caller has selected an installation. */
+export function setCodexOverride(path?: string) {
+  const previous = process.env.ONE_PIECE_CODEX_PATH;
+  function set(value: string | undefined) {
+    if (value === undefined) delete process.env.ONE_PIECE_CODEX_PATH;
+    else process.env.ONE_PIECE_CODEX_PATH = value;
+  }
+  onTestFinished(() => set(previous));
+  set(path);
+}
 
 export async function commit(
   cwd: string,
