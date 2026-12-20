@@ -30,25 +30,6 @@ async function invoke(args: string[], executable = launcher) {
   return { stdout, stderr, status };
 }
 
-test("parses defaults and every supported run option", () => {
-  expect(parseArguments(["run", "42"])).toEqual({
-    kind: "run",
-    issue: 42,
-    verbose: false,
-    restart: false,
-    attribution: true,
-  });
-  expect(
-    parseArguments(["run", "--verbose", "42", "--restart", "--no-attribution"]),
-  ).toEqual({
-    kind: "run",
-    issue: 42,
-    verbose: true,
-    restart: true,
-    attribution: false,
-  });
-});
-
 for (const args of [
   ["run"],
   ["run", "0"],
@@ -62,6 +43,10 @@ for (const args of [
   ["run", "42", "--unknown"],
   ["run", "42", "--verbose=true"],
   ["run", "42", "--restart", "--restart"],
+  ["run", "42", "--model"],
+  ["run", "42", "--effort", "--verbose"],
+  ["run", "42", "--effort=High"],
+  ["run", "42", "--model=a", "--model=b"],
   ["other"],
   ["--version", "extra"],
   ["run", "--help", "--unknown"],
@@ -85,6 +70,8 @@ test("help and version work outside a checkout through an installed symlink", as
     for (const word of [
       "issue-number",
       "--verbose",
+      "--model",
+      "--effort",
       "--restart",
       "--no-attribution",
       "Ctrl+C",

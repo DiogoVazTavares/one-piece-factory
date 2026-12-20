@@ -1,3 +1,5 @@
+import { PREFERENCE_PATTERNS } from "./preferences";
+
 export type Command =
   | { kind: "help" }
   | { kind: "version" }
@@ -7,6 +9,8 @@ export type Command =
       verbose: boolean;
       restart: boolean;
       attribution: boolean;
+      model?: string;
+      effort?: string;
     };
 
 export class UsageError extends Error {}
@@ -21,17 +25,38 @@ export function parseArguments(args: readonly string[]): Command {
     throw new UsageError("Expected 'run <issue-number>', --help or --version.");
 
   const options = new Set<string>();
+  function addOption(flag: string) {
+    const option = flag === "-h" ? "--help" : flag;
+    if (options.has(option))
+      throw new UsageError(`Option '${flag}' was supplied more than once.`);
+    options.add(option);
+  }
   let issue: number | undefined;
-  for (const arg of args.slice(1)) {
-    if (
+  const preferences: { model?: string; effort?: string } = {};
+  for (let index = 1; index < args.length; index++) {
+    const arg = args[index]!;
+    const equals = arg.indexOf("=");
+    const flag = equals < 0 ? arg : arg.slice(0, equals);
+    if (flag === "--model" || flag === "--effort") {
+      addOption(flag);
+      const value = equals < 0 ? args[index + 1] : arg.slice(equals + 1);
+      if (!value || (equals < 0 && value.startsWith("-")))
+        throw new UsageError(`Option '${flag}' requires a value.`);
+      if (equals < 0) index++;
+      const key = flag === "--model" ? "model" : "effort";
+      if (!PREFERENCE_PATTERNS[key].test(value))
+        throw new UsageError(
+          key === "model"
+            ? "Invalid --model: use 1–100 letters, digits, '.', '_', ':' or '-', starting with a letter or digit."
+            : "Invalid --effort: use 1–20 lowercase letters.",
+        );
+      preferences[key] = value;
+    } else if (
       ["--verbose", "--restart", "--no-attribution", "--help", "-h"].includes(
         arg,
       )
     ) {
-      const option = arg === "-h" ? "--help" : arg;
-      if (options.has(option))
-        throw new UsageError(`Option '${arg}' was supplied more than once.`);
-      options.add(option);
+      addOption(arg);
     } else if (
       arg.startsWith("--") ||
       (arg.startsWith("-") && !/^-\d/.test(arg))
@@ -59,5 +84,6 @@ export function parseArguments(args: readonly string[]): Command {
     verbose: options.has("--verbose"),
     restart: options.has("--restart"),
     attribution: !options.has("--no-attribution"),
+    ...preferences,
   };
 }

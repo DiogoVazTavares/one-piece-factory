@@ -4,6 +4,7 @@
 import { mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { confirmBun } from "./bun-probe";
+import { PREFERENCE_PATTERNS } from "./preferences";
 import { confirmIsolation } from "./isolation-probes";
 import { saveStartupDiagnostics, TAIL_LIMIT } from "./startup-diagnostics";
 import {
@@ -70,8 +71,8 @@ export async function readPreferences(codexHome: string): Promise<Preferences> {
   const pick = (value: unknown, pattern: RegExp) =>
     typeof value === "string" && pattern.test(value) ? value : null;
   return {
-    model: pick(config.model, /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/),
-    effort: pick(config.model_reasoning_effort, /^[a-z]{1,20}$/),
+    model: pick(config.model, PREFERENCE_PATTERNS.model),
+    effort: pick(config.model_reasoning_effort, PREFERENCE_PATTERNS.effort),
   };
 }
 
@@ -473,10 +474,17 @@ export async function runAgent(
   const { version } = await checkAuthentication(policy);
   await confirmIsolation(policy, run, { home });
   await confirmBun(policy);
-  const requested = {
-    ...(await readPreferences(policy.codexHome)),
-    ...options.preferences,
-  };
+  // A correction continues the original session, even if config or overrides changed.
+  const original = resume ? run.agent : null;
+  const requested = original
+    ? {
+        model: original.requested.model ?? original.effective?.model ?? null,
+        effort: original.requested.effort ?? original.effective?.effort ?? null,
+      }
+    : {
+        ...(await readPreferences(policy.codexHome)),
+        ...options.preferences,
+      };
   const start = now();
   const remaining = remainingTime(start);
   const startedAt = start.toISOString();
