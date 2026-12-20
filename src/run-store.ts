@@ -45,7 +45,7 @@ type Base = { remote: string; branch: string; commit: string; ref: string };
 export type AgentRecord = {
   sessionId: string | null;
   codexVersion: string;
-  /** Preferences carried over from the user's Codex configuration, and the values Codex reported using. */
+  /** Preferences requested from configuration and per-run overrides, and the values Codex reported using. */
   requested: { model: string | null; effort: string | null };
   effective: { model: string | null; effort: string | null } | null;
   startedAt: string;

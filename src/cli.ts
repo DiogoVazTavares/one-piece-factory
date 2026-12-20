@@ -37,7 +37,8 @@ import {
 export const HELP = `One Piece Factory — turn one GitHub issue into a draft pull request.
 
 Usage:
-  one-piece run <issue-number> [--verbose] [--restart] [--no-attribution]
+  one-piece run <issue-number> [--model <model>] [--effort <effort>]
+                [--verbose] [--restart] [--no-attribution]
   one-piece --help
   one-piece --version
 
@@ -45,11 +46,15 @@ Submit a positive issue number from the target Git checkout, for example:
   one-piece run 42
 
 Options:
-  --verbose         Show detailed, sanitized execution events.
-  --restart         Start fresh after an unsuccessful run, preserving prior work.
-  --no-attribution  Omit the factory name and run ID from the PR footer.
-  -h, --help        Show this help (also available after run).
-  -v, --version     Show the installed version.
+  --model <model>    Override the Codex model for this run only.
+  --effort <effort>  Override Codex reasoning effort for this run only.
+  --verbose          Show detailed, sanitized execution events.
+  --restart          Start fresh after an unsuccessful run, preserving prior work.
+  --no-attribution   Omit the factory name and run ID from the PR footer.
+  -h, --help         Show this help (also available after run).
+  -v, --version      Show the installed version.
+
+Omitted model and effort options use ~/.codex/config.toml. Both accept --flag=value.
 
 Runs stay in the foreground and stop after 60 minutes from submission. Ctrl+C
 or exhausted Codex quota also stops a run. The factory then stops every process
@@ -422,6 +427,10 @@ async function submit(
         ...(options.codex === undefined
           ? {}
           : { policy: { codex: options.codex } }),
+        preferences: {
+          ...(command.model !== undefined ? { model: command.model } : {}),
+          ...(command.effort !== undefined ? { effort: command.effort } : {}),
+        },
       });
       if (
         implemented.outcome !== "candidate" ||

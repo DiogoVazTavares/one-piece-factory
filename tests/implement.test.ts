@@ -574,25 +574,82 @@ async function submit(scenario: Record<string, unknown>, args: string[] = []) {
   const fake = await installFakeCodex(f.root, scenario);
   await fakeGitHub(join(f.root, "gh-bin"));
   const before = await checkoutState(f.checkout);
-  const script = `import { main } from ${JSON.stringify(cli)};\nprocess.exitCode = await main(${JSON.stringify(["run", "42", ...args])}, { codex: ${JSON.stringify(fake.codex)} });`;
-  const child = Bun.spawn([process.execPath, "--no-env-file", "-e", script], {
-    cwd: f.checkout,
-    stdout: "pipe",
-    stderr: "pipe",
-    env: {
-      ...process.env,
-      PATH: `${fake.bin}:${join(f.root, "gh-bin")}:${process.env.PATH}`,
-      ONE_PIECE_HOME: f.home,
-      CODEX_HOME: fake.codexHome,
-    },
-  });
-  const [status, stdout, stderr] = await Promise.all([
-    child.exited,
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-  ]);
-  return { ...f, status, stdout, stderr, before, calls: fake.calls };
+  async function invoke(args: string[]) {
+    const script = `import { main } from ${JSON.stringify(cli)};\nprocess.exitCode = await main(${JSON.stringify(["run", "42", ...args])}, { codex: ${JSON.stringify(fake.codex)} });`;
+    const child = Bun.spawn([process.execPath, "--no-env-file", "-e", script], {
+      cwd: f.checkout,
+      stdout: "pipe",
+      stderr: "pipe",
+      env: {
+        ...process.env,
+        PATH: `${fake.bin}:${join(f.root, "gh-bin")}:${process.env.PATH}`,
+        ONE_PIECE_HOME: f.home,
+        CODEX_HOME: fake.codexHome,
+      },
+    });
+    const [status, stdout, stderr] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
+    return { status, stdout, stderr };
+  }
+  return {
+    ...f,
+    before,
+    calls: fake.calls,
+    codexHome: fake.codexHome,
+    invoke,
+    ...(await invoke(args)),
+  };
 }
+
+test(
+  "CLI overrides only the specified preference on each fresh run",
+  async () => {
+    const f = await submit(
+      { events: [started, inspected, completed, message(question)] },
+      ["--model", "run-model"],
+    );
+    expect(f.status).toBe(1);
+    const runs = join(f.home, "runs");
+    const firstId = readdirSync(runs)[0]!;
+    const first = await loadRun(firstId, { home: f.home });
+    expect(first.state).toBe("needs-clarification");
+    expect(first.agent).toMatchObject({
+      requested: { model: "run-model", effort: "medium" },
+      effective: { model: "gpt-effective", effort: "high" },
+    });
+
+    const config = await readFile(join(f.codexHome, "config.toml"), "utf8");
+    const restarted = await f.invoke(["--restart", "--effort=low"]);
+    expect(restarted.status).toBe(1);
+    const secondId = readdirSync(runs).find((id) => id !== firstId)!;
+    const second = await loadRun(secondId, { home: f.home });
+    expect(second.restartOf).toBe(firstId);
+    expect(second.agent?.requested).toEqual({
+      model: "gpt-preferred",
+      effort: "low",
+    });
+    const execs = (await f.calls()).filter((call) => call.args[0] === "exec");
+    expect(execs).toHaveLength(2);
+    for (const [index, run] of [first, second].entries()) {
+      const args = execs[index]!.args;
+      expect(args[args.indexOf("-m") + 1] ?? null).toBe(
+        run.agent!.requested.model,
+      );
+      expect(args).toContain(
+        `model_reasoning_effort="${run.agent!.requested.effort}"`,
+      );
+    }
+    expect(await loadRun(firstId, { home: f.home })).toEqual(first);
+    expect(await readFile(join(f.codexHome, "config.toml"), "utf8")).toBe(
+      config,
+    );
+    expect(await checkoutState(f.checkout)).toEqual(f.before);
+  },
+  SLOW,
+);
 
 test(
   "one-piece run points to private, bounded diagnostics when Codex exits before starting a session",
@@ -1345,7 +1402,8 @@ test(
   "a fixable failure goes back to the recorded session once, and only fresh evidence on the new commit verifies it",
   async () => {
     const f = await fixture({ ...firstTurn, resume: resumed(correction) });
-    const result = await implementIssue(f.run, f.options);
+    const preferences = { model: "correction-model", effort: "low" };
+    const result = await implementIssue(f.run, { ...f.options, preferences });
     if (result.outcome !== "candidate" || !result.correction)
       throw new Error("expected a corrected candidate");
 
@@ -1404,6 +1462,12 @@ test(
     const execs = (await f.calls()).filter((call) => call.args[0] === "exec");
     expect(execs).toHaveLength(2);
     const [initial, resume] = execs as [(typeof execs)[0], (typeof execs)[0]];
+    expect(initial.args[initial.args.indexOf("-m") + 1]).toBe(
+      preferences.model,
+    );
+    expect(initial.args).toContain('model_reasoning_effort="low"');
+    expect(run.agent?.requested).toEqual(preferences);
+    expect(run.correction?.agent?.requested).toEqual(preferences);
     expect(resume.args.slice(-3)).toEqual(["resume", SESSION, "-"]);
     expect(resume.args).not.toContain("--last");
     const withoutSchema = (args: string[]) =>

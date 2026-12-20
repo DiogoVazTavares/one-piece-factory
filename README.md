@@ -36,6 +36,15 @@ Install once on your machine, then run from a local Git checkout to work on issu
 one-piece run 42
 ```
 
+Use `--model <model>` and `--effort <effort>` to override the Codex model and
+reasoning effort for one run, for example `one-piece run 42 --model gpt-5.2 --effort high`.
+Both also accept `--model=value` / `--effort=value`. Omitted options use the values
+from `~/.codex/config.toml`. The flags never edit that file. Model names accept
+1–100 letters, digits, `.`, `_`, `:` or `-`, starting with a letter or digit.
+Effort accepts 1–20 lowercase letters, consistent with configuration validation.
+The one correction session keeps the original session's preferences. A fresh
+`--restart` run uses its own flags and the current configuration.
+
 The CLI resolves the GitHub repository from the checkout using the installed, authenticated `gh` CLI. It reads the submitted issue, its native blocked-by dependencies and linked or closing PRs and PRs that mention the issue. Closed or missing issues, open blockers, incomplete or unreadable GitHub responses and active PRs (including drafts and ordinary cross-references) stop the request with actionable links. Closed dependencies and historical PRs allow eligibility. Checks follow pagination and do not modify the checkout. `GH_REPO` does not override the checkout repository. Caller proxy settings and platform-supported certificate settings are preserved. Failures report sanitized categories such as authentication, rate limiting, network errors and timeouts; raw subprocess diagnostics remain private.
 
 For an eligible issue, the factory then prepares an isolated workspace:

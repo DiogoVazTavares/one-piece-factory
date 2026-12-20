@@ -576,6 +576,11 @@ test(
     expect(
       runAgent(f.run.runId, f.policy, { ...options, resume: SESSION }),
     ).rejects.toThrow("no pending correction");
+    // With no effort configured, Codex reports the default it used.
+    await writeFile(
+      join(f.codexHome, "config.toml"),
+      'model = "gpt-preferred"',
+    );
     await runAgent(f.run.runId, f.policy, {
       prompt: "work",
       schema: HANDOFF_SCHEMA,
@@ -614,9 +619,12 @@ test(
       }),
     ).rejects.toThrow("no pending correction");
 
+    // Resuming must not reread configuration, even if it is now invalid.
+    await writeFile(join(f.codexHome, "config.toml"), "not toml [");
     const { record } = await runAgent(f.run.runId, f.policy, {
       ...options,
       resume: SESSION,
+      preferences: { model: "ignored-model", effort: "low" },
     });
     expect(record.eventsFile).toBe(join(directory, "events.jsonl"));
     const updated = await loadRun(f.run.runId, { home: f.home });
@@ -628,6 +636,14 @@ test(
     const execs = (await f.calls()).filter((call) => call.args[0] === "exec");
     expect(execs.at(-1)!.args.slice(-3)).toEqual(["resume", SESSION, "-"]);
     expect(execs.at(-1)!.stdin).toBe("correct it");
+    expect(run.agent?.requested.effort).toBeNull();
+    expect(record.requested).toEqual({
+      model: "gpt-preferred",
+      effort: "high",
+    });
+    expect(execs.at(-1)!.args).toContain("gpt-preferred");
+    expect(execs.at(-1)!.args).toContain('model_reasoning_effort="high"');
+    expect(execs.at(-1)!.args).not.toContain("ignored-model");
     // The one correction has run, so it cannot run again.
     expect(
       runAgent(f.run.runId, f.policy, { ...options, resume: SESSION }),
