@@ -13,7 +13,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { confirmIsolation } from "../src/isolation-probes";
+import { CODEX_HELPER_PROBE, confirmIsolation } from "../src/isolation-probes";
 import {
   IsolationError,
   policyConfig,
@@ -26,6 +26,7 @@ import {
 } from "../src/execution-policy";
 import {
   checkoutState,
+  setCodexOverride,
   git,
   installedCodex,
   preparedRun,
@@ -205,6 +206,7 @@ test(
   async () => {
     const f = await preparedRun(temporary);
     const user = await userHome();
+    setCodexOverride();
     const shims = join(user, ".cmuxterm/cmux-cli-shims");
     const session = join(shims, "session-id");
     const bin = join(user, ".local/bin");
@@ -257,7 +259,54 @@ async function rejection(promise: Promise<unknown>) {
   throw new Error("Expected an isolation error.");
 }
 
+test(
+  "the environment override wins over PATH and stays out of sandbox commands",
+  async () => {
+    const f = await preparedRun(temporary);
+    const bin = await mkdtemp(join(temporary, "override-"));
+    await copyFile("/usr/bin/true", join(bin, "codex"));
+    const selected = join(bin, "selected");
+    await copyFile("/usr/bin/true", selected);
+    setCodexOverride(selected);
+    const policy = await preparePolicy(f.run, { home: f.home, path: bin });
+    expect(policy.codex).toBe(selected);
+    expect(sandboxEnvironment(policy)).not.toHaveProperty(
+      "ONE_PIECE_CODEX_PATH",
+    );
+  },
+  SLOW,
+);
+
+test("the helper probe rejects a successful command with unrelated version output", async () => {
+  const home = await mkdtemp(join(temporary, "helper-"));
+  const bin = join(home, "tmp/arg0-macos/session");
+  await mkdir(bin, { recursive: true });
+  const helper = join(home, "helper");
+  await symlink(helper, join(bin, "apply_patch"));
+  for (const [version, expected] of [
+    ["codex-cli 1.0", 0],
+    ["other 1.0", 1],
+  ] as const) {
+    await writeFile(
+      helper,
+      `#!/bin/sh
+[ "$1" = --version ] || exit 2
+echo "${version}"
+`,
+      { mode: 0o755 },
+    );
+    const result = Bun.spawnSync(
+      ["/bin/sh", "-c", CODEX_HELPER_PROBE + "\ncodex_helper"],
+      {
+        env: { CODEX_HOME: home, PATH: bin },
+      },
+    );
+    expect(result.exitCode).toBe(expected);
+  }
+});
+
 test("resolves direct installs and duplicates, and requires an override for distinct installs", async () => {
+  setCodexOverride();
   const root = await mkdtemp(join(temporary, "discovery-"));
   const direct = join(root, "direct");
   const duplicate = join(root, "duplicate");
@@ -303,6 +352,7 @@ test(
   async () => {
     const f = await preparedRun(temporary);
     const user = await userHome();
+    setCodexOverride();
     // Keep the symlinks outside the readable roots even on macOS, where
     // the system temporary directory can share parents with allowed files.
     const root = await mkdtemp(

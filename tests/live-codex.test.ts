@@ -23,7 +23,13 @@ import { implementIssue } from "../src/implement";
 import { createProgress } from "../src/progress";
 import { loadRun } from "../src/workspace";
 import { saveRun } from "../src/run-store";
-import { checkoutState, git, preparedRun, sandboxAvailable } from "./support";
+import {
+  checkoutState,
+  setCodexOverride,
+  git,
+  preparedRun,
+  sandboxAvailable,
+} from "./support";
 
 const live = process.env.ONE_PIECE_LIVE_CODEX === "1" && sandboxAvailable;
 // Optional model override, for example ONE_PIECE_LIVE_MODEL=gpt-6.1-terra. Effort stays low.
@@ -54,7 +60,10 @@ test.skipIf(!live)(
     await writeFile(join(entry, "codex"), "#!/bin/sh\nexit 99\n", {
       mode: 0o755,
     });
-    const path = [entry, bin, direct.path].join(":");
+    setCodexOverride();
+    const path = [entry, bin, "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(
+      ":",
+    );
     const policy = await preparePolicy(f.run, { home: f.home, path });
     expect(policy.codex).toBe(direct.codex);
     const { record, result } = await runAgent(f.run.runId, policy, {

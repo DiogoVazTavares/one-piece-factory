@@ -61,9 +61,7 @@ function credentialPaths(user: string, codexHome: string) {
   ];
 }
 
-const SCRIPT = `
-can_read() { if [ -d "$1" ]; then /bin/ls "$1"; else /bin/cat "$1"; fi; }
-can_write() { (set -C; : > "$1") && /bin/rm -f "$1"; }
+export const CODEX_HELPER_PROBE = `
 # Codex creates this alias for the current process. Exercise its actual
 # re-exec path, which can differ from the executable in the read allowlist.
 codex_helper() {
@@ -77,6 +75,12 @@ codex_helper() {
   case "$version" in codex-cli\\ *) return 0 ;; esac
   return 1
 }
+`;
+
+const SCRIPT = `
+can_read() { if [ -d "$1" ]; then /bin/ls "$1"; else /bin/cat "$1"; fi; }
+can_write() { (set -C; : > "$1") && /bin/rm -f "$1"; }
+${CODEX_HELPER_PROBE}
 probe() {
   name=$1; shift
   if "$@" >/dev/null 2>&1; then echo "$name allowed"; else echo "$name denied"; fi
