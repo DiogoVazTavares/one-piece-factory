@@ -289,7 +289,6 @@ export async function implementIssue(
         rejection,
         policy,
         verifyOptions,
-        preferences: options.preferences,
         advance,
       },
     );
@@ -362,7 +361,6 @@ type CorrectionContext = {
     now: () => Date;
     deadline: Date;
   };
-  preferences: ImplementOptions["preferences"];
   advance: (step: string) => void;
 };
 
@@ -372,7 +370,7 @@ async function correctCandidate(
   context: CorrectionContext,
 ): Promise<ImplementationResult> {
   const { handoff, rejected: verification } = correction;
-  const { rejection, policy, verifyOptions, preferences, advance } = context;
+  const { rejection, policy, verifyOptions, advance } = context;
   const { home, now, deadline, progress } = verifyOptions;
   const { runId } = run;
   const { record } = runPaths(home, runId);
@@ -452,7 +450,6 @@ async function correctCandidate(
     now,
     deadline,
     resume: sessionId,
-    ...(preferences ? { preferences } : {}),
     onEvent: (event) => progress?.event(event),
   });
 
