@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { parseArguments, UsageError } from "../src/arguments";
 
-test("parses defaults and every supported run option", () => {
+test("parses defaults and boolean run options", () => {
   expect(parseArguments(["run", "42"])).toEqual({
     kind: "run",
     issue: 42,

@@ -8,6 +8,7 @@ import { IsolationError, preparePolicy } from "../src/execution-policy";
 import { HANDOFF_SCHEMA } from "../src/handoff";
 import { RunStopped } from "../src/supervisor";
 import { sanitizeStartupDiagnostics } from "../src/startup-diagnostics";
+import { saveRun } from "../src/run-store";
 import { loadRun } from "../src/workspace";
 import {
   checkoutState,
@@ -558,6 +559,56 @@ test(
   SLOW,
 );
 
+async function requestCorrection(f: Awaited<ReturnType<typeof fixture>>) {
+  const directory = join(f.home, "runs", f.run.runId, "agent", "correction");
+  const run = await loadRun(f.run.runId, { home: f.home });
+  const commit = f.run.base.commit;
+  await saveRun(
+    f.home,
+    {
+      ...run,
+      correction: {
+        sessionId: SESSION,
+        rejected: { candidate: commit, attempt: 1 },
+        requestedAt: new Date().toISOString(),
+        feedbackFile: join(directory, "feedback.md"),
+        agent: null,
+      },
+    },
+    () => new Date(),
+  );
+  return { directory, run };
+}
+
+test(
+  "a correction reuses the effective model and effort when neither was configured",
+  async () => {
+    const events = [started, completed, message(JSON.stringify(handoff))];
+    const f = await fixture({ events, resume: { events } });
+    await writeFile(join(f.codexHome, "config.toml"), "");
+    const options = { schema: HANDOFF_SCHEMA, home: f.home };
+    await runAgent(f.run.runId, f.policy, { ...options, prompt: "work" });
+    const { run } = await requestCorrection(f);
+    expect(run.agent?.requested).toEqual({ model: null, effort: null });
+    const defaults = { model: "gpt-effective", effort: "high" };
+    expect(run.agent?.effective).toEqual(defaults);
+
+    await runAgent(f.run.runId, f.policy, {
+      ...options,
+      prompt: "correct it",
+      resume: SESSION,
+    });
+    const updated = await loadRun(f.run.runId, { home: f.home });
+    expect(updated.correction?.agent?.requested).toEqual(defaults);
+    const args = (await f.calls()).find((call) =>
+      call.args.includes("resume"),
+    )!.args;
+    expect(args[args.indexOf("-m") + 1]).toBe(defaults.model);
+    expect(args).toContain('model_reasoning_effort="high"');
+  },
+  SLOW,
+);
+
 test(
   "resumes only the run's recorded session, and only for a pending correction",
   async () => {
@@ -593,24 +644,7 @@ test(
       (await f.calls()).filter((call) => call.args[0] === "exec"),
     ).toHaveLength(1);
 
-    const { saveRun } = await import("../src/run-store");
-    const directory = join(f.home, "runs", f.run.runId, "agent", "correction");
-    const run = await loadRun(f.run.runId, { home: f.home });
-    const commit = f.run.base.commit;
-    await saveRun(
-      f.home,
-      {
-        ...run,
-        correction: {
-          sessionId: SESSION,
-          rejected: { candidate: commit, attempt: 1 },
-          requestedAt: new Date().toISOString(),
-          feedbackFile: join(directory, "feedback.md"),
-          agent: null,
-        },
-      },
-      () => new Date(),
-    );
+    const { directory, run } = await requestCorrection(f);
     // Another session ID, even a valid UUID, is refused.
     expect(
       runAgent(f.run.runId, f.policy, {
