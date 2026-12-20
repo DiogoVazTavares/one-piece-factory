@@ -128,6 +128,27 @@ test(
 );
 
 test(
+  "stops a Bun repository before agent execution when Bun is missing",
+  async () => {
+    const f = await fixture({});
+    await writeFile(join(f.policy.workspace, "bun.lock"), "");
+    const failure = await runAgent(
+      f.run.runId,
+      { ...f.policy, path: "/usr/bin:/bin" },
+      {
+        prompt: "work",
+        schema: HANDOFF_SCHEMA,
+        home: f.home,
+      },
+    ).catch((error) => error);
+    expect(failure).toBeInstanceOf(IsolationError);
+    expect(failure.message).toContain("Bun is not on the sandbox's PATH");
+    expect((await f.calls()).map((call) => call.args[0])).not.toContain("exec");
+  },
+  SLOW,
+);
+
+test(
   "stops before launching when the restrictions cannot be confirmed",
   async () => {
     const f = await fixture({

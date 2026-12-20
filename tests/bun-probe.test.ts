@@ -10,7 +10,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { confirmBun, usesBun } from "../src/bun-probe";
+import { confirmBun, environmentProbe, usesBun } from "../src/bun-probe";
 import {
   IsolationError,
   preparePolicy,
@@ -41,6 +41,9 @@ test("recognises repositories that use Bun", async () => {
     manifest({ packageManager: "bun@1.3.10" }),
     manifest({ engines: { bun: ">=1.3" } }),
     manifest({ scripts: { test: "bun test" } }),
+    manifest({ scripts: { test: "bun&&echo ok" } }),
+    manifest({ scripts: { test: "env CI=1 /opt/homebrew/bin/bun test" } }),
+    manifest({ scripts: { test: "sh -c 'bun test'" } }),
     manifest({ scripts: { lint: "tsc && bunx eslint ." } }),
   ])
     expect(await usesBun(await repository(files))).toBe(true);
@@ -55,10 +58,38 @@ test("leaves other repositories alone", async () => {
       engines: { node: ">=22" },
       scripts: { build: "rollup --bundle", test: "node --test" },
     }),
+    manifest({ scripts: { test: "echo bun is optional" } }),
+    manifest({ scripts: { test: "node tools/check.js bun" } }),
+    manifest({ scripts: { test: "echo 'node && bun test'" } }),
     { "package.json": "not json" },
     { "package.json": "null" },
   ])
     expect(await usesBun(await repository(files))).toBe(false);
+});
+
+test("requires the private HOME, TMPDIR and resolved temporary directory independently", () => {
+  const home = temporary;
+  const tmp = join(temporary, "tmp");
+  function check(expectedTmp: string, HOME: string, TMPDIR: string) {
+    return Bun.spawnSync(
+      [
+        process.execPath,
+        "--no-env-file",
+        "-e",
+        environmentProbe({ home, tmp: expectedTmp }),
+      ],
+      {
+        cwd: temporary,
+        env: { HOME, TMPDIR },
+      },
+    ).exitCode;
+  }
+  expect(check(tmp, home, tmp)).toBe(0);
+  expect(check(tmp, "/other", tmp)).toBe(1);
+  // A child passes the tmpdir() containment check but isn't the assigned TMPDIR.
+  expect(check(tmp, home, join(tmp, "child"))).toBe(1);
+  // Bun preserves the slash in TMPDIR but strips it from os.tmpdir().
+  expect(check(tmp + "/", home, tmp + "/")).toBe(1);
 });
 
 test("does not follow a symlinked marker or manifest out of the repository", async () => {
@@ -181,6 +212,7 @@ test.skipIf(!sandboxAvailable)(
     expect(failure.message).toContain("bun-temporary-directory failed");
     expect(failure.message).toContain("bun-package-script failed");
     expect(failure.message).toContain("Nothing was run.");
+    expect(failure.message).toContain("One possible cause");
     expect(failure.message).toContain("Node.js");
     expect(await git(f.run.workspace.path, "status", "--porcelain")).toBe("");
   },

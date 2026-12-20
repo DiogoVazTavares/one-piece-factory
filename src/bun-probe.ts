@@ -10,6 +10,7 @@ import {
   runRestricted,
   type ExecutionPolicy,
 } from "./execution-policy";
+import { invocations } from "./shell-commands";
 
 const MARKERS = ["bun.lock", "bun.lockb", "bunfig.toml"];
 const MAX_MANIFEST = 1024 * 1024;
@@ -43,15 +44,14 @@ export async function usesBun(directory: string): Promise<boolean> {
     return true;
   if (typeof engines === "object" && engines !== null && "bun" in engines)
     return true;
-  if (typeof scripts === "object" && scripts !== null)
-    return Object.values(scripts).some(
-      (script) =>
-        typeof script === "string" && /(^|[\s;&|(])bunx?\s/.test(`${script} `),
-    );
+  if (typeof scripts !== "object" || scripts === null) return false;
+  for (const script of Object.values(scripts)) {
+    if (typeof script !== "string") continue;
+    for (const { name } of invocations(script))
+      if (name === "bun" || name === "bunx") return true;
+  }
   return false;
 }
-
-export type BunProbeResult = { name: string; passed: boolean };
 
 /** The probes, in the order they run. Only fixed names enter the shell script. */
 const PROBES = [
@@ -60,6 +60,21 @@ const PROBES = [
   "bun-temporary-directory",
   "bun-package-script",
 ] as const;
+
+export type BunProbeResult = { name: (typeof PROBES)[number]; passed: boolean };
+
+export function environmentProbe(
+  policy: Pick<ExecutionPolicy, "home" | "tmp">,
+) {
+  const home = JSON.stringify(policy.home);
+  const tmp = JSON.stringify(policy.tmp);
+  return `import { tmpdir } from "node:os";
+const tmp = ${tmp};
+const ok = process.env.HOME === ${home} && process.env.TMPDIR === tmp &&
+  (tmpdir() === tmp || tmpdir().startsWith(tmp + "/"));
+process.exit(ok ? 0 : 1);
+`;
+}
 
 const SCRIPT = `
 probe() {
@@ -89,7 +104,6 @@ export async function confirmBun(
     policy.workspace,
     `.one-piece-bun-probe-${randomBytes(12).toString("hex")}`,
   );
-  const home = JSON.stringify(policy.home);
   const tmp = JSON.stringify(policy.tmp);
   try {
     await mkdir(directory, { mode: 0o700 });
@@ -103,12 +117,7 @@ export async function confirmBun(
     );
     await writeFile(
       join(directory, "environment.js"),
-      `import { tmpdir } from "node:os";
-const tmp = ${tmp};
-const ok = process.env.HOME === ${home} && process.env.TMPDIR === tmp &&
-  (tmpdir() === tmp || tmpdir().startsWith(tmp + "/"));
-process.exit(ok ? 0 : 1);
-`,
+      environmentProbe(policy),
     );
     await writeFile(
       join(directory, "temporary.test.js"),
@@ -138,11 +147,11 @@ test("creates a private temporary directory", async () => {
       );
     if (failed.length)
       throw new IsolationError(
-        `This repository uses Bun, but Bun cannot run inside the macOS sandbox (${failed
+        `This repository uses Bun, but the macOS sandbox probe failed (${failed
           .map((result) => `${result.name} failed`)
           .join(", ")}). ` +
-          "Bun needs to list every directory above the workspace, such as /Users and your home directory, " +
-          "and the sandbox cannot allow that without exposing their contents. Nothing was run. " +
+          "One possible cause is Bun trying to list restricted directories above the workspace. " +
+          "Check the Bun installation and version. Nothing was run. " +
           `Run this repository's tests and scripts with Node.js instead, or see ${ISSUE}.`,
       );
     return results;
@@ -157,17 +166,13 @@ function parse(stdout: string): BunProbeResult[] {
     "The Bun probe returned incomplete or invalid results.",
   );
   const lines = stdout.replace(/\n$/, "").split("\n");
-  const results = lines.map((line) => {
-    const match = /^(\S+) (passed|failed)$/.exec(line);
-    if (!match) throw invalid;
-    return { name: match[1]!, passed: match[2] === "passed" };
-  });
-  const missing = results.length === 1 && results[0]!.passed === false;
-  const expected = missing ? PROBES.slice(0, 1) : PROBES;
-  if (
-    results.length !== expected.length ||
-    results.some((result, index) => result.name !== expected[index])
-  )
+  const expected =
+    lines[0] === "bun-available failed" ? PROBES.slice(0, 1) : PROBES;
+  if (lines.length !== expected.length) throw invalid;
+  return expected.map((name, index) => {
+    const line = lines[index];
+    if (line === `${name} passed`) return { name, passed: true };
+    if (line === `${name} failed`) return { name, passed: false };
     throw invalid;
-  return results;
+  });
 }
