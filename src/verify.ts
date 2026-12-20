@@ -286,6 +286,7 @@ function sanitize(
   policy: ExecutionPolicy,
   stdout: string,
   stderr: string,
+  truncated: boolean,
 ) {
   const combined = stderr.trim()
     ? `${stdout}${stdout.endsWith("\n") || !stdout ? "" : "\n"}[stderr]\n${stderr}`
@@ -297,7 +298,9 @@ function sanitize(
     ...ctx.replacements,
   ];
   const text = redact(combined, replacements);
-  return text.length > OUTPUT_TAIL ? `…${text.slice(-OUTPUT_TAIL)}` : text;
+  return truncated || text.length > OUTPUT_TAIL
+    ? `…${text.slice(-OUTPUT_TAIL)}`
+    : text;
 }
 
 async function execute(
@@ -311,9 +314,10 @@ async function execute(
   const timeoutMs = commandTimeout(ctx);
   if (timeoutMs === null) return null;
   const started = ctx.now();
+  const capture = captureOutput(observer);
   const outcome = await runRestricted(policy, ["/bin/sh", "-c", command], {
     timeoutMs,
-    readOutput: captureOutput(observer),
+    readOutput: capture.read,
   });
   // The deadline may pass during a command that was cut short by it.
   if (outcome.timedOut && ctx.deadline && ctx.now() >= ctx.deadline)
@@ -326,7 +330,13 @@ async function execute(
     signal: outcome.signal,
     timedOut: outcome.timedOut,
     durationMs: Math.max(0, ctx.now().getTime() - started.getTime()),
-    output: sanitize(ctx, policy, outcome.stdout, outcome.stderr),
+    output: sanitize(
+      ctx,
+      policy,
+      outcome.stdout,
+      outcome.stderr,
+      capture.truncated,
+    ),
   };
 }
 
