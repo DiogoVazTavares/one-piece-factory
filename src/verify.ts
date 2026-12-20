@@ -40,6 +40,7 @@ import {
   type Check,
   type SetupCommand,
 } from "./handoff";
+import { confirmBun } from "./bun-probe";
 import { confirmIsolation } from "./isolation-probes";
 import { printable, printableLine } from "./printable";
 import type { Progress } from "./progress";
@@ -409,6 +410,7 @@ async function withCopy(
       copy: { path, directory, head: commit },
     });
     await confirmIsolation(policy, ctx.run, { home: ctx.home });
+    await confirmBun(policy);
     // Every observation must describe the copy as built, so commands may not rewrite committed files.
     const unchanged: Guard = async (execution) => {
       const files = await modifiedFiles(path, env);

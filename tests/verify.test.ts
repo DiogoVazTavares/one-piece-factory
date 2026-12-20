@@ -10,7 +10,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { preparePolicy } from "../src/execution-policy";
+import { IsolationError, preparePolicy } from "../src/execution-policy";
 import { confirmIsolation } from "../src/isolation-probes";
 import {
   commitHandoff,
@@ -196,6 +196,37 @@ const recorded = async (home: string, runId: string, attempt: number) =>
       "utf8",
     ),
   ) as Verification;
+
+test(
+  "stops a clean Bun copy before verification setup when Bun is missing",
+  async () => {
+    const f = await candidate({
+      files: { ...FILES, "bun.lock": "{}" },
+      handoff: {
+        setup: [{ command: "echo preparing", purpose: "prepare dependencies" }],
+      },
+    });
+    const fake = await installFakeCodex(
+      await mkdtemp(join(temporary, "verify-bun-")),
+      {},
+    );
+    const failure = await f
+      .verify(f.handoff, {
+        policy: {
+          codex: fake.codex,
+          codexHome: fake.codexHome,
+          path: "/usr/bin:/bin",
+        },
+      })
+      .catch((error) => error);
+    expect(failure).toBeInstanceOf(IsolationError);
+    expect(failure.message).toContain("Bun is not on the sandbox's PATH");
+    expect((await fake.calls()).flatMap((call) => call.args)).not.toContain(
+      "echo preparing",
+    );
+  },
+  SLOW,
+);
 
 test(
   "a valid regression fails as expected on the original code with only the test changes and passes on the candidate",
