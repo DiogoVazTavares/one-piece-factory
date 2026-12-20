@@ -249,30 +249,32 @@ export type Comparison =
   "passed" | "same-failure" | "different-failure" | "inconclusive";
 type Observation = Outcome & { output: string };
 
-const TEMP_DIRECTORY =
-  /(^|[ \t(])(["'\x60]?)((?:\/(?:private\/)?tmp|\/(?:private\/)?var\/folders\/[A-Za-z0-9_]{2}\/[A-Za-z0-9_-]+\/T|<private-tmp>)\/[A-Za-z0-9][A-Za-z0-9._-]*[-_.])([A-Za-z0-9]{6})\2(?=$|[ \t,)])/gm;
+const MKDTEMP_ERROR =
+  /^([ \t]*[A-Z]+: [^\n]*, mkdtemp )(["'])((?:\/(?:private\/)?tmp|\/(?:private\/)?var\/folders\/[A-Za-z0-9_]{2}\/[A-Za-z0-9_-]+\/T|<private-tmp>)\/[A-Za-z0-9][A-Za-z0-9._-]*[-_.])([A-Za-z0-9]{6})\2$/gm;
+const PATH_FIELD = /^([ \t]*path: )(["'])([^"'\n]+)\2(,?)$/gm;
 const BUN_TIMING =
   /^(Ran \d+ tests? across \d+ files?\. |\((?:pass|fail)\) .+ )\[\d+(?:\.\d+)?(?:ms|s)\]$/gm;
 
 function comparableOutput(output: string) {
-  // Sanitized logs cannot contain NUL, so a literal diagnostic cannot equal a replacement.
+  // Only an explicit mkdtemp error establishes a generated name. Preserve
+  // distinct directories and match their path fields without rewriting assertions.
+  const directories = new Map<string, string>();
   return output
     .replace(
-      TEMP_DIRECTORY,
-      (
-        match: string,
-        before: string,
-        quote: string,
-        prefix: string,
-        suffix: string,
-      ) => {
-        const characterTypes = [/[A-Z]/, /[a-z]/, /\d/].filter((type) =>
-          type.test(suffix),
-        );
-        return characterTypes.length >= 2
-          ? before + quote + prefix + "\0" + quote
-          : match;
+      MKDTEMP_ERROR,
+      (_, error: string, quote: string, prefix: string, suffix: string) => {
+        const path = prefix + suffix;
+        // Sanitized logs cannot contain NUL, so placeholders cannot collide with literals.
+        const normalized =
+          directories.get(path) ?? prefix + "\0" + directories.size;
+        directories.set(path, normalized);
+        return error + quote + normalized + quote;
       },
+    )
+    .replace(
+      PATH_FIELD,
+      (_, field: string, quote: string, path: string, comma: string) =>
+        field + quote + (directories.get(path) ?? path) + quote + comma,
     )
     .replace(BUN_TIMING, "$1[\0]");
 }

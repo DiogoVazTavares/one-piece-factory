@@ -243,6 +243,29 @@ test.each([
   },
 );
 
+test("recognizes single-case mkdtemp suffixes but preserves unrelated paths", () => {
+  const observation = (suffix: string) => ({
+    status: 1,
+    timedOut: false,
+    output: bunFailure(`/tmp/one-piece-implement-${suffix}`, "27.00ms"),
+  });
+  const candidate = observation("abcdef");
+  const base = observation("7waAN1");
+  expect(compareFailure(candidate, base, "failed")).toBe("same-failure");
+  const repeated = { ...candidate, output: candidate.output.repeat(2) };
+  const distinct = {
+    ...base,
+    output: base.output + observation("ABCDEF").output,
+  };
+  expect(compareFailure(repeated, distinct, "failed")).toBe(
+    "different-failure",
+  );
+  const inconsistent = base.output.replace('7waAN1"', 'ABC123"');
+  expect(
+    compareFailure(candidate, { ...base, output: inconsistent }, "failed"),
+  ).toBe("different-failure");
+});
+
 test("keeps meaningful diagnostic differences even when Bun timings differ", () => {
   const candidate = {
     status: 1,
@@ -277,6 +300,10 @@ test.each([
   [
     "/work/tmp/one-piece-implement-ZDgLhS",
     "/work/tmp/one-piece-implement-7waAN1",
+  ],
+  [
+    "AssertionError: expected /tmp/export-v1beta",
+    "AssertionError: expected /tmp/export-v2beta",
   ],
   ["/tmp/build-output", "/tmp/build-source"],
   ["/tmp/build-aBcD12/file.ts", "/tmp/build-1BaC23/file.ts"],

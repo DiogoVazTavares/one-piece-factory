@@ -515,6 +515,42 @@ test(
 );
 
 test(
+  "truncated diagnostics stay inconclusive even when redaction shrinks the captured tail",
+  async () => {
+    const f = await candidate({
+      files: {
+        ...FILES,
+        "private.sh":
+          'i=0; while [ "$i" -lt 150 ]; do echo "$PWD"; i=$((i + 1)); done; exit 1\n',
+        "long.sh": "printf '%05000d' 0; exit 1\n",
+      },
+      handoff: {
+        checks: ["private.sh", "long.sh"].map((script) => ({
+          command: `sh ${script}`,
+          purpose: "check diagnostics",
+          kind: "repository",
+          test_marker: null,
+        })),
+      },
+    });
+    const result = await f.verify();
+    expect(result.outcome).toBe("rejected");
+    expect(result.checks.map((check) => check.comparison)).toEqual([
+      "inconclusive",
+      "inconclusive",
+    ]);
+    const [redacted, long] = result.checks;
+    for (const run of [redacted!.execution, redacted!.baseExecution]) {
+      expect(run!.output.startsWith("…")).toBe(true);
+      expect(run!.output).toContain("<copy>");
+      expect(run!.output.length).toBeLessThan(4000);
+    }
+    expect(long!.execution!.output).toBe("…" + "0".repeat(4000));
+  },
+  SLOW,
+);
+
+test(
   "a check failing on the original code too is reported as pre-existing and still blocks",
   async () => {
     const f = await candidate({
