@@ -1,4 +1,5 @@
 /acceptance/template/
 /bun.lock
+/pnpm-lock.yaml
 /RESPONSIBILITIES.html
 /.worktrees/

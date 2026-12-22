@@ -2,18 +2,19 @@
 
 ## Node smoke from a clean checkout
 
-Put the Node.js 26.15.1 distribution, with npm 11.21.3, on a PATH that
-excludes Bun. Run from a fresh checkout with no dependency directory.
+Put Node.js 26.15.1 and pnpm 12.30.1 on a PATH that excludes Bun. Run from a
+fresh checkout with no dependency directory. pnpm is available as a standalone
+binary for macOS and Linux. [pnpm installation](https://pnpm.io/installation)
 
 ```sh
-export PATH="/absolute/path/to/node-v26.15.1/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH="/absolute/path/to/node-v26.15.1/bin:/absolute/path/to/pnpm/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 if command -v bun >/dev/null 2>&1; then exit 1; fi
 node --version
-npm --version
-npm ci
-npm run typecheck:node-smoke
-npm run test:node-smoke
-npm exec -- tsc -p tsconfig.node-smoke.json --noEmit false --outDir dist/node-smoke
+pnpm --version
+pnpm install --frozen-lockfile
+pnpm run typecheck:node-smoke
+pnpm run test:node-smoke
+pnpm exec tsc -p tsconfig.node-smoke.json --noEmit false --outDir dist/node-smoke
 node --test dist/node-smoke/tests/verification-commands.test.js
 ```
 
