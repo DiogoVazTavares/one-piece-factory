@@ -1,4 +1,4 @@
-import { invocations } from "./shell-commands";
+import { invocations } from "./shell-commands.ts";
 import { normalize } from "node:path";
 
 const SYSTEM_PATH =
