@@ -8,6 +8,7 @@
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
     "noFallthroughCasesInSwitch": true,
+    "allowImportingTsExtensions": true,
     "noEmit": true,
     "resolveJsonModule": true
   },

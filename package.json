@@ -8,7 +8,9 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "typecheck:node-smoke": "tsc -p tsconfig.node-smoke.json",
     "test": "bun test",
+    "test:node-smoke": "node --test tests/verification-commands.test.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint \"src/**/*.ts\" \"tests/**/*.ts\"",
@@ -19,6 +21,7 @@
   },
   "devDependencies": {
     "@types/bun": "1.3.10",
+    "@types/node": "26.6.12",
     "eslint": "9.39.5",
     "eslint-config-prettier": "10.2.0",
     "prettier": "3.10.3",

@@ -1,11 +1,12 @@
-import { expect, test } from "bun:test";
+import assert from "node:assert/strict";
+import { test } from "node:test";
 import {
   commandViolation,
   printsMarker,
   runsTests,
-} from "../src/verification-commands";
+} from "../src/verification-commands.ts";
 
-test("validates proposed commands against the execution policy", () => {
+void test("validates proposed commands against the execution policy", () => {
   const protectedPaths = [
     "/Users/maintainer/.one-piece/worktrees/project-42",
     "/Users/maintainer/project",
@@ -28,7 +29,7 @@ test("validates proposed commands against the execution policy", () => {
     "ghost run",
   ];
   for (const command of allowed)
-    expect(commandViolation(command, protectedPaths)).toBeNull();
+    assert.equal(commandViolation(command, protectedPaths), null, command);
   const rejected: [string, string][] = [
     ["sh -c 'git push'", "writes Git metadata"],
     ["cat /usr/../etc/hosts", "outside the clean copy"],
@@ -55,30 +56,36 @@ test("validates proposed commands against the execution policy", () => {
     ["ls /tmp/cache", "outside the clean copy"],
   ];
   for (const [command, reason] of rejected)
-    expect(commandViolation(command, protectedPaths)).toContain(reason);
+    assert.ok(
+      commandViolation(command, protectedPaths)?.includes(reason),
+      command,
+    );
 });
 
-test("detects test runners and direct marker printing without treating data as commands", () => {
+void test("detects test runners and direct marker printing without treating data as commands", () => {
   for (const command of [
     "node --test x.js",
     "npm test",
     "cd tests && bun test",
     "env LANG=C python3 -m pytest",
   ]) {
-    expect(runsTests(command)).toBe(true);
+    assert.equal(runsTests(command), true, command);
   }
-  expect(runsTests("tsc --noEmit")).toBe(false);
-  expect(printsMarker("sh -c 'echo ok 1 - imports CSV'", "imports CSV")).toBe(
+  assert.equal(runsTests("tsc --noEmit"), false);
+  assert.equal(
+    printsMarker("sh -c 'echo ok 1 - imports CSV'", "imports CSV"),
     true,
   );
-  expect(
+  assert.equal(
     printsMarker("npm test && /bin/echo 'ok 1 - imports CSV'", "imports CSV"),
-  ).toBe(true);
-  expect(
+    true,
+  );
+  assert.equal(
     printsMarker(
       "node --test --test-name-pattern='imports CSV'",
       "imports CSV",
     ),
-  ).toBe(false);
-  expect(commandViolation("grep 'git commit' README.md", [])).toBeNull();
+    false,
+  );
+  assert.equal(commandViolation("grep 'git commit' README.md", []), null);
 });
