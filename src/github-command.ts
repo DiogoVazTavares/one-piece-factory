@@ -1,4 +1,4 @@
-import { runCommand } from "./command";
+import { runCommand } from "./command.ts";
 
 export class EligibilityError extends Error {}
 

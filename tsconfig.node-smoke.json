@@ -9,5 +9,9 @@
     "erasableSyntaxOnly": true,
     "rewriteRelativeImportExtensions": true
   },
-  "include": ["tests/verification-commands.test.ts"]
+  "include": [
+    "tests/restart-detection.test.ts",
+    "tests/supervisor.test.ts",
+    "tests/verification-commands.test.ts"
+  ]
 }

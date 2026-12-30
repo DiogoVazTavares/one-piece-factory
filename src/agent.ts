@@ -100,7 +100,7 @@ async function codex(
   timeoutMs = 30_000,
 ): Promise<Outcome> {
   const env = { ...sandboxEnvironment(policy), CODEX_HOME: policy.codexHome };
-  const child = spawn([policy.codex, ...args], {
+  const child = await spawn([policy.codex, ...args], {
     env,
     cwd: policy.workspace,
     stdin: "ignore",
@@ -491,7 +491,7 @@ export async function runAgent(
   const env = { ...sandboxEnvironment(policy), CODEX_HOME: policy.codexHome };
   let child;
   try {
-    child = spawn(execArguments(policy, requested, schemaPath, resume), {
+    child = await spawn(execArguments(policy, requested, schemaPath, resume), {
       env,
       cwd: policy.workspace,
       stdin: "pipe",
@@ -535,8 +535,7 @@ export async function runAgent(
   let status: number;
   let session: Awaited<ReturnType<typeof readEvents>>;
   try {
-    await child.stdin.write(options.prompt);
-    await child.stdin.end();
+    child.stdin.end(options.prompt);
     [stderr, status, session] = await Promise.all([
       diagnosticTail(child.stderr),
       child.exited,

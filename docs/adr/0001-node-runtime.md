@@ -15,11 +15,9 @@ the cutover in #51.
 Use the official binaries on supported macOS 13.5+ (arm64 or x64) and
 glibc-based Linux (arm64 or x64, kernel 4.18+, glibc 2.28+, libstdc++
 with `GLIBCXX_3.4.25`, and the `libatomic` runtime). macOS remains the platform
-for Seatbelt enforcement. Linux CI exercises the portable paths. The current
-dependency lockfile requires no native add-on build, compiler or node-gyp at install
-time. Darwin descendant tracking currently uses Bun FFI and the system
-`libproc`. [#61](https://github.com/DiogoVazTavares/one-piece-factory/issues/61)
-owns the replacement and its packaging requirements.
+for Seatbelt enforcement. Linux CI exercises the portable paths. Installing the
+locked dependencies requires no native add-on build, compiler or node-gyp. Darwin
+descendant tracking loads a prebuilt add-on, described below.
 [Node.js supported platforms](https://github.com/nodejs/node/blob/v26.x/BUILDING.md#platform-list)
 
 Use ESM with `"type": "module"` and TypeScript's `NodeNext` resolution for the
@@ -41,6 +39,28 @@ package. Node's default type stripping rejects TypeScript under `node_modules`.
 wire the build into packaging and exercise the installed launcher from a
 different working directory.
 [Node.js TypeScript in dependencies](https://nodejs.org/api/typescript.html#type-stripping-in-dependencies)
+
+## Darwin process identity
+
+The factory must recognize its own detached processes and never signal a process that
+reused one of their PIDs. Darwin's `libproc` provides what this needs. Every process has a
+unique ID that the kernel never reuses, and it keeps the unique ID of its original parent
+after launchd adopts it. `ps` reports neither, and its start times only resolve to a second.
+
+Node has no public API for `libproc`, so `src/descendants.ts` calls it through
+[Koffi](https://koffi.dev/), pinned to **3.5.0** as a runtime dependency.
+
+- Koffi installs a prebuilt Node-API binary for each supported platform as an optional
+  package. `pnpm-workspace.yaml` disables its install script, which would only compile from
+  source. Installs must not omit optional dependencies.
+- It runs on Node and on Bun 1.3, which still launches the factory until #51. Bun aborts when
+  Koffi finalizes a collected library handle, so the module keeps the handle.
+- Only macOS loads it. Linux reads the same facts from `/proc`: PID, parent, group and start
+  time from one read of `stat`, and the inherited launch marker from `environ`.
+
+`node:ffi` would avoid the dependency, but it is experimental in Node 26, needs
+`--experimental-ffi` and does not exist in Bun. Reconsider it when it is stable. A C helper
+or a custom add-on would need a compiler at install time or prebuilt binaries of our own.
 
 See the [runtime baseline](../node-runtime-baseline.md) for reproduction and
 the remaining Bun dependencies.

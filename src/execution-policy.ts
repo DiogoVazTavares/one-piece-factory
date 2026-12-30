@@ -433,7 +433,7 @@ export async function runRestricted(
   };
   let child;
   try {
-    child = spawn(
+    child = await spawn(
       [
         policy.codex,
         "sandbox",

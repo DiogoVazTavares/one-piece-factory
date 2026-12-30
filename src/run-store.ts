@@ -19,19 +19,29 @@ import {
   resolve,
   sep,
 } from "node:path";
-import type { EligibleIssue } from "./eligibility";
-import { currentOwner, ownerAlive, type Owner } from "./liveness";
-import { printable } from "./printable";
-import { RUN_DEADLINE_MS, RunStopped, type StopReason } from "./supervisor";
+import type { EligibleIssue } from "./eligibility.ts";
+import {
+  currentOwner,
+  ownerAlive,
+  type Inspection,
+  type Owner,
+} from "./liveness.ts";
+import { printable } from "./printable.ts";
+import { RUN_DEADLINE_MS, RunStopped, type StopReason } from "./supervisor.ts";
 
 export class WorkspaceError extends Error {
+  readonly runId: string | undefined;
+  readonly recordPath: string | undefined;
+
   constructor(
     message: string,
-    readonly runId?: string,
-    readonly recordPath?: string,
+    runId?: string,
+    recordPath?: string,
     options?: ErrorOptions,
   ) {
     super(message, options);
+    this.runId = runId;
+    this.recordPath = recordPath;
   }
 }
 export class ExistingWorkError extends Error {}
@@ -624,9 +634,10 @@ function makeRunId(now: Date): string {
 export async function isActive(
   run: RunRecord,
   now: () => Date = () => new Date(),
+  inspection: Inspection = {},
 ): Promise<boolean> {
   if (run.state !== "preparing" && run.state !== "ready") return false;
-  const alive = run.owner ? await ownerAlive(run.owner, now) : null;
+  const alive = run.owner ? await ownerAlive(run.owner, now, inspection) : null;
   if (alive !== null) return alive;
   return (
     now().getTime() <
