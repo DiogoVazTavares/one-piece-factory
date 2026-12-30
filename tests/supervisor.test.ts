@@ -319,9 +319,10 @@ void test(
   },
 );
 
-void test(
+// Bun's node:test ignores the `skip` option.
+void (process.platform === "darwin" ? test : test.skip)(
   "a normally exiting launcher leaves no detached child holding its pipes",
-  { ...TIMEOUT, skip: process.platform !== "darwin" },
+  TIMEOUT,
   async () => {
     const directory = await mkdtemp(join(temporary, "exit-"));
     const child = await daemonized(directory, true, "exit 0");
