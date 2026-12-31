@@ -3,7 +3,18 @@
 // quota, freezes and kills the processes identified as belonging to each launch.
 // Native Codex helpers are threads of the Codex process and stop with it.
 import { AsyncLocalStorage } from "node:async_hooks";
-import { follow } from "./descendants";
+import { spawn as launch } from "node:child_process";
+import { constants } from "node:os";
+import type { Readable, Writable } from "node:stream";
+import {
+  follow,
+  launchMembers,
+  processTable,
+  signalGroup,
+  signalProcess,
+  type ProcessEntry,
+  type Tracker,
+} from "./descendants.ts";
 
 /** One deadline covers the whole run, measured from submission. */
 export const RUN_DEADLINE_MS = 60 * 60_000;
@@ -19,11 +30,11 @@ const MESSAGES: Record<StopReason, string> = {
 
 /** The run stopped for a reason outside the work itself. The message is factory-written. */
 export class RunStopped extends Error {
-  constructor(
-    readonly reason: StopReason,
-    message = MESSAGES[reason],
-  ) {
+  readonly reason: StopReason;
+
+  constructor(reason: StopReason, message = MESSAGES[reason]) {
     super(message);
+    this.reason = reason;
   }
 }
 
@@ -46,7 +57,7 @@ export type Supervisor = {
 
 const storage = new AsyncLocalStorage<Supervisor>();
 /** Process groups still running, across all supervisors, killed if the factory exits early. */
-const running = new Map<number, ReturnType<typeof follow>>();
+const running = new Map<number, Tracker>();
 let exitHook = false;
 
 export type SupervisorOptions = {
@@ -143,28 +154,57 @@ export function stepFailure(step: string, error: unknown, reason: string) {
   };
 }
 
+/** "pipe" leaves stdin to the caller. Bytes are written in full, then stdin is closed. */
+export type StdinMode = "ignore" | "pipe" | Uint8Array;
+
+export type Subprocess<In extends StdinMode = StdinMode> = {
+  readonly pid: number;
+  readonly stdin: In extends "pipe" ? Writable : null;
+  /** The exit status, or 128 plus the signal number. */
+  readonly exited: Promise<number>;
+  readonly signalCode: NodeJS.Signals | null;
+  readonly stdout: ReadableStream<Uint8Array>;
+  readonly stderr: ReadableStream<Uint8Array>;
+  /**
+   * Kills the process tree and stops waiting for its output. A descendant that was missed
+   * and keeps writing cannot hold the caller past the drain limit.
+   */
+  kill(): void;
+};
+
 /**
  * Launches a process in its own process group, tracked by the current supervisor. Anything
- * the process leaves behind in its group is killed when it exits.
+ * the process leaves behind in its group is killed when it exits. Rejects with the system's
+ * error if the process cannot start.
  */
-export function spawn<const In extends "ignore" | "pipe" | Uint8Array>(
+export async function spawn<const In extends StdinMode>(
   command: string[],
   options: { cwd?: string; env?: Record<string, string>; stdin: In },
-) {
+): Promise<Subprocess<In>> {
   const supervisor = currentSupervisor();
   checkpoint();
+  const [file, ...args] = command;
+  if (file === undefined) throw new Error("No command to launch.");
   const tag = process.platform === "linux" ? crypto.randomUUID() : "";
+  // Node copies its own NODE_V8_COVERAGE into every child whose environment does not name it.
+  const given: NodeJS.ProcessEnv | undefined = options.env && {
+    NODE_V8_COVERAGE: undefined,
+    ...options.env,
+  };
   const env = tag
-    ? { ...(options.env ?? process.env), ONE_PIECE_LAUNCH: tag }
-    : options.env;
-  const child = Bun.spawn(command, {
-    ...options,
+    ? { ...(given ?? process.env), ONE_PIECE_LAUNCH: tag }
+    : given;
+  const child = launch(file, args, {
+    ...(options.cwd ? { cwd: options.cwd } : {}),
     ...(env ? { env } : {}),
-    stdout: "pipe",
-    stderr: "pipe",
+    stdio: [options.stdin === "ignore" ? "ignore" : "pipe", "pipe", "pipe"],
     detached: true,
   });
   const { pid } = child;
+  // Node reports a failed launch through an event on the next tick.
+  if (pid === undefined)
+    throw await new Promise<Error>((resolve) => child.once("error", resolve));
+  // Everything up to the return is synchronous, so a stop cannot miss the new process.
   const tracker = follow(pid, tag);
   running.set(pid, tracker);
   const untrack = supervisor?.track(pid);
@@ -174,154 +214,143 @@ export function spawn<const In extends "ignore" | "pipe" | Uint8Array>(
       for (const group of running.keys()) terminate(group);
     });
   }
-  void child.exited.finally(() => {
-    untrack?.();
-    if (!running.has(pid)) return;
-    if (tracker.hasAdoptedChild()) return terminate(pid);
-    tracker.close();
-    running.delete(pid);
-    signal(-pid, "SIGKILL");
+  const exited = new Promise<number>((resolve) => {
+    child.once("exit", (code, signal) => {
+      untrack?.();
+      // The process ID is free for reuse from here on.
+      tracker.reaped = true;
+      if (running.get(pid) === tracker) {
+        if (tracker.hasAdoptedChild()) terminate(pid);
+        else {
+          tracker.close();
+          running.delete(pid);
+          signalGroup(tracker, "SIGKILL");
+        }
+      }
+      resolve(code ?? 128 + (signal ? constants.signals[signal] : 0));
+    });
   });
+  const { stdin } = child;
+  // A process may exit or close its input before reading all of it. Its exit status says
+  // whether that was a failure, so a broken pipe is not an error of its own.
+  stdin?.on("error", () => undefined);
+  if (options.stdin instanceof Uint8Array) stdin!.end(options.stdin);
+  let killed = false;
+  const abandoned = () => killed;
   return {
     pid,
-    stdin: child.stdin,
-    exited: child.exited,
+    stdin: (options.stdin === "pipe" ? stdin : null) as Subprocess<In>["stdin"],
+    exited,
     get signalCode() {
       return child.signalCode;
     },
-    stdout: boundedOutput(child.stdout, child.exited),
-    stderr: boundedOutput(child.stderr, child.exited),
+    stdout: boundedOutput(child.stdout!, exited, abandoned),
+    stderr: boundedOutput(child.stderr!, exited, abandoned),
+    kill() {
+      killed = true;
+      terminate(pid);
+    },
   };
 }
 
+/** How long an output pipe may stay silent after the process that owned it has exited. */
+const DRAIN_MS = 1500;
+
 // A missed descendant can hold a pipe open long after the leader exits. Allow
-// buffered events to drain, then cancel the native reader and report uncertainty.
+// buffered output to drain, then close the pipe and report uncertainty.
 function boundedOutput(
-  stream: ReadableStream<Uint8Array>,
+  source: Readable,
   exited: Promise<number>,
+  abandoned: () => boolean,
 ) {
-  const reader = stream.getReader();
   const supervisor = currentSupervisor();
   let finished = false;
+  let failure: Error | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Set while the consumer wants output and the pipe has none. */
+  let wake: (() => void) | undefined;
   function done() {
     finished = true;
     clearTimeout(timer);
   }
+  /** Node reports the end of a pipe only to a read that finds it empty. */
+  function probe() {
+    if (!finished && source.readableLength === 0) source.read();
+  }
   return new ReadableStream<Uint8Array>({
     start(controller) {
+      // Listening from the start also keeps Node from discarding output that is still unread
+      // when the process exits. Node stops reading the pipe once its buffer is full.
+      source.on("readable", () => {
+        if (wake) wake();
+        else probe();
+      });
+      // The end does not wait for the consumer, which still gets the output already queued.
+      source.on("end", () => {
+        if (!finished) {
+          done();
+          controller.close();
+        }
+        wake?.();
+      });
+      source.on("close", () => wake?.());
+      source.on("error", (error) => {
+        failure = error;
+        wake?.();
+      });
       void exited.then(() => {
         if (finished) return;
         timer = setTimeout(() => {
-          done();
-          const message =
-            "A subprocess output pipe remained open. Process cleanup could not be confirmed.";
-          console.error(message);
-          controller.error(new Error(message));
-          void reader.cancel().catch(() => undefined);
-        }, 1500);
+          const stopped = supervisor?.stopped;
+          // A slow consumer is not a held pipe, unless the caller no longer waits for it.
+          if (!wake && !stopped && !abandoned()) {
+            timer?.refresh();
+            return;
+          }
+          // Take what has already arrived. A pipe that ended behind it then says so.
+          for (;;) {
+            const chunk = source.read() as Uint8Array | null;
+            if (!chunk) break;
+            controller.enqueue(chunk);
+          }
+          setImmediate(() => {
+            if (finished) return;
+            done();
+            const message =
+              "A subprocess output pipe remained open. Process cleanup could not be confirmed.";
+            console.error(message);
+            // A caller that gave up on the process keeps the output it got.
+            if (stopped || !abandoned()) controller.error(new Error(message));
+            else controller.close();
+            source.destroy();
+          });
+        }, DRAIN_MS);
         timer.unref();
       });
     },
     async pull(controller) {
-      const chunk = await reader.read().catch((error) => {
-        done();
-        throw error;
-      });
-      if (finished) return;
-      if (chunk.done) {
-        done();
-        controller.close();
-      } else {
-        controller.enqueue(chunk.value);
-        // Keep draining legitimate backlogs while the reader is making progress.
-        if (!supervisor?.stopped) timer?.refresh();
+      while (!finished) {
+        const chunk = source.read() as Uint8Array | null;
+        if (chunk) {
+          controller.enqueue(chunk);
+          // Keep draining legitimate backlogs while the reader is making progress.
+          if (!supervisor?.stopped && !abandoned()) timer?.refresh();
+          probe();
+          return;
+        }
+        if (failure || source.destroyed) {
+          done();
+          throw failure ?? new Error("A subprocess output pipe closed early.");
+        }
+        await new Promise<void>((resolve) => (wake = resolve));
+        wake = undefined;
       }
     },
     cancel() {
       done();
-      return reader.cancel();
+      source.destroy();
     },
   });
-}
-
-function signal(pid: number, name: NodeJS.Signals) {
-  try {
-    process.kill(pid, name);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ESRCH") return;
-    // Darwin can return EPERM for a group with only zombies left.
-    if (
-      pid < 0 &&
-      !processTable().some((entry) => entry.pgid === -pid && !entry.zombie)
-    )
-      return;
-    console.error(
-      "Could not signal a subprocess. Process cleanup could not be confirmed.",
-    );
-  }
-}
-
-type Entry = { pid: number; ppid: number; pgid: number; zombie: boolean };
-
-function processTable(): Entry[] {
-  const result = Bun.spawnSync(
-    [
-      "/bin/ps",
-      "-A",
-      "-o",
-      "pid=",
-      "-o",
-      "ppid=",
-      "-o",
-      "pgid=",
-      "-o",
-      "stat=",
-    ],
-    { stdout: "pipe", stderr: "ignore" },
-  );
-  if (result.exitCode !== 0)
-    console.error(
-      "Could not inspect subprocesses. Process cleanup could not be confirmed.",
-    );
-  return result.stdout
-    .toString()
-    .split("\n")
-    .flatMap((line) => {
-      const fields = line.trim().split(/\s+/);
-      const [pid, ppid, pgid] = fields.slice(0, 3).map(Number);
-      return pid &&
-        ppid !== undefined &&
-        pgid !== undefined &&
-        Number.isSafeInteger(pid)
-        ? [{ pid, ppid, pgid, zombie: fields[3]?.startsWith("Z") === true }]
-        : [];
-    });
-}
-
-/** The root, its descendants and the members of its process group. */
-function tree(
-  table: Entry[],
-  root: number,
-  tracker: ReturnType<typeof follow>,
-): number[] {
-  const members = new Set<number>();
-  for (const { pid, ppid, pgid } of table) {
-    if (pid === root || pgid === root || (ppid === 1 && tracker.matches(pid)))
-      members.add(pid);
-  }
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const entry of table) {
-      if (members.has(entry.ppid) && !members.has(entry.pid)) {
-        members.add(entry.pid);
-        grew = true;
-      }
-    }
-  }
-  members.delete(process.pid);
-  return [...members];
 }
 
 /**
@@ -333,24 +362,30 @@ export function terminate(root: number) {
   if (!tracker) return;
   running.delete(root);
   tracker.close();
-  tracker.captureOutputs();
-  const frozen = new Set<number>();
+  const frozen = new Map<number, ProcessEntry>();
+  const freeze = (entry: ProcessEntry) => {
+    signalProcess(entry, "SIGSTOP");
+    frozen.set(entry.pid, entry);
+  };
   try {
     for (let round = 0; round < 50; round++) {
-      const fresh = tree(processTable(), root, tracker).filter(
-        (pid) => !frozen.has(pid),
+      const fresh = launchMembers(processTable(), tracker).filter(
+        ({ pid, id }) => frozen.get(pid)?.id !== id,
       );
       if (fresh.length === 0) return;
-      for (const pid of fresh) {
-        signal(pid, "SIGSTOP");
-        frozen.add(pid);
-      }
+      fresh.forEach(freeze);
+      // The suspended root keeps its output handles open, so nothing else can reuse them.
+      if (round === 0) tracker.captureOutputs();
     }
     console.error(
       "Process tree kept growing. Process cleanup could not be confirmed.",
     );
+  } catch {
+    console.error(
+      "Could not inspect subprocesses. Process cleanup could not be confirmed.",
+    );
   } finally {
-    signal(-root, "SIGKILL");
-    for (const pid of frozen) signal(pid, "SIGKILL");
+    signalGroup(tracker, "SIGKILL");
+    for (const entry of frozen.values()) signalProcess(entry, "SIGKILL");
   }
 }

@@ -1,7 +1,7 @@
 // GitHub reads are deliberately separate from the runner: this module cannot
 // create a worktree, launch Codex or change an issue.
-import { readCommand, EligibilityError } from "./github-command";
-export { EligibilityError } from "./github-command";
+import { readCommand, EligibilityError } from "./github-command.ts";
+export { EligibilityError } from "./github-command.ts";
 
 type ObjectValue = Record<string, unknown>;
 function object(value: unknown): ObjectValue {

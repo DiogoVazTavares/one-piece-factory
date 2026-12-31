@@ -1,0 +1,3 @@
+# Koffi ships prebuilt binaries. Its install script would only compile from source.
+allowBuilds:
+  koffi: false

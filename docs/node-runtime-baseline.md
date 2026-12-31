@@ -15,8 +15,16 @@ pnpm install --frozen-lockfile
 pnpm run typecheck:node-smoke
 pnpm run test:node-smoke
 pnpm exec tsc -p tsconfig.node-smoke.json --noEmit false --outDir dist/node-smoke
-node --test dist/node-smoke/tests/verification-commands.test.js
+node --test dist/node-smoke/tests/*.test.js
 ```
+
+`.github/workflows/checks.yml` runs the install, typecheck and tests on Linux and macOS
+with Bun absent. These test files run on both Bun and Node:
+
+- `tests/supervisor.test.ts` covers launches, streams, stops and descendant cleanup.
+- `tests/restart-detection.test.ts` covers owner liveness and restarting after the
+  factory process is killed.
+- `tests/verification-commands.test.ts` covers the command classifier.
 
 The two cases in `tests/verification-commands.test.ts` run on Bun and Node.
 Under Node they exercise the verification command classifier, its relative
@@ -49,7 +57,7 @@ git ls-files 'tests/*.test.ts' 'acceptance/trials/*.test.ts' 'acceptance/tests/t
 ```
 
 - `bun run check` runs TypeScript type checking, Prettier, ESLint and Bun test
-  discovery. Discovery covers 20 factory test files and
+  discovery. Discovery covers 21 factory test files and
   `acceptance/trials/trials.test.ts` (9 offline harness cases).
 - `tests/live-codex.test.ts` contains one offline case and four live cases.
   Run the latter with
@@ -75,9 +83,9 @@ python3.12 -m unittest discover -s acceptance/tests -v
 
 | Area                             | Factory dependency to migrate                                                                                                                                                                                                                                                                      |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Process supervision and liveness | `src/supervisor.ts` and `src/liveness.ts` use `Bun.spawn` and `Bun.spawnSync` across their process paths. `src/descendants.ts` imports `bun:ffi` for Darwin `libproc` and relies on Bun's piped output handles.                                                                                    |
+| Process supervision and liveness | Ported in #61. `src/supervisor.ts` and `src/liveness.ts` use `node:child_process`. `src/descendants.ts` calls Darwin `libproc` through Koffi.                                                                                                                                                      |
 | Factory CLI and agent            | `src/cli.ts` uses `Bun.argv`. `src/agent.ts` uses `Bun.TOML`, `Bun.Glob` and `Bun.file().stream()` for preferences and session logs. `src/publish.ts` uses `Bun.sleep` for retries.                                                                                                                |
-| Factory tests and support        | The other 19 factory test files import `bun:test`. Fixtures use its assertions, hooks and spies, plus Bun spawning, sleeps, file reads and writes, globbing, executable lookup and `import.meta.dir`. Some use `process.execPath` with Bun flags in shebangs or inline scripts that call Bun APIs. |
+| Factory tests and support        | The other 18 factory test files import `bun:test`. Fixtures use its assertions, hooks and spies, plus Bun spawning, sleeps, file reads and writes, globbing, executable lookup and `import.meta.dir`. Some use `process.execPath` with Bun flags in shebangs or inline scripts that call Bun APIs. |
 | Controlled trials                | `acceptance/trials` uses Bun subprocesses, a `FileSink`, synchronous sleeps, file reads, argv and `import.meta.dir`. The harness and tests launch TypeScript through Bun, including the generated shell shims.                                                                                     |
 | Launch and checks                | `bin/one-piece` resolves package-manager symlinks before running `bun --no-env-file`. `package.json`, `bun.lock`, the main `tsconfig.json` and `.github/workflows/checks.yml` define the current Bun engine, install, types and checks.                                                            |
 

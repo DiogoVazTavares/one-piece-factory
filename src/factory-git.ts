@@ -1,4 +1,4 @@
-import { runCommand, type CommandOptions } from "./command";
+import { runCommand, type CommandOptions } from "./command.ts";
 
 const prefix = [
   "git",

@@ -3,8 +3,8 @@
 // and adds a detached linked worktree outside the checkout.
 import { existsSync } from "node:fs";
 import { realpath } from "node:fs/promises";
-import type { EligibleIssue } from "./eligibility";
-import { factoryGit } from "./factory-git";
+import type { EligibleIssue } from "./eligibility.ts";
+import { factoryGit } from "./factory-git.ts";
 import {
   canonical,
   factoryHome,
@@ -16,8 +16,8 @@ import {
   withBranchLock,
   WorkspaceError,
   type ReadyRun,
-} from "./run-store";
-import { createSupervisor, stepFailure, supervise } from "./supervisor";
+} from "./run-store.ts";
+import { createSupervisor, stepFailure, supervise } from "./supervisor.ts";
 export {
   ExistingWorkError,
   factoryHome,
@@ -25,7 +25,7 @@ export {
   WorkspaceError,
   type RunRecord,
   type RunState,
-} from "./run-store";
+} from "./run-store.ts";
 
 export class BranchCollisionError extends WorkspaceError {}
 /** restart: begin a fresh attempt after the issue's latest run stopped unsuccessfully. */

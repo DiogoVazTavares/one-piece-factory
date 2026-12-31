@@ -16,7 +16,7 @@ import {
 } from "node:path";
 import { createGitView } from "./git-view";
 import { canonical, factoryHome, runPaths, type ReadyRun } from "./run-store";
-import { checkpoint, RunStopped, spawn, terminate } from "./supervisor";
+import { checkpoint, RunStopped, spawn } from "./supervisor";
 
 export const PROFILE = "one_piece";
 
@@ -433,7 +433,7 @@ export async function runRestricted(
   };
   let child;
   try {
-    child = spawn(
+    child = await spawn(
       [
         policy.codex,
         "sandbox",
@@ -458,7 +458,7 @@ export async function runRestricted(
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
-    terminate(child.pid);
+    child.kill();
   }, options.timeoutMs ?? 120_000);
   try {
     const read =

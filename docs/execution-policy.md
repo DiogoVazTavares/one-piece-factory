@@ -56,6 +56,10 @@ A failure after the branch exists, such as a hook rejecting the message, marks t
 
 ### Process cleanup limits
 
-On macOS, the supervisor samples each launch tree with `libproc`. It matches processes adopted by launchd using their kernel identities and original parent identities. It also checks for shared output sockets during shutdown. Linux tests use an inherited launch marker. The CLI warns if output pipes remain open after the leader exits and cuts off stalled drains after 1.5 seconds.
+On macOS, the supervisor samples each launch tree with `libproc`. It matches processes adopted by launchd using their kernel identities and original parent identities. It also checks for shared output sockets during shutdown. Linux tests use an inherited launch marker. The CLI warns if output pipes remain open after the leader exits and cuts off stalled drains after 1.5 seconds. A slow reader does not count as a stalled drain, unless the run has stopped or the command has timed out. Output from a process that had already finished is kept either way. A launch whose kernel identity could not be read is cleaned up by PID only until it is reaped. After that the CLI warns instead of signalling a process group it cannot attribute.
+
+Before each signal, the supervisor checks that the PID still belongs to the process it identified: by the kernel's unique process ID on macOS, and by start time on Linux. It skips a process or group whose number has been reused. The CLI warns that cleanup could not be confirmed if it cannot list or signal processes, or if the tree keeps growing.
+
+When a launch exits normally, its remaining process group is killed. On macOS, the supervisor also stops detached children adopted by launchd. On Linux, a child that left the group before a normal exit is no longer tracked and keeps running.
 
 Tracking is best effort. A detached process can escape discovery if its parent starts and exits between samples and the process closes both output streams. Process supervision does not replace the sandbox. If setup stops before a worktree exists, the factory allows up to three seconds for a separate local Git cleanup of the run's base ref.
