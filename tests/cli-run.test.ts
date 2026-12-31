@@ -1,6 +1,8 @@
+// `one-piece run` cases that still need Bun's test runner. The normal turn, the correction and the
+// startup failure are covered on both runtimes in cli-runtime.test.ts.
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, renameSync } from "node:fs";
-import { mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { loadRun } from "../src/workspace";
@@ -11,7 +13,6 @@ import {
   git,
   installFakeCodex,
   SESSION,
-  url,
 } from "./support";
 import {
   FILES,
@@ -24,9 +25,6 @@ import {
   message,
   completed,
   work,
-  firstTurn,
-  correction,
-  resumed,
 } from "./implementation-fixtures";
 
 const temporary = await realpath(
@@ -150,142 +148,6 @@ test(
 );
 
 test(
-  "one-piece run points to private, bounded diagnostics when Codex exits before starting a session",
-  async () => {
-    const result = await submit(
-      {
-        exit: 1,
-        stderr: [
-          "Authorization: Bearer " + "PRIVATE_".repeat(3000),
-          "OPENAI_API_KEY=PRIVATE_KEY",
-          '  "access_token": "PRIVATE_TOKEN",',
-          "Cookie: session=PRIVATE_COOKIE",
-          "https://user:PRIVATE_PASSWORD@example.org/?key=PRIVATE_QUERY",
-          "sk-proj-PRIVATE_CREDENTIAL",
-          "-----BEGIN PRIVATE KEY-----",
-          "PRIVATE_MATERIAL",
-          "-----END PRIVATE KEY-----",
-          "\x1b[31mError: Failed to initialize network proxy\x1b[0m",
-          "Caused by: Address already in use (os error 48)",
-        ].join("\n"),
-      },
-      ["--verbose"],
-    );
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("Codex stopped with an error");
-    const id = readdirSync(join(result.home, "runs"))[0]!;
-    const run = await loadRun(id, { home: result.home });
-    const path = join(result.home, "runs", id, "agent", "diagnostics.log");
-    expect(result.stderr).toContain(`Diagnostics: ${path}\n`);
-    expect(run.agent).toMatchObject({
-      sessionId: null,
-      diagnosticsFile: path,
-      exit: { status: 1 },
-    });
-    const log = await readFile(path, "utf8");
-    expect(log).toContain("Failed to initialize network proxy");
-    expect(log).toContain("Address already in use (os error 48)");
-    expect(log).not.toContain("\x1b");
-    expect(log).not.toContain("PRIVATE_");
-    expect(Buffer.byteLength(log)).toBeLessThanOrEqual(16_384);
-    expect((await stat(path)).mode & 0o777).toBe(0o600);
-    const visible = result.stdout + result.stderr + JSON.stringify(run);
-    expect(visible).not.toContain("PRIVATE_");
-    expect(visible).not.toContain("Failed to initialize network proxy");
-    expect(await readFile(run.agent!.eventsFile, "utf8")).toBe("");
-  },
-  SLOW,
-);
-
-test(
-  "one-piece run publishes the verified candidate as one draft, with the agent's evidence kept apart",
-  async () => {
-    const result = await submit({
-      edits: EDITS,
-      events: [...work, completed, message(change)],
-    });
-    expect(result.status).toBe(0);
-    const commit =
-      /^Candidate: ([0-9a-f]{40}) on branch fix\/42-zero-total \(committed locally by the factory\)$/m.exec(
-        result.stdout,
-      )?.[1];
-    expect(commit).toBeDefined();
-    const brief = (await result.calls()).find(
-      (call) => call.args[0] === "exec",
-    )!.stdin;
-    expect(brief).toContain("Choose initial value");
-    expect(brief).toContain("Use zero as the initial value.");
-    for (const text of [
-      "Files (2): tests/zero.sh, total.sh",
-      "Change type: bug fix",
-      "  - [repository] sh check.sh\n    full test suite",
-      "Regression test: tests/zero.sh",
-      "Shows the defect: Expected 5, received 6",
-      "Expected failure on the base:\n    Expected 5, received 6",
-      `Independent verification (run by the factory) of ${commit} against base `,
-      "    Original code with the test changes: reproduced (exit 1)",
-      "    Candidate: passed (exit 0)",
-      "  Passed [repository] sh check.sh: exit 0",
-      "  Result: verified. Only this exact commit is eligible for publication.",
-      "risks above",
-      "Agent's report (its own account, separate from the factory's verification):",
-      "  Evidence (as the agent reports it):",
-      "  Commands the factory observed during this attempt: 1",
-      "  - Callers relying on the old offset change behavior.",
-      "Suggested pull request: fix: start totals at zero",
-    ]) {
-      expect(result.stdout).toContain(text);
-    }
-    // Captured output gets plain progress lines without terminal control sequences.
-    expect(result.stderr).toMatch(/^\[00:0\d\] Checking issue eligibility$/m);
-    expect(result.stderr).toContain("] Codex session started\n");
-    expect(result.stderr).toContain("] bun test exited with status 1\n");
-    expect(result.stderr).not.toContain("\r");
-    expect(result.stderr).not.toContain("\x1b");
-    expect(result.stderr).not.toContain("PRIVATE_");
-    expect(result.stderr).toContain(
-      "] Pushing the verified commit to fix/42-zero-total\n",
-    );
-    expect(result.stderr).toContain(
-      `] Draft pull request ready: ${url}/pull/1\n`,
-    );
-    for (const text of [
-      `Draft pull request: ${url}/pull/1\n`,
-      `  Commit ${commit} on branch fix/42-zero-total\n`,
-      "  Base: main at ",
-      "  Local verification: verified by the factory: the regression test failed as expected on the original code and passed on the candidate; 1 of 1 check passed\n",
-      "  Linked to the issue: yes\n",
-      "  CI: pending (1 of 1 still running). The factory does not wait for CI.\n",
-      "  Footer: names the factory and the run ID\n",
-      "  Elapsed: ",
-      "  Cleanup: removed ",
-      "The factory never merges.",
-    ])
-      expect(result.stdout).toContain(text);
-    // Exactly one draft, for the exact verified commit, which is what the remote branch holds.
-    const pulls = JSON.parse(
-      await readFile(join(result.root, "gh-bin", "pulls.json"), "utf8"),
-    );
-    expect(pulls).toHaveLength(1);
-    expect(pulls[0]).toMatchObject({
-      draft: true,
-      title: "fix: start totals at zero",
-      head: { ref: "fix/42-zero-total", sha: commit },
-      base: { ref: "main" },
-    });
-    expect(pulls[0].body).toContain("Closes #42");
-    expect(pulls[0].body).toContain("<sub>Opened by One Piece Factory");
-    expect(
-      await git(result.remote, "rev-parse", "refs/heads/fix/42-zero-total"),
-    ).toBe(commit!);
-    expect(await checkoutState(result.checkout, ["fix/42-zero-total"])).toEqual(
-      result.before,
-    );
-  },
-  SLOW,
-);
-
-test(
   "one-piece run --no-attribution publishes a draft without the factory footer",
   async () => {
     const result = await submit(
@@ -376,56 +238,6 @@ test(
         expect(result.stdout).not.toContain("Candidate:");
       }
     }
-  },
-  SLOW,
-);
-
-test(
-  "one-piece run reports the rejected first verification apart from the corrected candidate's",
-  async () => {
-    const result = await submit({
-      ...firstTurn,
-      resume: resumed({
-        ...correction,
-        pull_request: { ...change.pull_request, title: "fix: corrected total" },
-      }),
-    });
-    expect(result.status).toBe(0);
-    // The first attempt ran one command. The correction claimed evidence but ran none.
-    expect(result.stdout).toContain("passes after removing the offset");
-    expect(result.stdout).toContain(
-      "  Commands the factory observed during this attempt: 0",
-    );
-    const commit =
-      /^Candidate: ([0-9a-f]{40}) on branch fix\/42-zero-total/m.exec(
-        result.stdout,
-      )?.[1];
-    expect(commit).toBeDefined();
-    const first = result.stdout.indexOf(
-      "First verification, before the correction (run by the factory) of ",
-    );
-    const second = result.stdout.indexOf(
-      `Verification of the corrected candidate (run by the factory) of ${commit} against base `,
-    );
-    expect(first).toBeGreaterThan(-1);
-    expect(second).toBeGreaterThan(first);
-    expect(result.stdout.slice(first, second)).toContain("  Result: rejected.");
-    expect(result.stdout).toContain(
-      `Correction: the rejection went back to Codex session ${SESSION}; the factory committed its edits as ${commit}`,
-    );
-    expect(result.stdout.slice(second)).toContain(
-      "  Result: verified. Only this exact commit is eligible for publication.",
-    );
-    const [draft] = JSON.parse(
-      await readFile(join(result.root, "gh-bin", "pulls.json"), "utf8"),
-    );
-    expect(draft).toMatchObject({
-      title: "fix: corrected total",
-      head: { sha: commit },
-    });
-    expect(await checkoutState(result.checkout, ["fix/42-zero-total"])).toEqual(
-      result.before,
-    );
   },
   SLOW,
 );

@@ -68,7 +68,7 @@ export async function runCommand(
     : ENVIRONMENT) {
     if (process.env[name] !== undefined) env[name] = process.env[name]!;
   }
-  env.PATH = searchPath();
+  env.PATH = searchPath(process.env.PATH ?? "");
   Object.assign(env, options.env);
   let child;
   try {

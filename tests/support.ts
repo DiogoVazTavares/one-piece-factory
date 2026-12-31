@@ -55,6 +55,18 @@ export async function preparedRun(
 export const SESSION = "0190f2a4-1111-7222-8333-944455556666";
 
 /**
+ * Files under `sessions` that are not SESSION's record. They surround its directory, so a lookup
+ * that accepts one finds it first whichever way it walks the dates.
+ */
+export const UNRELATED_RECORDS = ["17", "19"].flatMap((day) => [
+  `2026/12/${day}/rollout-2026-12-${day}T00-00-00-0190f2a4-9999-7222-8333-944455556666.jsonl`,
+  `2026/12/${day}/rollout-${SESSION}.jsonl`,
+  `2026/12/${day}/rollout-2026-12-${day}T00-00-00-${SESSION}.jsonl.bak`,
+  `2026/12/${day}/other-2026-12-${day}T00-00-00-${SESSION}.jsonl`,
+  `2026/12/${day}/.hidden/rollout-2026-12-${day}T00-00-00-${SESSION}.jsonl`,
+]);
+
+/**
  * A scripted Codex CLI. It answers version and login checks, and for `exec` applies the scenario's
  * workspace edits (null deletes a file) and replays its events. `exec ... resume` plays the
  * scenario's `resume` turn the same way. Every call's arguments, environment and input are
@@ -93,11 +105,14 @@ if (args[0] === "sandbox") {
 if (args[0] === "exec") {
   const turn = args.includes("resume") ? scenario.resume ?? {} : scenario;
   if (turn.stderr) writeSync(2, turn.stderr);
-  const rollout = join(process.env.CODEX_HOME, "sessions", "2026", "12", "18");
-  mkdirSync(rollout, { recursive: true });
-  writeFileSync(join(rollout, "rollout-2026-12-18T00-00-00-${SESSION}.jsonl"),
-    JSON.stringify({ type: "session_meta", payload: { id: "${SESSION}" } }) + "\\n" +
-    JSON.stringify({ type: "turn_context", payload: { model: "gpt-effective", effort: "high" } }) + "\\n");
+  const record = (path, model, effort) => {
+    const target = join(process.env.CODEX_HOME, "sessions", path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, [{ type: "session_meta", payload: {} }, { type: "turn_context", payload: { model, effort } }]
+      .map((entry) => JSON.stringify(entry) + "\\n").join(""));
+  };
+  record("2026/12/18/rollout-2026-12-18T00-00-00-${SESSION}.jsonl", "gpt-effective", "high");
+  for (const path of ${JSON.stringify(UNRELATED_RECORDS)}) record(path, "gpt-unrelated", "low");
   for (const [path, content] of Object.entries(turn.edits ?? {})) {
     const target = join(process.cwd(), path);
     if (content === null) rmSync(target);

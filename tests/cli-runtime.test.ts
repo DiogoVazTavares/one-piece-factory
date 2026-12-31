@@ -4,19 +4,25 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import {
+  mkdir,
   mkdtemp,
   readdir,
   readFile,
   realpath,
   rm,
+  stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { extname, join } from "node:path";
+import { dirname, extname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { AgentError, readPreferences } from "../src/agent.ts";
+import {
+  AgentError,
+  effectiveSettings,
+  readPreferences,
+} from "../src/agent.ts";
 import { loadRun } from "../src/run-store.ts";
 import {
   change,
@@ -40,6 +46,8 @@ import {
   installFakeCodex,
   RUNTIME_FLAGS,
   SESSION,
+  UNRELATED_RECORDS,
+  url,
 } from "./support.ts";
 
 const temporary = await realpath(
@@ -129,7 +137,10 @@ async function submit(
     run: await loadRun(id!, { home: f.home }),
     pulls: JSON.parse((await read("pulls.json")) || "[]") as {
       draft: boolean;
-      head: { sha: string };
+      title: string;
+      body: string;
+      head: { ref: string; sha: string };
+      base: { ref: string };
     }[],
     draftRequests: (await read("drafts.log")).split("\n").length - 1,
     github: (await read("calls.jsonl"))
@@ -153,6 +164,16 @@ function includes(text: string, part: string) {
 }
 function excludes(text: string, part: string) {
   assert.ok(!text.includes(part), `Unexpected ${JSON.stringify(part)}`);
+}
+
+/** The commit the CLI reports as its verified candidate. */
+function candidate(stdout: string) {
+  const match =
+    /^Candidate: ([0-9a-f]{40}) on branch fix\/42-zero-total \(committed locally by the factory\)$/m.exec(
+      stdout,
+    );
+  assert.ok(match, `No candidate in:\n${stdout}`);
+  return match[1]!;
 }
 
 void test(
@@ -201,11 +222,50 @@ void test(
       },
     });
     assert.equal(r.status, 0, r.stderr);
+    const commit = candidate(r.stdout);
+    for (const text of [
+      "Files (2): tests/zero.sh, total.sh",
+      "Change type: bug fix",
+      "  - [repository] sh check.sh\n    full test suite",
+      "Regression test: tests/zero.sh",
+      "Shows the defect: Expected 5, received 6",
+      "Expected failure on the base:\n    Expected 5, received 6",
+      `Independent verification (run by the factory) of ${commit} against base `,
+      "    Original code with the test changes: reproduced (exit 1)",
+      "    Candidate: passed (exit 0)",
+      "  Passed [repository] sh check.sh: exit 0",
+      "  Result: verified. Only this exact commit is eligible for publication.",
+      "risks above",
+      "Agent's report (its own account, separate from the factory's verification):",
+      "  Evidence (as the agent reports it):",
+      "  Commands the factory observed during this attempt: 1",
+      "  - Callers relying on the old offset change behavior.",
+      "Suggested pull request: fix: start totals at zero",
+      `Draft pull request: ${url}/pull/1\n`,
+      `  Commit ${commit} on branch fix/42-zero-total\n`,
+      "  Base: main at ",
+      "  Local verification: verified by the factory: the regression test failed as expected on the original code and passed on the candidate; 1 of 1 check passed\n",
+      "  Linked to the issue: yes\n",
+      "  CI: pending (1 of 1 still running). The factory does not wait for CI.\n",
+      "  Footer: names the factory and the run ID\n",
+      "  Elapsed: ",
+      "  Cleanup: removed ",
+      "The factory never merges.",
+    ])
+      includes(r.stdout, text);
+    // Exactly one draft, for the exact verified commit, which is what the remote branch holds.
     assert.equal(r.pulls.length, 1);
-    assert.equal(r.pulls[0]!.draft, true);
+    const [pull] = r.pulls;
+    assert.equal(pull!.draft, true);
+    assert.equal(pull!.title, "fix: start totals at zero");
+    assert.equal(pull!.head.ref, "fix/42-zero-total");
+    assert.equal(pull!.head.sha, commit);
+    assert.equal(pull!.base.ref, "main");
+    includes(pull!.body, "Closes #42");
+    includes(pull!.body, "<sub>Opened by One Piece Factory");
     assert.equal(
-      r.pulls[0]!.head.sha,
       await git(r.remote, "rev-parse", "refs/heads/fix/42-zero-total"),
+      commit,
     );
     // The model comes from config.toml, and the flag wins over its effort.
     assert.deepEqual(r.run.agent?.requested, {
@@ -217,7 +277,9 @@ void test(
       effort: "high",
     });
     assert.equal(r.execs.length, 1);
-    const { args, env } = r.execs[0]!;
+    const { args, env, stdin } = r.execs[0]!;
+    includes(stdin, "Choose initial value");
+    includes(stdin, "Use zero as the initial value.");
     assert.equal(args[args.indexOf("-m") + 1], "gpt-preferred");
     assert.ok(args.includes('model_reasoning_effort="low"'));
     assert.notEqual(env.HOME, process.env.HOME);
@@ -236,11 +298,15 @@ void test(
 );
 
 void test(
-  "a correction resumes the recorded session with the original settings",
+  "a correction resumes the recorded session with the original settings and reports both verifications",
   SLOW,
   async () => {
+    const corrected = {
+      ...correction,
+      pull_request: { ...change.pull_request, title: "fix: corrected total" },
+    };
     const r = await submit(
-      { ...firstTurn, resume: resumed(correction) },
+      { ...firstTurn, resume: resumed(corrected) },
       { args: ["--model=run-model"] },
     );
     assert.equal(r.status, 0, r.stderr);
@@ -254,26 +320,106 @@ void test(
     ]);
     assert.equal(second![second!.indexOf("-m") + 1], "run-model");
     assert.equal(r.run.correction?.agent?.sessionId, SESSION);
+
+    const commit = candidate(r.stdout);
+    // The first attempt ran one command. The correction claimed evidence but ran none.
+    includes(r.stdout, "passes after removing the offset");
+    includes(
+      r.stdout,
+      "  Commands the factory observed during this attempt: 0",
+    );
+    const before = r.stdout.indexOf(
+      "First verification, before the correction (run by the factory) of ",
+    );
+    const after = r.stdout.indexOf(
+      `Verification of the corrected candidate (run by the factory) of ${commit} against base `,
+    );
+    assert.ok(before > -1 && after > before);
+    includes(r.stdout.slice(before, after), "  Result: rejected.");
+    includes(
+      r.stdout.slice(after),
+      "  Result: verified. Only this exact commit is eligible for publication.",
+    );
+    includes(
+      r.stdout,
+      `Correction: the rejection went back to Codex session ${SESSION}; the factory committed its edits as ${commit}`,
+    );
     assert.equal(r.pulls.length, 1);
+    assert.equal(r.pulls[0]!.title, "fix: corrected total");
+    assert.equal(r.pulls[0]!.head.sha, commit);
+
+    // Captured output gets plain progress lines without terminal control sequences.
+    assert.match(r.stderr, /^\[00:0\d\] Checking issue eligibility$/m);
+    for (const step of [
+      "Codex session started",
+      "bun test exited with status 1",
+      "Pushing the verified commit to fix/42-zero-total",
+      `Draft pull request ready: ${url}/pull/1`,
+    ])
+      includes(r.stderr, `] ${step}\n`);
+    for (const text of ["\r", "\x1b", "PRIVATE_"]) excludes(r.stderr, text);
   },
 );
 
 void test(
-  "a failure before the session starts keeps sanitized diagnostics",
+  "a correction without configured settings reuses those of its own session record",
   SLOW,
   async () => {
-    const r = await submit({
-      exit: 1,
-      stderr: "OPENAI_API_KEY=PRIVATE_KEY\nError: Address already in use\n",
-    });
+    const r = await submit(
+      { ...firstTurn, resume: resumed(correction) },
+      { config: null },
+    );
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.execs.length, 2);
+    const [first, second] = r.execs.map((call) => call.args);
+    assert.ok(!first!.includes("-m"));
+    assert.equal(second![second!.indexOf("-m") + 1], "gpt-effective");
+    assert.ok(second!.includes('model_reasoning_effort="high"'));
+  },
+);
+
+void test(
+  "a failure before the session starts keeps private, bounded and sanitized diagnostics",
+  SLOW,
+  async () => {
+    const r = await submit(
+      {
+        exit: 1,
+        stderr: [
+          "Authorization: Bearer " + "PRIVATE_".repeat(3000),
+          "OPENAI_API_KEY=PRIVATE_KEY",
+          '  "access_token": "PRIVATE_TOKEN",',
+          "Cookie: session=PRIVATE_COOKIE",
+          "https://user:PRIVATE_PASSWORD@example.org/?key=PRIVATE_QUERY",
+          "sk-proj-PRIVATE_CREDENTIAL",
+          "-----BEGIN PRIVATE KEY-----",
+          "PRIVATE_MATERIAL",
+          "-----END PRIVATE KEY-----",
+          "\x1b[31mError: Failed to initialize network proxy\x1b[0m",
+          "Caused by: Address already in use (os error 48)",
+        ].join("\n"),
+      },
+      { args: ["--verbose"] },
+    );
     assert.equal(r.status, 1);
     includes(r.stderr, "Codex stopped with an error");
-    const file = r.run.agent!.diagnosticsFile!;
+    const agent = r.run.agent!;
+    const file = join(r.home, "runs", r.run.runId, "agent", "diagnostics.log");
+    assert.equal(agent.diagnosticsFile, file);
+    assert.equal(agent.sessionId, null);
+    assert.equal(agent.exit.status, 1);
     includes(r.stderr, `Diagnostics: ${file}\n`);
-    assert.equal(
-      await readFile(file, "utf8"),
-      "[redacted]\nError: Address already in use\n",
-    );
+    const log = await readFile(file, "utf8");
+    includes(log, "Failed to initialize network proxy");
+    includes(log, "Address already in use (os error 48)");
+    excludes(log, "\x1b");
+    excludes(log, "PRIVATE_");
+    assert.ok(Buffer.byteLength(log) <= 16_384);
+    assert.equal((await stat(file)).mode & 0o777, 0o600);
+    const visible = r.stdout + r.stderr + JSON.stringify(r.run);
+    excludes(visible, "PRIVATE_");
+    excludes(visible, "Failed to initialize network proxy");
+    assert.equal(await readFile(agent.eventsFile, "utf8"), "");
     assert.equal(r.draftRequests, 0);
   },
 );
@@ -376,6 +522,39 @@ void test("settings are read from the TOML that Codex accepts", async () => {
   });
   for (const invalid of ["model = gpt-x\n", 'model = "a"\nmodel = "b"\n'])
     await assert.rejects(read(invalid), AgentError);
+});
+
+void test("effective settings come only from the session's own record", async () => {
+  const sessions = async () => {
+    const home = await mkdtemp(join(temporary, "sessions-"));
+    const write = async (path: string, model: string) => {
+      const target = join(home, "sessions", path);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(
+        target,
+        `${JSON.stringify({ type: "turn_context", payload: { model, effort: "high" } })}\n`,
+      );
+      return target;
+    };
+    return { home, write };
+  };
+  const name = `rollout-2026-12-18T00-00-00-${SESSION}.jsonl`;
+  for (const path of [...UNRELATED_RECORDS, `2026/12/17/${name}/file.jsonl`]) {
+    const { home, write } = await sessions();
+    await write(path, "gpt-unrelated");
+    assert.equal(await effectiveSettings(home, SESSION), null, path);
+    await write(`2026/12/18/${name}`, "gpt-effective");
+    assert.deepEqual(await effectiveSettings(home, SESSION), {
+      model: "gpt-effective",
+      effort: "high",
+    });
+  }
+
+  const { home, write } = await sessions();
+  const outside = await write("../outside/record.jsonl", "gpt-unrelated");
+  await mkdir(join(home, "sessions"));
+  await symlink(outside, join(home, "sessions", name));
+  assert.equal(await effectiveSettings(home, SESSION), null);
 });
 
 void test(

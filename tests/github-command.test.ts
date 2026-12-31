@@ -59,6 +59,7 @@ void test("never runs an executable from the working directory", async () => {
       assert.match(version, /^git version /);
     }
   } finally {
-    process.env.PATH = path;
+    if (path === undefined) delete process.env.PATH;
+    else process.env.PATH = path;
   }
 });

@@ -307,6 +307,19 @@ function classify(message: string): string {
   return "Codex stopped with an error before returning a result.";
 }
 
+/** Files matching `name` under `directory`. Hidden directories and symlinks are not followed. */
+async function* findFiles(
+  directory: string,
+  name: RegExp,
+): AsyncGenerator<string> {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory() && !entry.name.startsWith("."))
+      yield* findFiles(path, name);
+    else if (entry.isFile() && name.test(entry.name)) yield path;
+  }
+}
+
 /** Reads the model and effort Codex actually used from its session record, when available. */
 export async function effectiveSettings(
   codexHome: string,
@@ -314,18 +327,9 @@ export async function effectiveSettings(
 ): Promise<Preferences | null> {
   if (!/^[0-9a-f-]{8,64}$/i.test(sessionId)) return null;
   try {
-    const entries = await readdir(join(codexHome, "sessions"), {
-      recursive: true,
-      withFileTypes: true,
-    });
-    for (const file of entries) {
-      if (
-        !file.isFile() ||
-        !file.name.startsWith("rollout-") ||
-        !file.name.endsWith(`-${sessionId}.jsonl`)
-      )
-        continue;
-      const path = join(file.parentPath, file.name);
+    // Codex names a record rollout-<timestamp>-<session ID>.jsonl.
+    const name = new RegExp(`^rollout-.*-${sessionId}\\.jsonl$`);
+    for await (const path of findFiles(join(codexHome, "sessions"), name)) {
       for await (const line of lines(createReadStream(path))) {
         const entry = object(JSON.parse(line || "null"));
         const payload = object(entry?.payload);

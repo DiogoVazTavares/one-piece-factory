@@ -21,7 +21,7 @@ import {
   runPaths,
   type ReadyRun,
 } from "./run-store.ts";
-import { searchDirectories, searchPath } from "./search-path.ts";
+import { searchDirectories, SYSTEM_PATH } from "./search-path.ts";
 import { checkpoint, RunStopped, spawn } from "./supervisor.ts";
 
 export const PROFILE = "one_piece";
@@ -254,7 +254,9 @@ export async function preparePolicy(
   });
   const checkout = await realpath(run.checkout);
   const user = await realpath(options.userHome ?? homedir());
-  const path = searchDirectories(options.path).join(delimiter);
+  const path = searchDirectories(options.path ?? process.env.PATH ?? "").join(
+    delimiter,
+  );
   const codex =
     options.codex === undefined
       ? await resolveCodex(path)
@@ -264,7 +266,7 @@ export async function preparePolicy(
 
   // Make child PATH lookups use the selected binary, including when a wrapper
   // or symlink appeared first. Grant read access only to the executable below.
-  let sandboxPath = searchPath(path);
+  let sandboxPath = path || SYSTEM_PATH;
   if (basename(codex) === "codex") {
     const bin = dirname(codex);
     if (bin.includes(delimiter))
