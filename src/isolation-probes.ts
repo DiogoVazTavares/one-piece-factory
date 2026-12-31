@@ -2,14 +2,19 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readdir, realpath, rm, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { runCommand } from "./command";
-import { factoryGit } from "./factory-git";
+import { runCommand } from "./command.ts";
+import { factoryGit } from "./factory-git.ts";
 import {
   IsolationError,
   runRestricted,
   type ExecutionPolicy,
-} from "./execution-policy";
-import { canonical, factoryHome, runPaths, type ReadyRun } from "./run-store";
+} from "./execution-policy.ts";
+import {
+  canonical,
+  factoryHome,
+  runPaths,
+  type ReadyRun,
+} from "./run-store.ts";
 
 async function gitDirectories(workspace: string) {
   const output = await runCommand(

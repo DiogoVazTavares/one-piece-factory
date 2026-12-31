@@ -1,25 +1,18 @@
+// `one-piece run` cases that still need Bun's test runner. The normal turn, the correction and the
+// startup failure are covered on both runtimes in cli-runtime.test.ts.
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, renameSync } from "node:fs";
-import {
-  chmod,
-  mkdir,
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  stat,
-  writeFile,
-} from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { loadRun } from "../src/workspace";
 import {
   checkoutFixture,
   checkoutState,
+  fakeGitHub,
   git,
   installFakeCodex,
   SESSION,
-  url,
 } from "./support";
 import {
   FILES,
@@ -32,9 +25,6 @@ import {
   message,
   completed,
   work,
-  firstTurn,
-  correction,
-  resumed,
 } from "./implementation-fixtures";
 
 const temporary = await realpath(
@@ -44,58 +34,6 @@ afterAll(() => rm(temporary, { recursive: true, force: true }));
 const SLOW = 60_000;
 
 const cli = resolve(import.meta.dir, "../src/cli.ts");
-
-/** A stateless GitHub CLI stand-in for an eligible issue with a resolved dependency. */
-async function fakeGitHub(directory: string, options: { hang?: boolean } = {}) {
-  await mkdir(directory);
-  const gh = join(directory, "gh");
-  await writeFile(
-    gh,
-    `#!${process.execPath} --no-env-file
-const args = process.argv.slice(2);
-if (${options.hang === true}) {
-  // Never answers, with a child and grandchild of its own.
-  const { existsSync, readFileSync, writeFileSync } = require("node:fs");
-  const here = ${JSON.stringify(directory)};
-  const child = require("node:child_process").spawn("/bin/sh", ["-c", "sleep 300 & echo $! > grandchild.pid; wait"], { cwd: here, stdio: "ignore" });
-  writeFileSync(here + "/child.pid", String(child.pid));
-  writeFileSync(here + "/gh.pid", String(process.pid));
-  setInterval(() => {}, 1000);
-} else {
-const connection = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } };
-// Pull requests persist between calls, with heads read from the bare remote beside this directory.
-const { existsSync, readFileSync, writeFileSync } = require("node:fs");
-const here = ${JSON.stringify(directory)};
-const store = here + "/pulls.json";
-const pulls = existsSync(store) ? JSON.parse(readFileSync(store, "utf8")) : [];
-const endpoint = args.find(a => a.startsWith('repos/')) ?? '';
-let reply;
-if (args.includes('--input')) {
-  const request = JSON.parse(readFileSync(args[args.indexOf('--input') + 1], "utf8"));
-  const sha = Bun.spawnSync(["git", "--git-dir", here + "/../remote.git", "rev-parse", "refs/heads/" + request.head]).stdout.toString().trim();
-  const number = pulls.length + 1;
-  reply = { number, html_url: ${JSON.stringify(url)} + "/pull/" + number, state: "open", draft: request.draft, merged_at: null,
-    title: request.title, body: request.body, head: { ref: request.head, sha, repo: { full_name: "example/project" } }, base: { ref: request.base } };
-  pulls.push(reply);
-  writeFileSync(store, JSON.stringify(pulls));
-}
-else if (endpoint.includes('/pulls?')) reply = [pulls];
-else if (/[/]pulls[/][0-9]+$/.test(endpoint)) reply = pulls[Number(endpoint.split('/').pop()) - 1];
-else if (args.includes('graphql') && args.some(a => a.includes('closingIssuesReferences'))) reply = { data: { repository: { pullRequest: { closingIssuesReferences: { nodes: [{ number: 42, repository: { nameWithOwner: 'example/project' } }] } } } } };
-else if (endpoint.endsWith('/check-runs?per_page=100')) reply = [{ total_count: 1, check_runs: [{ status: 'queued', conclusion: null }] }];
-else if (endpoint.endsWith('/status?per_page=100')) reply = [{ total_count: 0, statuses: [] }];
-else if (args[0] === 'repo') reply = { nameWithOwner: 'example/project', url: ${JSON.stringify(url)} };
-else if (args.includes('graphql')) reply = { data: { repository: { issue: args.some(a => a.includes('timelineItems(')) ? { timelineItems: connection } : { closedByPullRequestsReferences: connection } } } };
-else if (args.some(a => a.includes('/dependencies/'))) reply = [[{ number: 41, title: 'Choose initial value', body: 'Settle this before implementing.', html_url: ${JSON.stringify(`${url}/issues/41`)}, state: 'closed' }]];
-else if (args.some(a => a.includes('/issues/41/comments'))) reply = [[{ user: { login: 'maintainer' }, body: 'Use zero as the initial value.' }]];
-else if (args.some(a => a.includes('/comments'))) reply = [[{ user: { login: 'maintainer' }, created_at: '2026-12-18T00:00:00Z', body: 'Totals must start at zero.' }]];
-else reply = { number: 42, title: 'Totals are off by one', body: 'The total of 2 and 3 is 6.', html_url: ${JSON.stringify(`${url}/issues/42`)}, state: 'open', labels: [], user: { login: 'maintainer' }, issue_dependencies_summary: { total_blocked_by: 1 } };
-console.log(JSON.stringify(reply));
-}
-`,
-  );
-  await chmod(gh, 0o755);
-}
 
 async function submit(scenario: Record<string, unknown>, args: string[] = []) {
   const f = await checkoutFixture(temporary, { files: FILES });
@@ -210,142 +148,6 @@ test(
 );
 
 test(
-  "one-piece run points to private, bounded diagnostics when Codex exits before starting a session",
-  async () => {
-    const result = await submit(
-      {
-        exit: 1,
-        stderr: [
-          "Authorization: Bearer " + "PRIVATE_".repeat(3000),
-          "OPENAI_API_KEY=PRIVATE_KEY",
-          '  "access_token": "PRIVATE_TOKEN",',
-          "Cookie: session=PRIVATE_COOKIE",
-          "https://user:PRIVATE_PASSWORD@example.org/?key=PRIVATE_QUERY",
-          "sk-proj-PRIVATE_CREDENTIAL",
-          "-----BEGIN PRIVATE KEY-----",
-          "PRIVATE_MATERIAL",
-          "-----END PRIVATE KEY-----",
-          "\x1b[31mError: Failed to initialize network proxy\x1b[0m",
-          "Caused by: Address already in use (os error 48)",
-        ].join("\n"),
-      },
-      ["--verbose"],
-    );
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("Codex stopped with an error");
-    const id = readdirSync(join(result.home, "runs"))[0]!;
-    const run = await loadRun(id, { home: result.home });
-    const path = join(result.home, "runs", id, "agent", "diagnostics.log");
-    expect(result.stderr).toContain(`Diagnostics: ${path}\n`);
-    expect(run.agent).toMatchObject({
-      sessionId: null,
-      diagnosticsFile: path,
-      exit: { status: 1 },
-    });
-    const log = await readFile(path, "utf8");
-    expect(log).toContain("Failed to initialize network proxy");
-    expect(log).toContain("Address already in use (os error 48)");
-    expect(log).not.toContain("\x1b");
-    expect(log).not.toContain("PRIVATE_");
-    expect(Buffer.byteLength(log)).toBeLessThanOrEqual(16_384);
-    expect((await stat(path)).mode & 0o777).toBe(0o600);
-    const visible = result.stdout + result.stderr + JSON.stringify(run);
-    expect(visible).not.toContain("PRIVATE_");
-    expect(visible).not.toContain("Failed to initialize network proxy");
-    expect(await readFile(run.agent!.eventsFile, "utf8")).toBe("");
-  },
-  SLOW,
-);
-
-test(
-  "one-piece run publishes the verified candidate as one draft, with the agent's evidence kept apart",
-  async () => {
-    const result = await submit({
-      edits: EDITS,
-      events: [...work, completed, message(change)],
-    });
-    expect(result.status).toBe(0);
-    const commit =
-      /^Candidate: ([0-9a-f]{40}) on branch fix\/42-zero-total \(committed locally by the factory\)$/m.exec(
-        result.stdout,
-      )?.[1];
-    expect(commit).toBeDefined();
-    const brief = (await result.calls()).find(
-      (call) => call.args[0] === "exec",
-    )!.stdin;
-    expect(brief).toContain("Choose initial value");
-    expect(brief).toContain("Use zero as the initial value.");
-    for (const text of [
-      "Files (2): tests/zero.sh, total.sh",
-      "Change type: bug fix",
-      "  - [repository] sh check.sh\n    full test suite",
-      "Regression test: tests/zero.sh",
-      "Shows the defect: Expected 5, received 6",
-      "Expected failure on the base:\n    Expected 5, received 6",
-      `Independent verification (run by the factory) of ${commit} against base `,
-      "    Original code with the test changes: reproduced (exit 1)",
-      "    Candidate: passed (exit 0)",
-      "  Passed [repository] sh check.sh: exit 0",
-      "  Result: verified. Only this exact commit is eligible for publication.",
-      "risks above",
-      "Agent's report (its own account, separate from the factory's verification):",
-      "  Evidence (as the agent reports it):",
-      "  Commands the factory observed during this attempt: 1",
-      "  - Callers relying on the old offset change behavior.",
-      "Suggested pull request: fix: start totals at zero",
-    ]) {
-      expect(result.stdout).toContain(text);
-    }
-    // Captured output gets plain progress lines without terminal control sequences.
-    expect(result.stderr).toMatch(/^\[00:0\d\] Checking issue eligibility$/m);
-    expect(result.stderr).toContain("] Codex session started\n");
-    expect(result.stderr).toContain("] bun test exited with status 1\n");
-    expect(result.stderr).not.toContain("\r");
-    expect(result.stderr).not.toContain("\x1b");
-    expect(result.stderr).not.toContain("PRIVATE_");
-    expect(result.stderr).toContain(
-      "] Pushing the verified commit to fix/42-zero-total\n",
-    );
-    expect(result.stderr).toContain(
-      `] Draft pull request ready: ${url}/pull/1\n`,
-    );
-    for (const text of [
-      `Draft pull request: ${url}/pull/1\n`,
-      `  Commit ${commit} on branch fix/42-zero-total\n`,
-      "  Base: main at ",
-      "  Local verification: verified by the factory: the regression test failed as expected on the original code and passed on the candidate; 1 of 1 check passed\n",
-      "  Linked to the issue: yes\n",
-      "  CI: pending (1 of 1 still running). The factory does not wait for CI.\n",
-      "  Footer: names the factory and the run ID\n",
-      "  Elapsed: ",
-      "  Cleanup: removed ",
-      "The factory never merges.",
-    ])
-      expect(result.stdout).toContain(text);
-    // Exactly one draft, for the exact verified commit, which is what the remote branch holds.
-    const pulls = JSON.parse(
-      await readFile(join(result.root, "gh-bin", "pulls.json"), "utf8"),
-    );
-    expect(pulls).toHaveLength(1);
-    expect(pulls[0]).toMatchObject({
-      draft: true,
-      title: "fix: start totals at zero",
-      head: { ref: "fix/42-zero-total", sha: commit },
-      base: { ref: "main" },
-    });
-    expect(pulls[0].body).toContain("Closes #42");
-    expect(pulls[0].body).toContain("<sub>Opened by One Piece Factory");
-    expect(
-      await git(result.remote, "rev-parse", "refs/heads/fix/42-zero-total"),
-    ).toBe(commit!);
-    expect(await checkoutState(result.checkout, ["fix/42-zero-total"])).toEqual(
-      result.before,
-    );
-  },
-  SLOW,
-);
-
-test(
   "one-piece run --no-attribution publishes a draft without the factory footer",
   async () => {
     const result = await submit(
@@ -436,56 +238,6 @@ test(
         expect(result.stdout).not.toContain("Candidate:");
       }
     }
-  },
-  SLOW,
-);
-
-test(
-  "one-piece run reports the rejected first verification apart from the corrected candidate's",
-  async () => {
-    const result = await submit({
-      ...firstTurn,
-      resume: resumed({
-        ...correction,
-        pull_request: { ...change.pull_request, title: "fix: corrected total" },
-      }),
-    });
-    expect(result.status).toBe(0);
-    // The first attempt ran one command. The correction claimed evidence but ran none.
-    expect(result.stdout).toContain("passes after removing the offset");
-    expect(result.stdout).toContain(
-      "  Commands the factory observed during this attempt: 0",
-    );
-    const commit =
-      /^Candidate: ([0-9a-f]{40}) on branch fix\/42-zero-total/m.exec(
-        result.stdout,
-      )?.[1];
-    expect(commit).toBeDefined();
-    const first = result.stdout.indexOf(
-      "First verification, before the correction (run by the factory) of ",
-    );
-    const second = result.stdout.indexOf(
-      `Verification of the corrected candidate (run by the factory) of ${commit} against base `,
-    );
-    expect(first).toBeGreaterThan(-1);
-    expect(second).toBeGreaterThan(first);
-    expect(result.stdout.slice(first, second)).toContain("  Result: rejected.");
-    expect(result.stdout).toContain(
-      `Correction: the rejection went back to Codex session ${SESSION}; the factory committed its edits as ${commit}`,
-    );
-    expect(result.stdout.slice(second)).toContain(
-      "  Result: verified. Only this exact commit is eligible for publication.",
-    );
-    const [draft] = JSON.parse(
-      await readFile(join(result.root, "gh-bin", "pulls.json"), "utf8"),
-    );
-    expect(draft).toMatchObject({
-      title: "fix: corrected total",
-      head: { sha: commit },
-    });
-    expect(await checkoutState(result.checkout, ["fix/42-zero-total"])).toEqual(
-      result.before,
-    );
   },
   SLOW,
 );

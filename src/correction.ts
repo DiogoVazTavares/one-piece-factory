@@ -4,7 +4,7 @@
 // factory commits the edits and verifies the new commit from scratch: only fresh passing
 // evidence counts, and an explanation alone cannot overturn a failed check. There is no second
 // correction.
-import { printableLine } from "./printable";
+import { printableLine } from "./printable.ts";
 import {
   HandoffError,
   workspaceChanges,
@@ -13,9 +13,9 @@ import {
   type ChangeHandoff,
   type Handoff,
   type Revision,
-} from "./handoff";
-import type { ReadyRun } from "./run-store";
-import { verificationFeedback, type Verification } from "./verify";
+} from "./handoff.ts";
+import type { ReadyRun } from "./run-store.ts";
+import { verificationFeedback, type Verification } from "./verify.ts";
 
 const quote = (command: string) => `\`${printableLine(command)}\``;
 

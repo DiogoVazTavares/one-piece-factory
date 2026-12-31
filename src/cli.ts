@@ -1,23 +1,23 @@
-import { checkEligibility, EligibilityError } from "./eligibility";
+import { checkEligibility, EligibilityError } from "./eligibility.ts";
 import {
   ExistingWorkError,
   loadRun,
   prepareWorkspace,
   WorkspaceError,
   type RunRecord,
-} from "./workspace";
-import { version } from "../package.json";
+} from "./workspace.ts";
+import packageManifest from "../package.json" with { type: "json" };
 import { existsSync } from "node:fs";
-import { parseArguments, UsageError, type Command } from "./arguments";
-import { printable, printableLine as line } from "./printable";
+import { parseArguments, UsageError, type Command } from "./arguments.ts";
+import { printable, printableLine as line } from "./printable.ts";
 import {
   ImplementationError,
   implementIssue,
   type ImplementationResult,
-} from "./implement";
-import { createProgress, progressMode } from "./progress";
-import { comparisonText } from "./verification-evidence";
-import type { Execution, TestRun, Verification } from "./verify";
+} from "./implement.ts";
+import { createProgress, progressMode } from "./progress.ts";
+import { comparisonText } from "./verification-evidence.ts";
+import type { Execution, TestRun, Verification } from "./verify.ts";
 import {
   createSupervisor,
   RUN_DEADLINE_MS,
@@ -26,13 +26,13 @@ import {
   supervise,
   type StopReason,
   type Supervisor,
-} from "./supervisor";
-import { ciText } from "./publication-github";
+} from "./supervisor.ts";
+import { ciText } from "./publication-github.ts";
 import {
   PublicationError,
   publishCandidate,
   type PublicationResult,
-} from "./publish";
+} from "./publish.ts";
 
 export const HELP = `One Piece Factory — turn one GitHub issue into a draft pull request.
 
@@ -471,7 +471,7 @@ export async function main(
         console.log(HELP);
         return 0;
       case "version":
-        console.log(version);
+        console.log(packageManifest.version);
         return 0;
       case "run":
         return await submit(command, options);
@@ -514,4 +514,4 @@ export async function main(
   }
 }
 
-if (import.meta.main) process.exitCode = await main(Bun.argv.slice(2));
+if (import.meta.main) process.exitCode = await main(process.argv.slice(2));

@@ -6,22 +6,22 @@
 // reason.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { AgentError, runAgent, type Preferences } from "./agent";
-import { BriefError, buildBrief } from "./brief";
-import { correctionPrompt, correctionRevision } from "./correction";
+import { AgentError, runAgent, type Preferences } from "./agent.ts";
+import { BriefError, buildBrief } from "./brief.ts";
+import { correctionPrompt, correctionRevision } from "./correction.ts";
 import {
   dependencyRepository,
   EligibilityError,
   readIssueComments,
   type IssueComment,
   type IssueSnapshot,
-} from "./eligibility";
+} from "./eligibility.ts";
 import {
   IsolationError,
   preparePolicy,
   type ExecutionPolicy,
   type PolicyOptions,
-} from "./execution-policy";
+} from "./execution-policy.ts";
 import {
   commitHandoff,
   commitRevision,
@@ -30,9 +30,9 @@ import {
   parseHandoff,
   type ChangeHandoff,
   type QuestionHandoff,
-} from "./handoff";
-import { showCandidate } from "./git-view";
-import type { Progress } from "./progress";
+} from "./handoff.ts";
+import { showCandidate } from "./git-view.ts";
+import type { Progress } from "./progress.ts";
 import {
   agentDirectory,
   canonical,
@@ -47,7 +47,7 @@ import {
   type FailedRun,
   type ReadyRun,
   type RunRecord,
-} from "./run-store";
+} from "./run-store.ts";
 import {
   checkpoint,
   currentSupervisor,
@@ -55,28 +55,41 @@ import {
   RunStopped,
   stepFailure,
   stopOf,
-} from "./supervisor";
+} from "./supervisor.ts";
 import {
   VerificationError,
   verifyCandidate,
   type Verification,
   type VerifyOptions,
-} from "./verify";
-import { existingBranches } from "./workspace";
-export { RUN_DEADLINE_MS } from "./supervisor";
+} from "./verify.ts";
+import { existingBranches } from "./workspace.ts";
+export { RUN_DEADLINE_MS } from "./supervisor.ts";
 
 export class ImplementationError extends Error {
+  readonly runId: string;
+  readonly recordPath: string;
+  readonly step: string;
+  readonly lastCompletedStep: string;
+  readonly workspace: string;
+  readonly diagnosticsFile: string | undefined;
+
   constructor(
     message: string,
-    readonly runId: string,
-    readonly recordPath: string,
-    readonly step: string,
-    readonly lastCompletedStep: string,
-    readonly workspace: string,
-    readonly diagnosticsFile: string | undefined,
+    runId: string,
+    recordPath: string,
+    step: string,
+    lastCompletedStep: string,
+    workspace: string,
+    diagnosticsFile: string | undefined,
     options?: ErrorOptions,
   ) {
     super(message, options);
+    this.runId = runId;
+    this.recordPath = recordPath;
+    this.step = step;
+    this.lastCompletedStep = lastCompletedStep;
+    this.workspace = workspace;
+    this.diagnosticsFile = diagnosticsFile;
   }
 }
 

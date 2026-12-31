@@ -23,13 +23,8 @@ import { implementIssue } from "../src/implement";
 import { createProgress } from "../src/progress";
 import { loadRun } from "../src/workspace";
 import { saveRun } from "../src/run-store";
-import {
-  checkoutState,
-  setCodexOverride,
-  git,
-  preparedRun,
-  sandboxAvailable,
-} from "./support";
+import { setCodexOverride } from "./codex-override";
+import { checkoutState, git, preparedRun, sandboxAvailable } from "./support";
 
 const live = process.env.ONE_PIECE_LIVE_CODEX === "1" && sandboxAvailable;
 // Optional model override, for example ONE_PIECE_LIVE_MODEL=gpt-6.1-terra. Effort stays low.

@@ -1,17 +1,19 @@
 // Runs one Codex session in a prepared workspace under the factory's execution policy. The agent
 // edits and tests; it cannot touch Git metadata, credentials or unlisted hosts. Codex must be
 // signed in with ChatGPT: API keys and other providers are never used.
-import { mkdir, open, readFile, writeFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { mkdir, open, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { confirmBun } from "./bun-probe";
-import { PREFERENCE_PATTERNS } from "./preferences";
-import { confirmIsolation } from "./isolation-probes";
-import { saveStartupDiagnostics, TAIL_LIMIT } from "./startup-diagnostics";
+import { parse } from "smol-toml";
+import { confirmBun } from "./bun-probe.ts";
+import { PREFERENCE_PATTERNS } from "./preferences.ts";
+import { confirmIsolation } from "./isolation-probes.ts";
+import { saveStartupDiagnostics, TAIL_LIMIT } from "./startup-diagnostics.ts";
 import {
   policyConfig,
   sandboxEnvironment,
   type ExecutionPolicy,
-} from "./execution-policy";
+} from "./execution-policy.ts";
 import {
   agentDirectory,
   canonical,
@@ -20,8 +22,13 @@ import {
   saveRun,
   SESSION_ID,
   type AgentRecord,
-} from "./run-store";
-import { checkpoint, currentSupervisor, RunStopped, spawn } from "./supervisor";
+} from "./run-store.ts";
+import {
+  checkpoint,
+  currentSupervisor,
+  RunStopped,
+  spawn,
+} from "./supervisor.ts";
 
 export class AgentError extends Error {}
 
@@ -52,9 +59,10 @@ const toml = (value: string) => JSON.stringify(value);
 export async function readPreferences(codexHome: string): Promise<Preferences> {
   let config: Record<string, unknown>;
   try {
-    config = Bun.TOML.parse(
-      await readFile(join(codexHome, "config.toml"), "utf8"),
-    ) as Record<string, unknown>;
+    config = parse(await readFile(join(codexHome, "config.toml"), "utf8"), {
+      // An unrelated 64-bit setting is valid TOML and must not stop the run.
+      integersAsBigInt: "asNeeded",
+    });
   } catch (error) {
     if ((error as { code?: string }).code === "ENOENT")
       return { model: null, effort: null };
@@ -299,6 +307,19 @@ function classify(message: string): string {
   return "Codex stopped with an error before returning a result.";
 }
 
+/** Files matching `name` under `directory`. Hidden directories and symlinks are not followed. */
+async function* findFiles(
+  directory: string,
+  name: RegExp,
+): AsyncGenerator<string> {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory() && !entry.name.startsWith("."))
+      yield* findFiles(path, name);
+    else if (entry.isFile() && name.test(entry.name)) yield path;
+  }
+}
+
 /** Reads the model and effort Codex actually used from its session record, when available. */
 export async function effectiveSettings(
   codexHome: string,
@@ -306,10 +327,10 @@ export async function effectiveSettings(
 ): Promise<Preferences | null> {
   if (!/^[0-9a-f-]{8,64}$/i.test(sessionId)) return null;
   try {
-    for await (const path of new Bun.Glob(
-      `**/rollout-*-${sessionId}.jsonl`,
-    ).scan({ cwd: join(codexHome, "sessions"), absolute: true })) {
-      for await (const line of lines(Bun.file(path).stream())) {
+    // Codex names a record rollout-<timestamp>-<session ID>.jsonl.
+    const name = new RegExp(`^rollout-.*-${sessionId}\\.jsonl$`);
+    for await (const path of findFiles(join(codexHome, "sessions"), name)) {
+      for await (const line of lines(createReadStream(path))) {
         const entry = object(JSON.parse(line || "null"));
         const payload = object(entry?.payload);
         if (entry?.type === "turn_context" && payload) {
@@ -347,7 +368,7 @@ export type AgentOptions = {
   resume?: string;
 };
 
-async function* lines(stream: ReadableStream<Uint8Array>) {
+async function* lines(stream: AsyncIterable<Uint8Array>) {
   const decoder = new TextDecoder();
   let buffer = "";
   for await (const chunk of stream) {

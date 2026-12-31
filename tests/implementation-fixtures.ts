@@ -1,4 +1,4 @@
-import { SESSION } from "./support";
+import { SESSION } from "./support.ts";
 
 // A shell project, so the factory's verification can run its checks in tests.
 export const FILES = {

@@ -9,8 +9,8 @@ import {
   IsolationError,
   runRestricted,
   type ExecutionPolicy,
-} from "./execution-policy";
-import { invocations } from "./shell-commands";
+} from "./execution-policy.ts";
+import { invocations } from "./shell-commands.ts";
 
 const MARKERS = ["bun.lock", "bun.lockb", "bunfig.toml"];
 const MAX_MANIFEST = 1024 * 1024;

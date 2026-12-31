@@ -7,8 +7,8 @@ import type {
   IssueComment,
   IssueDependency,
   IssueSnapshot,
-} from "./eligibility";
-import { DELEGATION } from "./agent";
+} from "./eligibility.ts";
+import { DELEGATION } from "./agent.ts";
 
 export type BriefInput = {
   repository: string;

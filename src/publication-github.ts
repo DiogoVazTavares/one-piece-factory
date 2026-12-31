@@ -1,14 +1,14 @@
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { runCommand } from "./command";
+import { runCommand } from "./command.ts";
 import {
   readIssueComments,
   recheckIssue,
   type EligibleIssue,
   type IssueComment,
   type IssueSnapshot,
-} from "./eligibility";
-import { githubFailure } from "./github-command";
+} from "./eligibility.ts";
+import { githubFailure } from "./github-command.ts";
 
 export class GitHubError extends Error {}
 /** GitHub explicitly refused the request before creating a draft. */

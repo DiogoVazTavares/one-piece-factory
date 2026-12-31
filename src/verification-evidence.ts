@@ -1,4 +1,4 @@
-import type { Check } from "./handoff";
+import type { Check } from "./handoff.ts";
 
 export type TestResult =
   /** On the original code: the test ran and failed showing the defect. */

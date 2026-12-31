@@ -1,7 +1,7 @@
-import type { EligibleIssue } from "./eligibility";
-import { printableLine } from "./printable";
-import type { Execution, TestRun, Verification } from "./verify";
-import { comparisonText } from "./verification-evidence";
+import type { EligibleIssue } from "./eligibility.ts";
+import { printableLine } from "./printable.ts";
+import type { Execution, TestRun, Verification } from "./verify.ts";
+import { comparisonText } from "./verification-evidence.ts";
 
 type Repository = EligibleIssue["repository"];
 export class DraftBodyError extends Error {}

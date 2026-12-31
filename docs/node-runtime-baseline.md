@@ -25,11 +25,15 @@ with Bun absent. These test files run on both Bun and Node:
 - `tests/restart-detection.test.ts` covers owner liveness and restarting after the
   factory process is killed.
 - `tests/verification-commands.test.ts` covers the command classifier.
+- `tests/cli-runtime.test.ts` runs the whole CLI with a scripted Codex and GitHub CLI: a normal
+  turn, a resumed correction, startup failure, quota, publication retries, Codex settings, and
+  target projects with and without Bun.
+- `tests/github-command.test.ts` covers launch failures, timeouts and executable lookup.
 
 The two cases in `tests/verification-commands.test.ts` run on Bun and Node.
 Under Node they exercise the verification command classifier, its relative
 import of the shell tokenizer, and the tokenizer's `node:path` import.
-The smoke typecheck follows that import graph with Node types only.
+The smoke typecheck covers these tests and all of `src` with Node types only.
 The emitted test runs against the same code with `.js` import specifiers.
 To exercise the install layout, put the emitted tree and the ESM package
 manifest under a temporary consumer's `node_modules` and run the test from
@@ -57,7 +61,7 @@ git ls-files 'tests/*.test.ts' 'acceptance/trials/*.test.ts' 'acceptance/tests/t
 ```
 
 - `bun run check` runs TypeScript type checking, Prettier, ESLint and Bun test
-  discovery. Discovery covers 21 factory test files and
+  discovery. Discovery covers 22 factory test files and
   `acceptance/trials/trials.test.ts` (9 offline harness cases).
 - `tests/live-codex.test.ts` contains one offline case and four live cases.
   Run the latter with
@@ -81,13 +85,13 @@ python3.12 -m unittest discover -s acceptance/tests -v
 
 ## Bun dependency inventory
 
-| Area                             | Factory dependency to migrate                                                                                                                                                                                                                                                                      |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Process supervision and liveness | Ported in #61. `src/supervisor.ts` and `src/liveness.ts` use `node:child_process`. `src/descendants.ts` calls Darwin `libproc` through Koffi.                                                                                                                                                      |
-| Factory CLI and agent            | `src/cli.ts` uses `Bun.argv`. `src/agent.ts` uses `Bun.TOML`, `Bun.Glob` and `Bun.file().stream()` for preferences and session logs. `src/publish.ts` uses `Bun.sleep` for retries.                                                                                                                |
-| Factory tests and support        | The other 18 factory test files import `bun:test`. Fixtures use its assertions, hooks and spies, plus Bun spawning, sleeps, file reads and writes, globbing, executable lookup and `import.meta.dir`. Some use `process.execPath` with Bun flags in shebangs or inline scripts that call Bun APIs. |
-| Controlled trials                | `acceptance/trials` uses Bun subprocesses, a `FileSink`, synchronous sleeps, file reads, argv and `import.meta.dir`. The harness and tests launch TypeScript through Bun, including the generated shell shims.                                                                                     |
-| Launch and checks                | `bin/one-piece` resolves package-manager symlinks before running `bun --no-env-file`. `package.json`, `bun.lock`, the main `tsconfig.json` and `.github/workflows/checks.yml` define the current Bun engine, install, types and checks.                                                            |
+| Area                             | Factory dependency to migrate                                                                                                                                                                                                                                                                                                                                                     |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Process supervision and liveness | Ported in #61. `src/supervisor.ts` and `src/liveness.ts` use `node:child_process`. `src/descendants.ts` calls Darwin `libproc` through Koffi.                                                                                                                                                                                                                                     |
+| Factory CLI and agent            | Ported in #62. `src` has no Bun API left. Settings are parsed with smol-toml and the rest uses Node built-ins. The launcher still starts the CLI with Bun until #51.                                                                                                                                                                                                              |
+| Factory tests and support        | The other 17 factory test files import `bun:test`. The scripted Codex and GitHub CLI in `tests/support.ts` run on either runtime. Fixtures use its assertions, hooks and spies, plus Bun spawning, sleeps, file reads and writes, globbing, executable lookup and `import.meta.dir`. Some use `process.execPath` with Bun flags in shebangs or inline scripts that call Bun APIs. |
+| Controlled trials                | `acceptance/trials` uses Bun subprocesses, a `FileSink`, synchronous sleeps, file reads, argv and `import.meta.dir`. The harness and tests launch TypeScript through Bun, including the generated shell shims.                                                                                                                                                                    |
+| Launch and checks                | `bin/one-piece` resolves package-manager symlinks before running `bun --no-env-file`. `package.json`, `bun.lock`, the main `tsconfig.json` and `.github/workflows/checks.yml` define the current Bun engine, install, types and checks.                                                                                                                                           |
 
 `src/bun-probe.ts` deliberately runs Bun inside **target repositories** that
 declare it. Its probe tests include real Bun invocations, including sites

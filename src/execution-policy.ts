@@ -14,9 +14,15 @@ import {
   relative,
   sep,
 } from "node:path";
-import { createGitView } from "./git-view";
-import { canonical, factoryHome, runPaths, type ReadyRun } from "./run-store";
-import { checkpoint, RunStopped, spawn } from "./supervisor";
+import { createGitView } from "./git-view.ts";
+import {
+  canonical,
+  factoryHome,
+  runPaths,
+  type ReadyRun,
+} from "./run-store.ts";
+import { searchDirectories, SYSTEM_PATH } from "./search-path.ts";
+import { checkpoint, RunStopped, spawn } from "./supervisor.ts";
 
 export const PROFILE = "one_piece";
 
@@ -141,13 +147,6 @@ async function toolchains(
       readable.add(prefix);
   }
   return [...readable];
-}
-
-const SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
-
-/** Relative entries and empty entries can resolve inside the workspace. */
-function searchDirectories(path: string) {
-  return path.split(delimiter).filter(isAbsolute);
 }
 
 const MACH_O = new Set([

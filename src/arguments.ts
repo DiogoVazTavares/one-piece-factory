@@ -1,4 +1,4 @@
-import { PREFERENCE_PATTERNS } from "./preferences";
+import { PREFERENCE_PATTERNS } from "./preferences.ts";
 
 export type Command =
   | { kind: "help" }
