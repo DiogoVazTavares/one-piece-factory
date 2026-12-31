@@ -24,9 +24,9 @@ import {
   sandboxEnvironment,
   type ExecutionPolicy,
 } from "../src/execution-policy";
+import { setCodexOverride } from "./codex-override";
 import {
   checkoutState,
-  setCodexOverride,
   git,
   installedCodex,
   preparedRun,

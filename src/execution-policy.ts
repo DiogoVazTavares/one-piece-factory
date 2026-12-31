@@ -14,9 +14,15 @@ import {
   relative,
   sep,
 } from "node:path";
-import { createGitView } from "./git-view";
-import { canonical, factoryHome, runPaths, type ReadyRun } from "./run-store";
-import { checkpoint, RunStopped, spawn } from "./supervisor";
+import { createGitView } from "./git-view.ts";
+import {
+  canonical,
+  factoryHome,
+  runPaths,
+  type ReadyRun,
+} from "./run-store.ts";
+import { searchDirectories, searchPath } from "./search-path.ts";
+import { checkpoint, RunStopped, spawn } from "./supervisor.ts";
 
 export const PROFILE = "one_piece";
 
@@ -143,13 +149,6 @@ async function toolchains(
   return [...readable];
 }
 
-const SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
-
-/** Relative entries and empty entries can resolve inside the workspace. */
-function searchDirectories(path: string) {
-  return path.split(delimiter).filter(isAbsolute);
-}
-
 const MACH_O = new Set([
   "feedface",
   "cefaedfe",
@@ -255,9 +254,7 @@ export async function preparePolicy(
   });
   const checkout = await realpath(run.checkout);
   const user = await realpath(options.userHome ?? homedir());
-  const path = searchDirectories(options.path ?? process.env.PATH ?? "").join(
-    delimiter,
-  );
+  const path = searchDirectories(options.path).join(delimiter);
   const codex =
     options.codex === undefined
       ? await resolveCodex(path)
@@ -267,7 +264,7 @@ export async function preparePolicy(
 
   // Make child PATH lookups use the selected binary, including when a wrapper
   // or symlink appeared first. Grant read access only to the executable below.
-  let sandboxPath = path || SYSTEM_PATH;
+  let sandboxPath = searchPath(path);
   if (basename(codex) === "codex") {
     const bin = dirname(codex);
     if (bin.includes(delimiter))

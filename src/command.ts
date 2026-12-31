@@ -1,8 +1,8 @@
+import { searchPath } from "./search-path.ts";
 import { checkpoint, RunStopped, spawn } from "./supervisor.ts";
 
 // Pass the caller's network configuration, but never checkout/repository overrides.
 const ENVIRONMENT = [
-  "PATH",
   "HOME",
   "XDG_CONFIG_HOME",
   "GH_CONFIG_DIR",
@@ -64,10 +64,11 @@ export async function runCommand(
     GIT_TERMINAL_PROMPT: "0",
   };
   for (const name of options.localOnly
-    ? ["PATH", "HOME", "XDG_CONFIG_HOME", "TMPDIR", "SYSTEMROOT"]
+    ? ["HOME", "XDG_CONFIG_HOME", "TMPDIR", "SYSTEMROOT"]
     : ENVIRONMENT) {
     if (process.env[name] !== undefined) env[name] = process.env[name]!;
   }
+  env.PATH = searchPath();
   Object.assign(env, options.env);
   let child;
   try {

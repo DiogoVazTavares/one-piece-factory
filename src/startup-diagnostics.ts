@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { printable } from "./printable";
+import { printable } from "./printable.ts";
 
 export const TAIL_LIMIT = 16_384;
 const omitted = "[earlier stderr omitted]\n";

@@ -1,8 +1,8 @@
 // Progress for a foreground run. Every line comes from the factory's own steps or from the
 // sanitized Codex events, using their types, counts and recognized operation names. Nothing asks
 // a model to summarize, and nothing shows commands, paths, messages or output from the session.
-import { printableLine } from "./printable";
-import type { AgentEvent } from "./agent";
+import { printableLine } from "./printable.ts";
+import type { AgentEvent } from "./agent.ts";
 
 /**
  * live: one status line rewritten in place, for a terminal.

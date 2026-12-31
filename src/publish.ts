@@ -6,15 +6,16 @@
 // The factory never merges, never rebases and never waits for CI.
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { DraftBodyError, pullRequestBody } from "./draft-body";
+import { setTimeout as sleep } from "node:timers/promises";
+import { DraftBodyError, pullRequestBody } from "./draft-body.ts";
 import {
   EligibilityError,
   dependencyRepository,
   type EligibleIssue,
   type IssueComment,
   type IssueSnapshot,
-} from "./eligibility";
-import { factoryGit } from "./factory-git";
+} from "./eligibility.ts";
+import { factoryGit } from "./factory-git.ts";
 import {
   DraftRejected,
   GitHubError,
@@ -22,9 +23,9 @@ import {
   type GitHub,
   type PullRequest,
   type CiState,
-} from "./publication-github";
-import { parseHandoff } from "./handoff";
-import type { Progress } from "./progress";
+} from "./publication-github.ts";
+import { parseHandoff } from "./handoff.ts";
+import type { Progress } from "./progress.ts";
 import {
   agentDirectory,
   canonical,
@@ -37,28 +38,39 @@ import {
   type PublishedRun,
   type ReadyRun,
   type RunRecord,
-} from "./run-store";
+} from "./run-store.ts";
 import {
   checkpoint,
   currentSupervisor,
   RunStopped,
   stepFailure,
-} from "./supervisor";
-import { currentVerification, verifiedCommit } from "./verify";
-import { confirmPushRemote, defaultBranch } from "./workspace";
+} from "./supervisor.ts";
+import { currentVerification, verifiedCommit } from "./verify.ts";
+import { confirmPushRemote, defaultBranch } from "./workspace.ts";
 
 /** Publication was refused or could not be confirmed. The run record holds the details. */
 export class PublicationError extends Error {
+  readonly runId: string;
+  readonly recordPath: string;
+  readonly step: string;
+  readonly lastCompletedStep: string;
+  readonly workspace: string;
+
   constructor(
     message: string,
-    readonly runId: string,
-    readonly recordPath: string,
-    readonly step: string,
-    readonly lastCompletedStep: string,
-    readonly workspace: string,
+    runId: string,
+    recordPath: string,
+    step: string,
+    lastCompletedStep: string,
+    workspace: string,
     options?: ErrorOptions,
   ) {
     super(message, options);
+    this.runId = runId;
+    this.recordPath = recordPath;
+    this.step = step;
+    this.lastCompletedStep = lastCompletedStep;
+    this.workspace = workspace;
   }
 }
 
@@ -236,7 +248,7 @@ async function confirmLink(
   const target = `${repository.nameWithOwner}#${issue}`.toLowerCase();
   let unavailable = false;
   for (let look = 0; look < 3; look++) {
-    if (look) await Bun.sleep(delay);
+    if (look) await sleep(delay);
     checkpoint();
     try {
       const issues = await github.closingIssues(repository, number);
@@ -316,7 +328,7 @@ async function reconciled<T>(
       failure = error;
     }
     for (let look = 0; look < 3; look++) {
-      if (look > 0) await Bun.sleep(delayMs);
+      if (look > 0) await sleep(delayMs);
       checkpoint();
       const existing = await reconcile();
       if (existing !== null) return { value: existing, reconciled: true };

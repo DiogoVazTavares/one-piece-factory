@@ -2,8 +2,8 @@
 // store has no other refs, remotes, alternates, user configuration or history.
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
-import { factoryGit } from "./factory-git";
-import { WorkspaceError, type ReadyRun } from "./run-store";
+import { factoryGit } from "./factory-git.ts";
+import { WorkspaceError, type ReadyRun } from "./run-store.ts";
 
 function git(workspace: string, args: string[]) {
   return factoryGit(args, "Cannot prepare the read-only Git view.", 120_000, {

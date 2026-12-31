@@ -13,8 +13,8 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join, posix } from "node:path";
-import { runCommand } from "./command";
-import { runRestricted, type ExecutionPolicy } from "./execution-policy";
+import { runCommand } from "./command.ts";
+import { runRestricted, type ExecutionPolicy } from "./execution-policy.ts";
 import {
   canonical,
   factoryHome,
@@ -24,11 +24,11 @@ import {
   WorkspaceError,
   type ReadyRun,
   type RunRecord,
-} from "./run-store";
-import { factoryGit } from "./factory-git";
-import { prepareHookView } from "./git-view";
-import { selectBranch } from "./workspace";
-import { checkpoint, RunStopped, stepFailure } from "./supervisor";
+} from "./run-store.ts";
+import { factoryGit } from "./factory-git.ts";
+import { prepareHookView } from "./git-view.ts";
+import { selectBranch } from "./workspace.ts";
+import { checkpoint, RunStopped, stepFailure } from "./supervisor.ts";
 
 export class HandoffError extends Error {}
 

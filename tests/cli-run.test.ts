@@ -1,21 +1,13 @@
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, renameSync } from "node:fs";
-import {
-  chmod,
-  mkdir,
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  stat,
-  writeFile,
-} from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { loadRun } from "../src/workspace";
 import {
   checkoutFixture,
   checkoutState,
+  fakeGitHub,
   git,
   installFakeCodex,
   SESSION,
@@ -44,58 +36,6 @@ afterAll(() => rm(temporary, { recursive: true, force: true }));
 const SLOW = 60_000;
 
 const cli = resolve(import.meta.dir, "../src/cli.ts");
-
-/** A stateless GitHub CLI stand-in for an eligible issue with a resolved dependency. */
-async function fakeGitHub(directory: string, options: { hang?: boolean } = {}) {
-  await mkdir(directory);
-  const gh = join(directory, "gh");
-  await writeFile(
-    gh,
-    `#!${process.execPath} --no-env-file
-const args = process.argv.slice(2);
-if (${options.hang === true}) {
-  // Never answers, with a child and grandchild of its own.
-  const { existsSync, readFileSync, writeFileSync } = require("node:fs");
-  const here = ${JSON.stringify(directory)};
-  const child = require("node:child_process").spawn("/bin/sh", ["-c", "sleep 300 & echo $! > grandchild.pid; wait"], { cwd: here, stdio: "ignore" });
-  writeFileSync(here + "/child.pid", String(child.pid));
-  writeFileSync(here + "/gh.pid", String(process.pid));
-  setInterval(() => {}, 1000);
-} else {
-const connection = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } };
-// Pull requests persist between calls, with heads read from the bare remote beside this directory.
-const { existsSync, readFileSync, writeFileSync } = require("node:fs");
-const here = ${JSON.stringify(directory)};
-const store = here + "/pulls.json";
-const pulls = existsSync(store) ? JSON.parse(readFileSync(store, "utf8")) : [];
-const endpoint = args.find(a => a.startsWith('repos/')) ?? '';
-let reply;
-if (args.includes('--input')) {
-  const request = JSON.parse(readFileSync(args[args.indexOf('--input') + 1], "utf8"));
-  const sha = Bun.spawnSync(["git", "--git-dir", here + "/../remote.git", "rev-parse", "refs/heads/" + request.head]).stdout.toString().trim();
-  const number = pulls.length + 1;
-  reply = { number, html_url: ${JSON.stringify(url)} + "/pull/" + number, state: "open", draft: request.draft, merged_at: null,
-    title: request.title, body: request.body, head: { ref: request.head, sha, repo: { full_name: "example/project" } }, base: { ref: request.base } };
-  pulls.push(reply);
-  writeFileSync(store, JSON.stringify(pulls));
-}
-else if (endpoint.includes('/pulls?')) reply = [pulls];
-else if (/[/]pulls[/][0-9]+$/.test(endpoint)) reply = pulls[Number(endpoint.split('/').pop()) - 1];
-else if (args.includes('graphql') && args.some(a => a.includes('closingIssuesReferences'))) reply = { data: { repository: { pullRequest: { closingIssuesReferences: { nodes: [{ number: 42, repository: { nameWithOwner: 'example/project' } }] } } } } };
-else if (endpoint.endsWith('/check-runs?per_page=100')) reply = [{ total_count: 1, check_runs: [{ status: 'queued', conclusion: null }] }];
-else if (endpoint.endsWith('/status?per_page=100')) reply = [{ total_count: 0, statuses: [] }];
-else if (args[0] === 'repo') reply = { nameWithOwner: 'example/project', url: ${JSON.stringify(url)} };
-else if (args.includes('graphql')) reply = { data: { repository: { issue: args.some(a => a.includes('timelineItems(')) ? { timelineItems: connection } : { closedByPullRequestsReferences: connection } } } };
-else if (args.some(a => a.includes('/dependencies/'))) reply = [[{ number: 41, title: 'Choose initial value', body: 'Settle this before implementing.', html_url: ${JSON.stringify(`${url}/issues/41`)}, state: 'closed' }]];
-else if (args.some(a => a.includes('/issues/41/comments'))) reply = [[{ user: { login: 'maintainer' }, body: 'Use zero as the initial value.' }]];
-else if (args.some(a => a.includes('/comments'))) reply = [[{ user: { login: 'maintainer' }, created_at: '2026-12-18T00:00:00Z', body: 'Totals must start at zero.' }]];
-else reply = { number: 42, title: 'Totals are off by one', body: 'The total of 2 and 3 is 6.', html_url: ${JSON.stringify(`${url}/issues/42`)}, state: 'open', labels: [], user: { login: 'maintainer' }, issue_dependencies_summary: { total_blocked_by: 1 } };
-console.log(JSON.stringify(reply));
-}
-`,
-  );
-  await chmod(gh, 0o755);
-}
 
 async function submit(scenario: Record<string, unknown>, args: string[] = []) {
   const f = await checkoutFixture(temporary, { files: FILES });

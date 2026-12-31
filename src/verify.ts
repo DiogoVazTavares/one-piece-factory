@@ -10,7 +10,7 @@ import {
   commandViolation,
   printsMarker,
   runsTests,
-} from "./verification-commands";
+} from "./verification-commands.ts";
 import {
   BASE_REASONS,
   CANDIDATE_REASONS,
@@ -26,24 +26,24 @@ import {
   type Comparison,
   type Signs,
   type TestResult,
-} from "./verification-evidence";
-import { factoryGit } from "./factory-git";
+} from "./verification-evidence.ts";
+import { factoryGit } from "./factory-git.ts";
 import {
   preparePolicy,
   runRestricted,
   type ExecutionPolicy,
   type PolicyOptions,
-} from "./execution-policy";
+} from "./execution-policy.ts";
 import {
   candidateFiles,
   type ChangeHandoff,
   type Check,
   type SetupCommand,
-} from "./handoff";
-import { confirmBun } from "./bun-probe";
-import { confirmIsolation } from "./isolation-probes";
-import { printable, printableLine } from "./printable";
-import type { Progress } from "./progress";
+} from "./handoff.ts";
+import { confirmBun } from "./bun-probe.ts";
+import { confirmIsolation } from "./isolation-probes.ts";
+import { printable, printableLine } from "./printable.ts";
+import type { Progress } from "./progress.ts";
 import {
   canonical,
   factoryHome,
@@ -54,7 +54,7 @@ import {
   WorkspaceError,
   type ReadyRun,
   type RunRecord,
-} from "./run-store";
+} from "./run-store.ts";
 
 /** Verification could not be carried out, as opposed to a candidate that failed it. */
 export class VerificationError extends Error {}
