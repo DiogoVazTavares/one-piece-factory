@@ -1,4 +1,4 @@
-import { checkpoint, RunStopped, spawn, terminate } from "./supervisor.ts";
+import { checkpoint, RunStopped, spawn } from "./supervisor.ts";
 
 // Pass the caller's network configuration, but never checkout/repository overrides.
 const ENVIRONMENT = [
@@ -86,7 +86,7 @@ export async function runCommand(
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
-    terminate(child.pid);
+    child.kill();
   }, timeoutMs);
   try {
     const [stdout, stderr, status] = await Promise.all([

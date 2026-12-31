@@ -25,8 +25,8 @@ Node path. Write explicit `.ts` extensions for relative TypeScript imports,
 `node:` specifiers for built-ins, and `import type` or inline `type` for
 type-only imports. Use erasable syntax, enforced by `erasableSyntaxOnly` and
 `verbatimModuleSyntax` in the strict smoke typecheck. In the remaining port,
-replace constructor parameter properties in `supervisor.ts`, `run-store.ts`,
-`implement.ts`, and `publish.ts` with fields and assignments. Use
+replace constructor parameter properties in `implement.ts` and `publish.ts`
+with fields and assignments. Use
 `import.meta.dirname` for Bun's `import.meta.dir` when migrating fixtures.
 [Node.js TypeScript rules](https://nodejs.org/api/typescript.html)
 

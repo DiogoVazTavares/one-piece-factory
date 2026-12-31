@@ -165,6 +165,11 @@ export type Subprocess<In extends StdinMode = StdinMode> = {
   readonly signalCode: NodeJS.Signals | null;
   readonly stdout: ReadableStream<Uint8Array>;
   readonly stderr: ReadableStream<Uint8Array>;
+  /**
+   * Kills the process tree and stops waiting for its output. A descendant that was missed
+   * and keeps writing cannot hold the caller past the drain limit.
+   */
+  kill(): void;
 };
 
 /**
@@ -181,9 +186,14 @@ export async function spawn<const In extends StdinMode>(
   const [file, ...args] = command;
   if (file === undefined) throw new Error("No command to launch.");
   const tag = process.platform === "linux" ? crypto.randomUUID() : "";
+  // Node copies its own NODE_V8_COVERAGE into every child whose environment does not name it.
+  const given: NodeJS.ProcessEnv | undefined = options.env && {
+    NODE_V8_COVERAGE: undefined,
+    ...options.env,
+  };
   const env = tag
-    ? { ...(options.env ?? process.env), ONE_PIECE_LAUNCH: tag }
-    : options.env;
+    ? { ...(given ?? process.env), ONE_PIECE_LAUNCH: tag }
+    : given;
   const child = launch(file, args, {
     ...(options.cwd ? { cwd: options.cwd } : {}),
     ...(env ? { env } : {}),
@@ -207,6 +217,8 @@ export async function spawn<const In extends StdinMode>(
   const exited = new Promise<number>((resolve) => {
     child.once("exit", (code, signal) => {
       untrack?.();
+      // The process ID is free for reuse from here on.
+      tracker.reaped = true;
       if (running.get(pid) === tracker) {
         if (tracker.hasAdoptedChild()) terminate(pid);
         else {
@@ -223,6 +235,8 @@ export async function spawn<const In extends StdinMode>(
   // whether that was a failure, so a broken pipe is not an error of its own.
   stdin?.on("error", () => undefined);
   if (options.stdin instanceof Uint8Array) stdin!.end(options.stdin);
+  let killed = false;
+  const abandoned = () => killed;
   return {
     pid,
     stdin: (options.stdin === "pipe" ? stdin : null) as Subprocess<In>["stdin"],
@@ -230,8 +244,12 @@ export async function spawn<const In extends StdinMode>(
     get signalCode() {
       return child.signalCode;
     },
-    stdout: boundedOutput(child.stdout!, exited),
-    stderr: boundedOutput(child.stderr!, exited),
+    stdout: boundedOutput(child.stdout!, exited, abandoned),
+    stderr: boundedOutput(child.stderr!, exited, abandoned),
+    kill() {
+      killed = true;
+      terminate(pid);
+    },
   };
 }
 
@@ -240,42 +258,72 @@ const DRAIN_MS = 1500;
 
 // A missed descendant can hold a pipe open long after the leader exits. Allow
 // buffered output to drain, then close the pipe and report uncertainty.
-function boundedOutput(source: Readable, exited: Promise<number>) {
+function boundedOutput(
+  source: Readable,
+  exited: Promise<number>,
+  abandoned: () => boolean,
+) {
   const supervisor = currentSupervisor();
   let finished = false;
   let failure: Error | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** Set while the consumer wants output and the pipe has none. */
   let wake: (() => void) | undefined;
-  // Listening from the start also keeps Node from discarding output that is still unread
-  // when the process exits. Node stops reading the pipe once its buffer is full.
-  source.on("readable", () => wake?.());
-  source.on("end", () => wake?.());
-  source.on("close", () => wake?.());
-  source.on("error", (error) => {
-    failure = error;
-    wake?.();
-  });
   function done() {
     finished = true;
     clearTimeout(timer);
   }
+  /** Node reports the end of a pipe only to a read that finds it empty. */
+  function probe() {
+    if (!finished && source.readableLength === 0) source.read();
+  }
   return new ReadableStream<Uint8Array>({
     start(controller) {
+      // Listening from the start also keeps Node from discarding output that is still unread
+      // when the process exits. Node stops reading the pipe once its buffer is full.
+      source.on("readable", () => {
+        if (wake) wake();
+        else probe();
+      });
+      // The end does not wait for the consumer, which still gets the output already queued.
+      source.on("end", () => {
+        if (!finished) {
+          done();
+          controller.close();
+        }
+        wake?.();
+      });
+      source.on("close", () => wake?.());
+      source.on("error", (error) => {
+        failure = error;
+        wake?.();
+      });
       void exited.then(() => {
         if (finished) return;
         timer = setTimeout(() => {
-          // A slow consumer is not a held pipe, unless the run has stopped.
-          if (!wake && !supervisor?.stopped) {
+          const stopped = supervisor?.stopped;
+          // A slow consumer is not a held pipe, unless the caller no longer waits for it.
+          if (!wake && !stopped && !abandoned()) {
             timer?.refresh();
             return;
           }
-          done();
-          const message =
-            "A subprocess output pipe remained open. Process cleanup could not be confirmed.";
-          console.error(message);
-          controller.error(new Error(message));
-          source.destroy();
+          // Take what has already arrived. A pipe that ended behind it then says so.
+          for (;;) {
+            const chunk = source.read() as Uint8Array | null;
+            if (!chunk) break;
+            controller.enqueue(chunk);
+          }
+          setImmediate(() => {
+            if (finished) return;
+            done();
+            const message =
+              "A subprocess output pipe remained open. Process cleanup could not be confirmed.";
+            console.error(message);
+            // A caller that gave up on the process keeps the output it got.
+            if (stopped || !abandoned()) controller.error(new Error(message));
+            else controller.close();
+            source.destroy();
+          });
         }, DRAIN_MS);
         timer.unref();
       });
@@ -286,12 +334,8 @@ function boundedOutput(source: Readable, exited: Promise<number>) {
         if (chunk) {
           controller.enqueue(chunk);
           // Keep draining legitimate backlogs while the reader is making progress.
-          if (!supervisor?.stopped) timer?.refresh();
-          return;
-        }
-        if (source.readableEnded) {
-          done();
-          controller.close();
+          if (!supervisor?.stopped && !abandoned()) timer?.refresh();
+          probe();
           return;
         }
         if (failure || source.destroyed) {

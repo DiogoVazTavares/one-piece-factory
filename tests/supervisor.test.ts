@@ -94,8 +94,14 @@ function family(directory: string) {
 }
 
 /** Runs a launcher that starts a detached daemon and exits at once, then runs `rest`. */
-function daemonized(directory: string, pipes: boolean, rest: string) {
-  const launcher = `const child = require("node:child_process").spawn("/bin/sleep", ["30"], {
+function daemonized(
+  directory: string,
+  pipes: boolean,
+  rest: string,
+  daemon = ["/bin/sleep", "30"],
+) {
+  const [file, ...args] = daemon;
+  const launcher = `const child = require("node:child_process").spawn(${JSON.stringify(file)}, ${JSON.stringify(args)}, {
     detached: true, stdio: ${pipes ? '["ignore", 1, 2]' : '"ignore"'}
   }); child.unref(); require("node:fs").writeFileSync("daemon.pid", String(child.pid)); process.exit(0)`;
   return spawn(
@@ -411,6 +417,9 @@ void test(
   async () => {
     const directory = await mkdtemp(join(temporary, "io-"));
     process.env.ONE_PIECE_SUPERVISOR_SECRET = "leaked";
+    // Node hands this one to every child unless the launch says otherwise.
+    const coverage = process.env.NODE_V8_COVERAGE;
+    process.env.NODE_V8_COVERAGE = join(directory, "coverage");
     try {
       const child = await spawn(
         ["/bin/sh", "-c", "pwd; /usr/bin/env >&2; cat; exit 3"],
@@ -428,11 +437,14 @@ void test(
       assert.equal(stdout, `${directory}\ninput`);
       assert.match(stderr, /^GIVEN=yes$/m);
       assert.doesNotMatch(stderr, /ONE_PIECE_SUPERVISOR_SECRET|leaked/);
+      assert.doesNotMatch(stderr, /NODE_V8_COVERAGE/);
       assert.equal(status, 3);
       assert.equal(child.signalCode, null);
       assert.equal(child.stdin, null);
     } finally {
       delete process.env.ONE_PIECE_SUPERVISOR_SECRET;
+      if (coverage === undefined) delete process.env.NODE_V8_COVERAGE;
+      else process.env.NODE_V8_COVERAGE = coverage;
     }
 
     const piped = await spawn(["/bin/cat"], { stdin: "pipe" });
@@ -490,6 +502,103 @@ void test(
 );
 
 void test(
+  "stopping a run cuts off a held pipe nobody is reading, within the drain limit",
+  TIMEOUT,
+  async () => {
+    const directory = await mkdtemp(join(temporary, "paused-"));
+    const reports: string[] = [];
+    const report = console.error;
+    console.error = (message: string) => void reports.push(message);
+    const supervisor = createSupervisor({ deadline: later() });
+    let daemon: number | undefined;
+    try {
+      const child = await supervise(supervisor, () =>
+        daemonized(directory, true, "echo last words; exit 0"),
+      );
+      blockUntil(() => existsSync(join(directory, "done")));
+      daemon = await pid(join(directory, "daemon.pid"));
+      assert.equal(await child.exited, 0);
+      supervisor.stop("interrupted");
+      // Nothing reads either output, so only the stop can end the wait.
+      await until(() => reports.length === 2, 4_000);
+      await assert.rejects(text(child.stdout), /remained open/);
+      await assert.rejects(text(child.stderr), /remained open/);
+    } finally {
+      console.error = report;
+      supervisor.close();
+      if (daemon && alive(daemon)) process.kill(daemon, "SIGKILL");
+    }
+  },
+);
+
+void test(
+  "stopping a run keeps the unread output of a process that had already finished",
+  TIMEOUT,
+  async () => {
+    const reports: string[] = [];
+    const report = console.error;
+    console.error = (message: string) => void reports.push(message);
+    const supervisor = createSupervisor({ deadline: later() });
+    try {
+      const [small, large] = await supervise(supervisor, () =>
+        Promise.all([
+          spawn(["/bin/echo", "kept"], { stdin: "ignore" }),
+          spawn(["/usr/bin/head", "-c", "60000", "/dev/zero"], {
+            stdin: "ignore",
+          }),
+        ]),
+      );
+      await Promise.all([small.exited, large.exited]);
+      await sleep(300);
+      supervisor.stop("interrupted");
+      await sleep(2_000);
+      assert.equal(await text(small.stdout), "kept\n");
+      assert.equal(await text(small.stderr), "");
+      assert.equal((await text(large.stdout)).length, 60_000);
+      assert.deepEqual(reports, []);
+    } finally {
+      console.error = report;
+      supervisor.close();
+    }
+  },
+);
+
+void test(
+  "killing a launch stops waiting for a missed descendant that keeps writing",
+  TIMEOUT,
+  async () => {
+    const directory = await mkdtemp(join(temporary, "writer-"));
+    const reports: string[] = [];
+    const report = console.error;
+    console.error = (message: string) => void reports.push(message);
+    let daemon: number | undefined;
+    try {
+      const child = await daemonized(directory, true, "exit 0", [
+        "/bin/sh",
+        "-c",
+        "for i in $(seq 40); do echo x; sleep 0.3; done",
+      ]);
+      blockUntil(() => existsSync(join(directory, "done")));
+      daemon = await pid(join(directory, "daemon.pid"));
+      assert.equal(await child.exited, 0);
+      const output = text(child.stdout);
+      // Each line arrives well inside the drain limit, so the pipe never looks silent
+      // during the twelve seconds the daemon keeps writing.
+      await sleep(2_500);
+      const killed = Date.now();
+      child.kill();
+      assert.match(await output, /^(x\n)+$/);
+      assert.ok(Date.now() - killed < 2_500);
+      assert.ok(reports.some((message) => /remained open/.test(message)));
+      assert.ok(alive(daemon), "the fixture daemon should have been missed");
+    } finally {
+      console.error = report;
+      if (daemon && alive(daemon)) process.kill(daemon, "SIGKILL");
+    }
+  },
+);
+
+void test(
   "an unread child waits for its consumer instead of filling the factory's memory",
   TIMEOUT,
   async () => {
@@ -526,14 +635,30 @@ void test(
       launchMembers([stranger, orphan], { ...unmatched, rootId: id }),
       [stranger, orphan],
     );
-    // A launch that was never identified is still cleaned up, by its PID.
-    assert.deepEqual(
-      launchMembers([stranger, orphan], { ...unmatched, rootId: undefined }),
-      [stranger, orphan],
-    );
+    // A launch that was never identified is still cleaned up, by its PID, but only while
+    // it keeps that PID reserved.
+    const unidentified = { ...unmatched, rootId: undefined };
+    assert.deepEqual(launchMembers([stranger, orphan], unidentified), [
+      stranger,
+      orphan,
+    ]);
+    const reaped = { ...unidentified, reaped: true };
+    assert.deepEqual(launchMembers([stranger, orphan], reaped), []);
+    assert.deepEqual(launchMembers([orphan], reaped), []);
 
     signalGroup(tracker, "SIGKILL");
     signalProcess({ pid: root, id: id - 1n }, "SIGKILL");
+    const reports: string[] = [];
+    const report = console.error;
+    console.error = (message: string) => void reports.push(message);
+    try {
+      signalGroup(reaped, "SIGKILL");
+    } finally {
+      console.error = report;
+    }
+    assert.deepEqual(reports, [
+      "A subprocess could not be identified. Process cleanup could not be confirmed.",
+    ]);
     await sleep(200);
     assert.equal(identify(root), id);
 

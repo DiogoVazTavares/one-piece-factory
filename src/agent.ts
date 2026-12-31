@@ -21,13 +21,7 @@ import {
   SESSION_ID,
   type AgentRecord,
 } from "./run-store";
-import {
-  checkpoint,
-  currentSupervisor,
-  RunStopped,
-  spawn,
-  terminate,
-} from "./supervisor";
+import { checkpoint, currentSupervisor, RunStopped, spawn } from "./supervisor";
 
 export class AgentError extends Error {}
 
@@ -105,7 +99,7 @@ async function codex(
     cwd: policy.workspace,
     stdin: "ignore",
   });
-  const timer = setTimeout(() => terminate(child.pid), timeoutMs);
+  const timer = setTimeout(() => child.kill(), timeoutMs);
   try {
     const [stdout, stderr, status] = await Promise.all([
       diagnosticTail(child.stdout),
@@ -508,14 +502,14 @@ export async function runAgent(
     timedOut = true;
     if (supervisor && Date.now() >= supervisor.deadline.getTime())
       supervisor.stop("deadline");
-    else terminate(child.pid);
+    else child.kill();
   }, remaining);
   // Exhausted quota stops the session and the run at once. Nothing retries elsewhere.
   const onQuota = () => {
     if (quota) return;
     quota = true;
     if (supervisor) supervisor.stop("quota");
-    else terminate(child.pid);
+    else child.kill();
   };
   const stopped = () => {
     const reason = supervisor?.stopped ?? (quota ? "quota" : null);
@@ -542,7 +536,7 @@ export async function runAgent(
       readEvents(child.stdout, eventsPath, options.onEvent, onQuota),
     ]);
   } catch {
-    terminate(child.pid);
+    child.kill();
     await child.exited;
     throw stopped() ?? new AgentError("Cannot record the Codex event stream.");
   } finally {

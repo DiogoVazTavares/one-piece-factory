@@ -20,22 +20,35 @@ const darwin = process.platform === "darwin" ? await loadLibproc() : null;
 async function loadLibproc() {
   const { default: koffi } = await import("koffi");
   const library = koffi.load("/usr/lib/libproc.dylib");
-  type Call = (...args: (number | NodeJS.ArrayBufferView | null)[]) => number;
+  type Buffer = NodeJS.ArrayBufferView;
   return {
     // Keep the handle reachable. Bun 1.3 aborts if Koffi finalizes a collected library.
     library,
-    listPids: library.func(
-      "int proc_listallpids(void *buffer, int size)",
-    ) as Call,
+    listPids: library.func("int proc_listallpids(void *buffer, int size)") as (
+      buffer: Buffer | null,
+      size: number,
+    ) => number,
     listChildren: library.func(
       "int proc_listchildpids(int pid, void *buffer, int size)",
-    ) as Call,
+    ) as (pid: number, buffer: Buffer, size: number) => number,
     pidInfo: library.func(
       "int proc_pidinfo(int pid, int flavor, uint64_t arg, void *buffer, int size)",
-    ) as Call,
+    ) as (
+      pid: number,
+      flavor: number,
+      arg: number,
+      buffer: Buffer,
+      size: number,
+    ) => number,
     fdInfo: library.func(
       "int proc_pidfdinfo(int pid, int fd, int flavor, void *buffer, int size)",
-    ) as Call,
+    ) as (
+      pid: number,
+      fd: number,
+      flavor: number,
+      buffer: Buffer,
+      size: number,
+    ) => number,
   };
 }
 
@@ -133,6 +146,8 @@ export type Tracker = {
   readonly root: number;
   /** The launched process itself, or undefined if it could not be identified. */
   readonly rootId: bigint | undefined;
+  /** Set once the launched process has been reaped, which frees its PID for reuse. */
+  reaped: boolean;
   /** Whether a process adopted by init belongs to this launch. */
   matches(entry: Pick<ProcessEntry, "pid" | "id" | "parentId">): boolean;
   hasAdoptedChild(): boolean;
@@ -149,6 +164,7 @@ export function follow(root: number, tag: string): Tracker {
     return {
       root,
       rootId,
+      reaped: false,
       matches({ pid }) {
         try {
           return readFileSync(`/proc/${pid}/environ`, "utf8")
@@ -190,6 +206,7 @@ export function follow(root: number, tag: string): Tracker {
   return {
     root,
     rootId,
+    reaped: false,
     matches,
     hasAdoptedChild() {
       const count = listChildren(1, children, children.byteLength);
@@ -215,12 +232,14 @@ export function follow(root: number, tag: string): Tracker {
 }
 
 /**
- * Whether another process now has the root's PID. The kernel keeps a PID reserved while its
- * process group has members, so the group of that number is not this launch's either. A launch
- * that was never identified is matched by PID alone.
+ * Whether another process may now have the root's PID. The kernel keeps a PID reserved while
+ * its process group has members, so the group of that number is not this launch's either. A
+ * launch that was never identified is matched by PID alone, but only until it is reaped:
+ * after that nothing can tell it from a process that reused the PID.
  */
-function reusedBy({ rootId }: Tracker, current: bigint | undefined) {
-  return rootId !== undefined && current !== undefined && current !== rootId;
+function reusedBy({ rootId, reaped }: Tracker, current: bigint | undefined) {
+  if (rootId === undefined) return reaped;
+  return current !== undefined && current !== rootId;
 }
 
 /** The root, its descendants and the members of its process group. */
@@ -229,9 +248,7 @@ export function launchMembers(
   tracker: Tracker,
 ): ProcessEntry[] {
   const { root } = tracker;
-  const reused = table.some(
-    ({ pid, id }) => pid === root && reusedBy(tracker, id),
-  );
+  const reused = reusedBy(tracker, table.find(({ pid }) => pid === root)?.id);
   const members = new Set<number>();
   for (const entry of table) {
     if (
@@ -266,6 +283,10 @@ export function signalProcess(
 export function signalGroup(tracker: Tracker, name: NodeJS.Signals) {
   if (!reusedBy(tracker, identify(tracker.root, true)))
     send(-tracker.root, name);
+  else if (tracker.rootId === undefined)
+    console.error(
+      "A subprocess could not be identified. Process cleanup could not be confirmed.",
+    );
 }
 
 function send(pid: number, name: NodeJS.Signals) {
